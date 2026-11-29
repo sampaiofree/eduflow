@@ -1,0 +1,2 @@
+- Usar player do edux
+- Banner principal mais copactar para a lista de apostilas mostrar na primeira dobra

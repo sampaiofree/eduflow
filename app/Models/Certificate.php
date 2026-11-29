@@ -1,0 +1,35 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+
+#[Fillable(['school_id', 'course_id', 'title', 'hours', 'model_image_path', 'model_images', 'description', 'requirements', 'status', 'sort_order'])]
+class Certificate extends CourseRecord
+{
+    use HasFactory;
+
+    public const int MAX_MODEL_IMAGES = 6;
+
+    public const int MAX_IMAGE_LABEL_LENGTH = 60;
+
+    protected $attributes = ['status' => 'draft', 'sort_order' => 0];
+
+    protected function casts(): array
+    {
+        return ['hours' => 'integer', 'model_images' => 'array'];
+    }
+
+    /** @return list<array{path: string, label?: ?string}> */
+    public function modelImages(): array
+    {
+        return $this->model_images ?? ($this->model_image_path ? [['path' => $this->model_image_path, 'label' => null]] : []);
+    }
+
+    public function plans(): BelongsToMany
+    {
+        return $this->belongsToMany(Plan::class)->withPivot(['school_id', 'course_id']);
+    }
+}

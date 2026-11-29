@@ -1,0 +1,82 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Course;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
+
+class CoursePublishing
+{
+    public function assertPublishable(Course $course, bool $publishing = false): void
+    {
+        $course->load(['contents', 'plans', 'certificates.plans', 'school']);
+        $active = $course->plans->where('status', 'active');
+        $published = $course->contents->where('status', 'published');
+        $errors = [];
+        if ($course->school->status !== 'active') {
+            $errors['school'] = 'Ative a escola antes de publicar o curso.';
+        }
+        foreach ($active as $plan) {
+            app(CourseRecordWriter::class)->validateRecord($plan);
+        }
+        if ($publishing && $course->cover_path) {
+            app(CourseFiles::class)->validatePath($course->cover_path, $course, 'image');
+        }
+        foreach ($course->certificates->where('status', 'published') as $certificate) {
+            if ($certificate->plans->contains('status', 'active')) {
+                app(CourseRecordWriter::class)->validateRecord($certificate, $publishing);
+            }
+        }
+        if ($course->requires_commercial_review) {
+            $errors['review'] = 'Revise e confirme os links de checkout e as condições de entrega da cópia antes de publicar.';
+        }
+        if ($published->isEmpty() && $active->isEmpty()) {
+            $errors['status'] = 'Cadastre ao menos um conteúdo publicado ou plano ativo.';
+        }
+        if ($published->contains('is_free', false) && $active->isEmpty()) {
+            $errors['plans'] = 'Conteúdo premium publicado exige pelo menos um plano ativo.';
+        }
+        foreach ($published as $content) {
+            if ($publishing && $content->is_free && $content->type === 'pdf') {
+                app(CourseFiles::class)->validatePath($content->pdf_path ?? '', $course, 'pdf');
+            }
+            if ($content->is_free && $content->type === 'video' && ! app(VideoUrl::class)->embed($content->video_url)) {
+                $errors['video_url'] = 'Uma aula gratuita está sem URL de vídeo válida.';
+            }
+        }
+        if ($publishing) {
+            foreach ($course->certificates->where('status', 'published') as $certificate) {
+                if (! $certificate->plans->contains('status', 'active')) {
+                    $errors['certificates'] = 'Vincule cada certificado publicado a pelo menos um plano ativo.';
+                }
+            }
+        }
+        if ($errors) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    public function publish(Course $course): void
+    {
+        Gate::authorize('update', $course);
+        app(SchoolStorage::class)->serialized($course->school_id, function () use ($course): void {
+            app(SchoolStorage::class)->requireSettings($course->school_id);
+            $locked = Course::lockForUpdate()->findOrFail($course->id);
+            $this->assertPublishable($locked, true);
+            $locked->update(['status' => 'published']);
+            Log::info('Curso publicado', ['course_id' => $locked->id, 'school_id' => $locked->school_id, 'user_id' => auth()->id()]);
+        });
+    }
+
+    public function changeStatus(Course $course, string $status): void
+    {
+        Gate::authorize('update', $course);
+        if (! in_array($status, ['draft', 'archived'], true)) {
+            throw ValidationException::withMessages(['status' => 'Status inválido.']);
+        }
+        $course->update(['status' => $status]);
+        Log::info('Status do curso alterado', ['course_id' => $course->id, 'status' => $status, 'user_id' => auth()->id()]);
+    }
+}

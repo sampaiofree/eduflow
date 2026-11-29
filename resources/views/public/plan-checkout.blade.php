@@ -1,0 +1,12 @@
+@php($checkoutClass = 'button-primary w-full'.($compact ? ' min-h-11 gap-1 px-2 py-2 text-xs sm:gap-2 sm:px-4 sm:text-sm' : ''))
+@if($preview || !$plan->checkout_url)
+    <button type="button" disabled class="{{ $checkoutClass }} opacity-60">
+        <span class="min-w-0">{{ $preview ? $plan->button_text : 'Compra indisponível' }}</span>
+        <i data-lucide="external-link" class="size-4 shrink-0" aria-hidden="true"></i>
+    </button>
+    @if($preview && $showPreviewNote)<p class="mt-2 text-center text-xs text-slate-500">Compra desabilitada na prévia</p>@endif
+@else
+    <a href="{{ $plan->checkout_url }}" class="{{ $checkoutClass }}" rel="noopener noreferrer" @if($metaPixelId !== null) data-meta-pixel-plan-id="{{ $plan->id }}" @endif>
+        <span class="min-w-0">{{ $plan->button_text }}</span><i data-lucide="external-link" class="size-4 shrink-0" aria-hidden="true"></i>
+    </a>
+@endif

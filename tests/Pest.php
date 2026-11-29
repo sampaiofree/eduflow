@@ -1,6 +1,14 @@
 <?php
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Models\Course;
+use App\Models\School;
+use App\Models\SchoolStorageSetting;
+use App\Models\User;
+use App\Services\SchoolStorage;
+use Filament\Facades\Filament;
+use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Tests\Support\SchoolStorageFake;
 use Tests\TestCase;
 
 /*
@@ -15,7 +23,7 @@ use Tests\TestCase;
 */
 
 pest()->extend(TestCase::class)
- // ->use(RefreshDatabase::class)
+    ->use(LazilyRefreshDatabase::class)
     ->in('Feature');
 
 /*
@@ -47,4 +55,37 @@ expect()->extend('toBeOne', function () {
 function something()
 {
     // ..
+}
+
+function managedCourse(): array
+{
+    $user = User::factory()->create(['is_superadmin' => true]);
+    $course = Course::factory()->create();
+    test()->actingAs($user);
+
+    return [$course, $user];
+}
+
+function setAdminPanel(): void
+{
+    Filament::setCurrentPanel(Filament::getPanel('admin'));
+    Filament::bootCurrentPanel();
+}
+
+function fakeSchoolStorage(bool $configureNewSchools = true): SchoolStorageFake
+{
+    $storage = new SchoolStorageFake;
+    app()->instance(SchoolStorage::class, $storage);
+    if ($configureNewSchools) {
+        School::created(fn (School $school) => SchoolStorageSetting::factory()->for($school)->create());
+    }
+
+    return $storage;
+}
+
+function schoolMediaDisk(Course|School $owner): FilesystemAdapter
+{
+    $storage = app(SchoolStorage::class);
+
+    return $storage->disk($storage->requireSettings($owner instanceof Course ? $owner->school_id : $owner->id));
 }

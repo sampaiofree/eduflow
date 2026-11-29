@@ -1,0 +1,76 @@
+<?php
+
+namespace App\Models;
+
+use App\Services\CourseFiles;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
+
+#[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'default_certificate_variant'])]
+class School extends Model
+{
+    use HasFactory;
+
+    public const string META_PIXEL_ID_PATTERN = '/\A[0-9]{5,25}\z/';
+
+    public const DEFAULT_LAYOUTS = [
+        'default_home_variant' => Course::DEFAULT_HOME_VARIANT,
+        'default_plan_variant' => 'completos',
+        'default_certificate_variant' => 'grade',
+    ];
+
+    protected $attributes = ['primary_color' => '#06498F', 'cta_color' => '#087E30', 'status' => 'active'] + self::DEFAULT_LAYOUTS;
+
+    protected static function booted(): void
+    {
+        static::saving(function (School $school): void {
+            if (is_string($school->meta_pixel_id)) {
+                $pixelId = trim($school->meta_pixel_id);
+                $school->meta_pixel_id = $pixelId === '' ? null : $pixelId;
+            }
+
+            Validator::make($school->getAttributes(), [
+                'name' => 'required|string|max:255',
+                'slug' => ['required', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', 'max:100', Rule::notIn(config('eduflow.reserved_slugs')), Rule::unique('schools')->ignore($school->id)],
+                'primary_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/', 'cta_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/',
+                'status' => 'required|in:active,inactive', 'whatsapp' => 'nullable|regex:/^[1-9][0-9]{9,14}$/',
+                'terms_url' => 'nullable|url:https|max:2048', 'privacy_url' => 'nullable|url:https|max:2048',
+                'meta_pixel_id' => ['nullable', 'string', 'regex:'.self::META_PIXEL_ID_PATTERN],
+                'footer_notice' => 'nullable|string|max:10000',
+                'plan_purchase_notice' => 'nullable|string|max:10000',
+                'default_home_variant' => ['required', Rule::in(array_keys(Course::HOME_VARIANTS))],
+                'default_plan_variant' => ['required', Rule::in(array_keys(Course::PLAN_VARIANTS))],
+                'default_certificate_variant' => ['required', Rule::in(array_keys(Course::CERTIFICATE_VARIANTS))],
+            ])->validate();
+            if ($school->logo_path && $school->isDirty('logo_path')) {
+                app(CourseFiles::class)->validatePath($school->logo_path, $school, 'image');
+            }
+        });
+    }
+
+    public function defaultPlanPurchaseNotice(): string
+    {
+        return "A compra e o acesso ao conteúdo pago acontecem na plataforma externa indicada pela {$this->name}.";
+    }
+
+    public function storageSetting(): HasOne
+    {
+        return $this->hasOne(SchoolStorageSetting::class);
+    }
+
+    public function users(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class);
+    }
+
+    public function courses(): HasMany
+    {
+        return $this->hasMany(Course::class);
+    }
+}

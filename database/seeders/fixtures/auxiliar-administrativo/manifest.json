@@ -1,0 +1,25 @@
+{
+  "purpose": "Dados fictícios locais para visualizar o curso. Não são ofertas ou certificados reais.",
+  "cover": {
+    "file": "cover.png",
+    "mode": "built-in image_gen",
+    "prompt": "Use case: photorealistic-natural. Asset type: horizontal 16:9 course cover image for a Brazilian educational website, course 'Auxiliar Administrativo'. Primary request: a polished but natural editorial photograph of a fictional young adult administrative professional in a bright contemporary office, reviewing an organized paper checklist beside a laptop and a small stack of folders. Candid working moment, welcoming professional atmosphere, natural daylight, credible everyday office rather than luxury. Palette: soft white, warm neutral surfaces, restrained deep blue #06498F accents and a subtle green detail #087E30. Wide composition that reads well on a mobile course card. All people must be fictional adults. No text, no lettering, no visible screen text, no logos, no watermark, no graduation gowns, no certificates. This is an illustrative demo course cover, not an advertisement containing promises."
+  },
+  "graphics": {
+    "files": [
+      "logo.png",
+      "certificado-auxiliar-administrativo.png",
+      "certificado-informatica.png"
+    ],
+    "method": "Code-native canvas graphics using the book icon motif already used in the application, fictional branding and explicit demonstration watermarks."
+  },
+  "video": {
+    "url": "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
+    "attribution": "Big Buck Bunny — Official Blender Foundation Short Film. Incorporated only as an explicitly labeled player demonstration; not an administrative course lesson."
+  },
+  "pdf": {
+    "file": "apostila-auxiliar-administrativo.pdf",
+    "pages": 5,
+    "method": "ReportLab 4.5.1; rendered with Poppler and visually inspected."
+  }
+}

@@ -1,0 +1,234 @@
+<?php
+
+use App\Models\Certificate;
+use App\Models\Plan;
+use App\Models\School;
+use App\Models\User;
+use App\Services\CourseData;
+use App\Services\CourseFiles;
+use App\Services\CoursePublishing;
+use App\Services\CourseRecordWriter;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\ValidationException;
+
+test('a certificate can belong to multiple plans and highlights matching offers', function (string $certificateLayout, string $planLayout): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $coverPath = app(CourseFiles::class)->store(UploadedFile::fake()->image('capa.png'), $course, 'covers');
+    $course->update([
+        'title' => 'Curso de Gestão',
+        'description' => 'Descrição pública do curso de gestão.',
+        'cover_path' => $coverPath,
+        'default_home_variant' => 'comercial',
+    ]);
+    $one = Plan::factory()->for($course)->active()->create(['name' => 'Profissional', 'sort_order' => 1]);
+    $two = Plan::factory()->for($course)->active()->create(['name' => 'Completo', 'sort_order' => 2]);
+    $three = Plan::factory()->for($course)->active()->create(['name' => 'Básico', 'sort_order' => 3]);
+    $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
+    $certificate = app(CourseRecordWriter::class)->save($course, Certificate::class, ['title' => 'Formação Administrativa', 'hours' => 40, 'model_image_path' => $path, 'description' => 'Certificado digital', 'requirements' => 'Concluir a formação externa.', 'status' => 'published', 'plan_ids' => [$one->id, $two->id]]);
+    $course->school->update([
+        'name' => 'Escola Modelo',
+        'whatsapp' => '5511999999999',
+        'default_certificate_variant' => $certificateLayout,
+        'default_plan_variant' => $planLayout,
+    ]);
+    app(CoursePublishing::class)->publish($course);
+    $routeParameters = ['school' => $course->school->slug, 'course' => $course->slug];
+    $plansUrl = route('public.course', $routeParameters + ['tab' => 'planos', 'certificado' => $certificate->id]);
+
+    $publicCertificates = $this->get(route('public.course', $routeParameters + ['tab' => 'certificados']))->assertOk()
+        ->assertSee('href="'.e($plansUrl).'"', false)
+        ->assertSee('data-certificate-layout="'.$certificateLayout.'"', false)
+        ->assertSee('aria-label="Seções do curso"', false)
+        ->assertDontSee('aria-label="Oferta do curso"', false);
+
+    $response = $this->get($plansUrl);
+    $response->assertOk()->assertSee('Formação Administrativa')->assertSee('Profissional')->assertSee('Completo')->assertSee('Básico')->assertSee('Inclui o certificado selecionado');
+    expect(substr_count($response->getContent(), 'data-matching-plan'))->toBe(2);
+
+    $alternateLayout = $certificateLayout === 'grade' ? 'lado-a-lado' : 'grade';
+    $previewUrl = route('preview.course', ['course' => $course, 'tab' => 'certificados', 'certificados' => $alternateLayout]);
+    $previewPlansUrl = route('preview.course', ['course' => $course, 'tab' => 'planos', 'inicio' => 'comercial', 'planos' => $planLayout, 'certificados' => $alternateLayout, 'certificado' => $certificate->id]);
+    $previewCertificates = $this->get($previewUrl)->assertOk()
+        ->assertSee('data-certificate-layout="'.$alternateLayout.'"', false)
+        ->assertSee('href="'.e($previewPlansUrl).'"', false);
+
+    foreach ([$publicCertificates, $previewCertificates] as $certificates) {
+        $certificates->assertSeeText(['Formação Administrativa', 'Certificado digital', '40 horas', 'Quero meu certificado'])
+            ->assertSee('alt="Modelo ilustrativo de Formação Administrativa"', false)
+            ->assertDontSee(['course-hero-image', 'aria-label="Imagem anterior"'], false)
+            ->assertDontSeeText(['Modelo ilustrativo ·', 'Como obter', 'Concluir a formação externa.', $course->description]);
+
+        $document = new DOMDocument;
+        $document->loadHTML($certificates->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+        expect($xpath->query('//main//h1'))->toHaveCount(1);
+        expect($xpath->query('//main//h1')->item(0)->textContent)->toBe('Escolha o seu certificado');
+        expect($xpath->query('//main')->item(0)->textContent)
+            ->not->toContain($course->title)
+            ->not->toContain('Escola Modelo');
+        $headingClass = $xpath->evaluate('string(//main//h1/../@class)');
+        expect(str_contains($headingClass, 'bg-brand/7'))->toBe($planLayout === 'compactos');
+        expect($xpath->evaluate('string(//main//h1/following-sibling::a/@href)'))->toBe('https://wa.me/5511999999999');
+    }
+
+    $this->get($previewPlansUrl)->assertOk()->assertSee('Inclui o certificado selecionado')->assertDontSee($one->checkout_url, false);
+    $this->assertDatabaseHas('schools', ['id' => $course->school_id, 'default_certificate_variant' => $certificateLayout]);
+})->with([
+    'certificate grid and full plans' => ['grade', 'completos'],
+    'side-by-side certificates and compact plans' => ['lado-a-lado', 'compactos'],
+]);
+
+test('compact plans show their certificates with benefits collapsed', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $course->update(['default_plan_variant' => 'compactos']);
+    $combined = Plan::factory()->for($course)->active()->create(['benefits' => ['Materiais complementares']]);
+    $certificateOnly = Plan::factory()->for($course)->active()->create(['benefits' => []]);
+    $withoutCertificate = Plan::factory()->for($course)->active()->create(['benefits' => [], 'subtitle' => 'Acesso às aulas']);
+    $files = app(CourseFiles::class);
+    $writer = app(CourseRecordWriter::class);
+    $writer->save($course, Certificate::class, [
+        'title' => 'Formação Administrativa', 'hours' => 40, 'requirements' => 'Concluir o curso.', 'status' => 'published',
+        'model_image_path' => $files->store(UploadedFile::fake()->image('administracao.png'), $course, 'certificates'),
+        'plan_ids' => [$combined->id, $certificateOnly->id],
+    ]);
+    $writer->save($course, Certificate::class, [
+        'title' => 'Informática', 'hours' => 20, 'requirements' => 'Concluir o curso.', 'status' => 'published',
+        'model_image_path' => $files->store(UploadedFile::fake()->image('informatica.png'), $course, 'certificates'),
+        'plan_ids' => [$combined->id],
+    ]);
+    app(CoursePublishing::class)->publish($course);
+
+    $publicUrl = route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos']);
+    $previewUrl = route('preview.course', ['course' => $course, 'tab' => 'planos']);
+    foreach ([$publicUrl, $previewUrl] as $url) {
+        $response = $this->get($url)->assertOk();
+        $document = new DOMDocument;
+        $document->loadHTML($response->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+        $combinedCard = '//article[@id="plano-'.$combined->id.'"]';
+        $certificateOnlyCard = '//article[@id="plano-'.$certificateOnly->id.'"]';
+        $withoutCertificateCard = '//article[@id="plano-'.$withoutCertificate->id.'"]';
+
+        expect($xpath->query($combinedCard.'//li[not(ancestor::details)][normalize-space(.)="Certificado Formação Administrativa — 40h"]'))->toHaveCount(1);
+        expect($xpath->query($combinedCard.'//li[not(ancestor::details)][normalize-space(.)="Certificado Informática — 20h"]'))->toHaveCount(1);
+        expect($xpath->query($combinedCard.'//details[not(@open)]//li'))->toHaveCount(1);
+        expect($xpath->evaluate('normalize-space('.$combinedCard.'//details//li)'))->toBe('Materiais complementares');
+        expect($xpath->query($certificateOnlyCard.'//li[normalize-space(.)="Certificado Formação Administrativa — 40h"]'))->toHaveCount(1);
+        expect($xpath->query($certificateOnlyCard.'//details'))->toHaveCount(0);
+        expect($xpath->query($withoutCertificateCard.'//ul'))->toHaveCount(0);
+        expect($xpath->evaluate('normalize-space('.$withoutCertificateCard.'//details[not(@open)]/p)'))->toBe('Acesso às aulas');
+    }
+});
+
+test('the grade displays the complete gallery and the side-by-side layout uses only the first image', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $plan = Plan::factory()->for($course)->active()->create();
+    $images = collect(['Frente', 'Verso', null])->map(fn (?string $label): array => [
+        'path' => app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates'),
+        'label' => $label,
+    ])->all();
+    $certificate = app(CourseRecordWriter::class)->save($course, Certificate::class, [
+        'title' => 'Formação', 'hours' => 40, 'model_images' => $images, 'requirements' => 'Concluir o curso.',
+        'status' => 'published', 'plan_ids' => [$plan->id],
+    ]);
+    $course->update(['default_certificate_variant' => 'grade']);
+    app(CoursePublishing::class)->publish($course);
+    $publicParameters = ['school' => $course->school->slug, 'course' => $course->slug];
+    $previewParameters = ['course' => $course];
+
+    foreach (['public' => $publicParameters, 'preview' => $previewParameters] as $scope => $parameters) {
+        $secondImageUrl = route($scope.'.asset', $parameters + ['kind' => 'certificate', 'id' => $certificate->id, 'imagem' => 2]);
+        $this->get(route($scope.'.course', $parameters + ['tab' => 'certificados']))->assertOk()
+            ->assertSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"', $secondImageUrl], false)
+            ->assertSeeTextInOrder(['Frente', 'Verso', 'Imagem 3']);
+    }
+
+    $this->get(route('preview.course', $previewParameters + ['tab' => 'certificados', 'certificados' => 'lado-a-lado']))->assertOk()
+        ->assertSee('alt="Frente de Formação"', false)
+        ->assertDontSee(['aria-label="Próxima imagem"', 'imagem=2', 'Verso'], false);
+});
+
+test('additional certificate images use the same access rules as the cover', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $plan = Plan::factory()->for($course)->active()->create();
+    $files = app(CourseFiles::class);
+    $front = $files->store(UploadedFile::fake()->image('frente.png'), $course, 'certificates');
+    $back = $files->store(UploadedFile::fake()->image('verso.png'), $course, 'certificates');
+    $certificate = app(CourseRecordWriter::class)->save($course, Certificate::class, [
+        'title' => 'Formação', 'hours' => 40, 'model_images' => [['path' => $front], ['path' => $back]],
+        'requirements' => 'Concluir o curso.', 'status' => 'published', 'plan_ids' => [$plan->id],
+    ]);
+    app(CoursePublishing::class)->publish($course);
+    $assetParameters = ['kind' => 'certificate', 'id' => $certificate->id];
+    $publicParameters = ['school' => $course->school->slug, 'course' => $course->slug] + $assetParameters;
+    $previewBack = route('preview.asset', ['course' => $course, 'imagem' => 2] + $assetParameters);
+
+    $disk = schoolMediaDisk($course);
+    $this->get(route('public.asset', $publicParameters))->assertRedirect($disk->temporaryUrl($front, now()->addMinutes(10), ['ResponseCacheControl' => 'private, no-store']));
+    $publicBack = route('public.asset', $publicParameters + ['imagem' => 2]);
+    $this->get($publicBack)->assertRedirect($disk->temporaryUrl($back, now()->addMinutes(10), ['ResponseCacheControl' => 'private, no-store']));
+    foreach ([0, 3, [2], 'invalid'] as $position) {
+        $this->get(route('public.asset', $publicParameters + ['imagem' => $position]))->assertNotFound();
+    }
+
+    $certificate->update(['status' => 'draft']);
+    $this->get($publicBack)->assertNotFound();
+    $this->get($previewBack)->assertRedirect();
+    $outsideAdmin = User::factory()->create();
+    $outsideAdmin->schools()->attach(School::factory()->create());
+    $this->actingAs($outsideAdmin)->get($previewBack)->assertNotFound();
+});
+
+test('a published certificate cannot lose its last image', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $plan = Plan::factory()->for($course)->active()->create();
+    $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
+    $writer = app(CourseRecordWriter::class);
+    $certificate = $writer->save($course, Certificate::class, [
+        'title' => 'Formação', 'hours' => 40, 'model_image_path' => $path, 'requirements' => 'Concluir o curso.',
+        'status' => 'published', 'plan_ids' => [$plan->id],
+    ]);
+
+    expect(fn () => $writer->save($course, Certificate::class, ['model_images' => []], $certificate))
+        ->toThrow(ValidationException::class, 'Informe pelo menos uma imagem');
+    expect($certificate->fresh()->model_image_path)->toBe($path);
+});
+test('deactivating the last associated plan hides the certificate while other offers remain', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $plan = Plan::factory()->for($course)->active()->create();
+    Plan::factory()->for($course)->active()->create();
+    $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
+    $certificate = app(CourseRecordWriter::class)->save($course, Certificate::class, ['title' => 'Certificação', 'hours' => 40, 'model_image_path' => $path, 'requirements' => 'Concluir o curso.', 'status' => 'published', 'plan_ids' => [$plan->id]]);
+    app(CoursePublishing::class)->publish($course);
+    app(CourseRecordWriter::class)->save($course, Plan::class, ['status' => 'inactive'], $plan);
+    $data = app(CourseData::class)->get($course->fresh());
+    expect($data['certificates'])->toHaveCount(0);
+    expect($data['tabs'])->not->toHaveKey('certificados');
+    $this->get(route('preview.course', ['course' => $course, 'tab' => 'certificados']))->assertOk()
+        ->assertSee('>Certificados</h1>', false)
+        ->assertSeeText('Vincule um certificado a um plano ativo para conferir este layout.')
+        ->assertDontSeeText('Quero meu certificado');
+    $this->get(route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'certificate', 'id' => $certificate->id]))->assertNotFound();
+});
+test('a certificate cannot be published without an active associated plan', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
+    expect(fn () => app(CourseRecordWriter::class)->save($course, Certificate::class, ['title' => 'Certificação', 'hours' => 40, 'model_image_path' => $path, 'requirements' => 'Concluir o curso.', 'status' => 'published', 'plan_ids' => []]))->toThrow(ValidationException::class);
+    expect($course->certificates()->count())->toBe(0);
+});
+test('a certificate only offer uses the same plans and link flow', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $plan = Plan::factory()->for($course)->active()->create(['name' => 'Certificado Digital', 'benefits' => []]);
+    $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
+    app(CourseRecordWriter::class)->save($course, Certificate::class, ['title' => 'Formação gratuita', 'hours' => 40, 'model_image_path' => $path, 'requirements' => 'Concluir a formação gratuita.', 'status' => 'published', 'plan_ids' => [$plan->id]]);
+    app(CoursePublishing::class)->publish($course);
+    $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos']))->assertOk()->assertSee('Certificado Digital')->assertSee($plan->checkout_url);
+});

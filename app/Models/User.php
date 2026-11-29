@@ -2,31 +2,55 @@
 
 namespace App\Models;
 
-// use Illuminate\Contracts\Auth\MustVerifyEmail;
-use Database\Factories\UserFactory;
+use Filament\Models\Contracts\FilamentUser;
+use Filament\Panel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Validation\ValidationException;
 
-#[Fillable(['name', 'email', 'password'])]
+#[Fillable(['name', 'email', 'password', 'is_superadmin', 'status'])]
 #[Hidden(['password', 'remember_token'])]
-class User extends Authenticatable
+class User extends Authenticatable implements FilamentUser
 {
-    /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
-    /**
-     * Get the attributes that should be cast.
-     *
-     * @return array<string, string>
-     */
+    protected $attributes = ['status' => 'active', 'is_superadmin' => false];
+
     protected function casts(): array
     {
-        return [
-            'email_verified_at' => 'datetime',
-            'password' => 'hashed',
-        ];
+        return ['email_verified_at' => 'datetime', 'password' => 'hashed', 'is_superadmin' => 'boolean'];
+    }
+
+    protected static function booted(): void
+    {
+        static::saving(function (User $user): void {
+            if ($user->exists && $user->getOriginal('is_superadmin') && $user->getOriginal('status') === 'active' && (! $user->is_superadmin || $user->status !== 'active') && ! static::where('is_superadmin', true)->where('status', 'active')->whereKeyNot($user->id)->exists()) {
+                throw ValidationException::withMessages(['status' => 'Mantenha pelo menos um superadministrador ativo.']);
+            }
+        });
+        static::deleting(function (User $user): void {
+            if ($user->is_superadmin && $user->status === 'active' && ! static::where('is_superadmin', true)->where('status', 'active')->whereKeyNot($user->id)->exists()) {
+                throw ValidationException::withMessages(['status' => 'O último superadministrador ativo não pode ser excluído.']);
+            }
+        });
+    }
+
+    public function schools(): BelongsToMany
+    {
+        return $this->belongsToMany(School::class);
+    }
+
+    public function canManageSchool(int $schoolId): bool
+    {
+        return $this->status === 'active' && ($this->is_superadmin || $this->schools()->whereKey($schoolId)->exists());
+    }
+
+    public function canAccessPanel(Panel $panel): bool
+    {
+        return $this->status === 'active' && ($this->is_superadmin || $this->schools()->exists());
     }
 }

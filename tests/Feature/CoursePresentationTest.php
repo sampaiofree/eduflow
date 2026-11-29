@@ -1,0 +1,377 @@
+<?php
+
+use App\Filament\Resources\Courses\Pages\CreateCourse;
+use App\Filament\Resources\Courses\Pages\EditCourse;
+use App\Models\Content;
+use App\Models\Course;
+use App\Models\Plan;
+use App\Models\School;
+use App\Models\User;
+use App\Services\CourseDuplication;
+use App\Services\CoursePublishing;
+use App\Services\CourseRecordWriter;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+
+function presentationUrl(Course $course, string $tab = 'aulas', ?int $content = null): string
+{
+    return route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => $tab, 'content' => $content]);
+}
+
+function presentationDocument(string $html): DOMXPath
+{
+    $document = new DOMDocument;
+    @$document->loadHTML('<?xml encoding="utf-8" ?>'.$html);
+
+    return new DOMXPath($document);
+}
+
+test('the saved model controls the public course URL and explicit models still open with checkout', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    Content::factory()->for($course)->freeVideo()->create();
+    $plan = Plan::factory()->for($course)->active()->create();
+    $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/banner.png';
+    schoolMediaDisk($course)->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
+    $course->update(['cover_path' => $path, 'description' => 'Descrição pública do curso']);
+    $course->school->update(['whatsapp' => '5511999999999']);
+    app(CoursePublishing::class)->publish($course);
+    $homeUrl = route('public.course', ['school' => $course->school->slug, 'course' => $course->slug]);
+    $lessonsUrl = presentationUrl($course);
+    $plansUrl = presentationUrl($course, 'planos');
+
+    $this->get($lessonsUrl)->assertOk()->assertSee('course-hero-image', false);
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->fillForm(['default_home_variant' => 'minimalista'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'default_home_variant' => 'minimalista']);
+
+    $previewUrl = route('preview.course', ['course' => $course, 'tab' => 'planos', 'inicio' => 'comercial']);
+    $this->get($previewUrl)->assertOk()
+        ->assertDontSee('course-hero-image', false)
+        ->assertSee('Compra desabilitada na prévia')
+        ->assertDontSee($plan->checkout_url, false);
+
+    auth()->logout();
+    $this->get($homeUrl)->assertRedirect($lessonsUrl);
+    $this->get($lessonsUrl)->assertOk()->assertDontSee('course-hero-image', false)->assertDontSee('course-hero-card', false)->assertDontSee('<header', false)->assertSee($course->title);
+    $this->get($lessonsUrl.'?inicio=outro')->assertOk()->assertDontSee('course-hero-image', false);
+    $this->get($homeUrl.'?inicio%5B%5D=comercial')->assertRedirect($lessonsUrl);
+
+    foreach (['comercial', 'minimalista'] as $variant) {
+        $query = '?inicio='.$variant;
+        $this->get($homeUrl.$query)->assertRedirect($lessonsUrl.$query);
+        $lessons = $this->get($lessonsUrl.$query)->assertOk()->assertSee('href="'.$plansUrl.$query.'"', false);
+        expect(str_contains($lessons->getContent(), 'course-hero-image'))->toBe($variant === 'comercial');
+
+        $response = $this->get($plansUrl.$query)->assertOk()
+            ->assertDontSee('course-hero-image', false)
+            ->assertSee('href="'.e($plan->checkout_url).'"', false);
+
+        $xpath = presentationDocument($response->getContent());
+        expect($xpath->query('//main//h1')->length)->toBe(1);
+        expect($xpath->query('//main//h1')->item(0)?->textContent)->toBe('Escolha o plano para você');
+        expect($xpath->query('//main')->item(0)->textContent)->toContain($plan->name)
+            ->not->toContain($course->title)
+            ->not->toContain($course->description);
+        expect($xpath->query('//main//a[contains(@aria-label, "pelo WhatsApp")]')->item(0)?->getAttribute('href'))->toBe('https://wa.me/5511999999999');
+    }
+});
+
+test('the course editor rejects an unsupported public model', function (): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->fillForm(['default_home_variant' => 'outro'])
+        ->call('save')
+        ->assertHasFormErrors(['default_home_variant' => 'in']);
+
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'default_home_variant' => null]);
+});
+
+test('the course editor can override the school plans and later inherit them again', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $course->school->update(['default_plan_variant' => 'compactos']);
+    $plan = Plan::factory()->for($course)->active()->create();
+    app(CoursePublishing::class)->publish($course);
+    $url = presentationUrl($course, 'planos');
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->fillForm(['default_plan_variant' => 'completos', 'default_certificate_variant' => 'lado-a-lado'])
+        ->call('save')->assertHasNoFormErrors();
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'default_plan_variant' => 'completos', 'default_certificate_variant' => 'lado-a-lado']);
+    $this->get($url.'?planos=compactos')->assertOk()->assertDontSee('Ver benefícios');
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->fillForm(['default_plan_variant' => null])->call('save')->assertHasNoFormErrors();
+    $this->get($url)->assertOk()->assertSee('Ver benefícios')->assertSee('href="'.e($plan->checkout_url).'"', false);
+
+    $previewUrl = route('preview.course', ['course' => $course, 'tab' => 'planos']);
+    $this->get($previewUrl)->assertOk()->assertSee('Ver benefícios')->assertDontSee($plan->checkout_url, false);
+    $this->get($previewUrl.'?planos=completos')->assertOk()->assertDontSee('Ver benefícios');
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'default_plan_variant' => null]);
+});
+
+test('the minimal home uses the school logo above the title and falls back to the name', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    Content::factory()->for($course)->freeVideo()->create();
+    $course->school->update(['default_home_variant' => 'minimalista']);
+    app(CoursePublishing::class)->publish($course);
+    $url = presentationUrl($course);
+    $logoUrl = route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'logo', 'id' => 0]);
+    $this->get($url)->assertOk()->assertSeeInOrder([$course->school->name, $course->title])->assertDontSee($logoUrl, false);
+
+    $path = 'schools/'.$course->school_id.'/brand/logo.png';
+    schoolMediaDisk($course)->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
+    $course->school->update(['logo_path' => $path]);
+
+    $response = $this->get($url)->assertOk();
+    $xpath = presentationDocument($response->getContent());
+    $logo = $xpath->query('//main//h1/parent::div/preceding-sibling::div/img')->item(0);
+    expect($logo?->getAttribute('src'))->toBe($logoUrl)
+        ->and($logo?->getAttribute('alt'))->toBe($course->school->name);
+    $this->get($logoUrl)->assertRedirect();
+    $this->get($url.'?inicio=comercial')->assertOk()->assertDontSee($logoUrl, false);
+});
+
+test('course creation saves optional commercial bar texts', function (): void {
+    [$existing] = managedCourse();
+    setAdminPanel();
+    Livewire::test(CreateCourse::class)->fillForm([
+        'title' => 'Novo curso', 'slug' => 'novo-curso',
+        'bar_headline' => 'Comece sua carreira', 'bar_button_text' => 'Conhecer opções',
+    ])->call('create')->assertHasNoFormErrors();
+
+    $this->assertDatabaseHas('courses', ['school_id' => $existing->school_id, 'slug' => 'novo-curso', 'bar_headline' => 'Comece sua carreira', 'bar_button_text' => 'Conhecer opções']);
+});
+
+test('the course editor trims texts and clearing them restores public defaults', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    Content::factory()->for($course)->freeVideo()->create();
+    Plan::factory()->for($course)->active()->create(['price_cents' => 990]);
+    app(CoursePublishing::class)->publish($course);
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])->fillForm([
+        'bar_headline' => '  Comece hoje  ', 'bar_button_text' => '  Quero aprender  ',
+    ])->call('save')->assertHasNoFormErrors();
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'bar_headline' => 'Comece hoje', 'bar_button_text' => 'Quero aprender']);
+    $this->get(presentationUrl($course))->assertOk()->assertSee('Comece hoje')->assertSee('Quero aprender');
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])->fillForm([
+        'bar_headline' => '   ', 'bar_button_text' => '',
+    ])->call('save')->assertHasNoFormErrors();
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'bar_headline' => null, 'bar_button_text' => null]);
+    $this->get(presentationUrl($course))->assertOk()->assertSee('Invista no seu futuro')->assertSee('Ver planos')->assertSee('R$ 9,90');
+});
+
+test('the editor rejects bar texts above their limits without changing the course', function (): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+    Livewire::test(EditCourse::class, ['record' => $course->id])->fillForm([
+        'bar_headline' => str_repeat('á', 81), 'bar_button_text' => str_repeat('á', 33),
+    ])->call('save')->assertHasFormErrors(['bar_headline' => 'max', 'bar_button_text' => 'max']);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'bar_headline' => null, 'bar_button_text' => null]);
+});
+
+test('commercial texts accept the exact character limits and survive course duplication', function (): void {
+    [$course] = managedCourse();
+    $headline = str_repeat('á', 80);
+    $button = str_repeat('ç', 32);
+    app(CourseRecordWriter::class)->updateCourse($course, ['bar_headline' => $headline, 'bar_button_text' => $button]);
+    $copy = app(CourseDuplication::class)->duplicate($course);
+    $this->assertDatabaseHas('courses', ['id' => $copy->id, 'bar_headline' => $headline, 'bar_button_text' => $button, 'status' => 'draft']);
+});
+
+test('non form writes also validate commercial text length and type', function (string $field, mixed $value, string $rule): void {
+    [$course] = managedCourse();
+    try {
+        app(CourseRecordWriter::class)->updateCourse($course, [$field => $value]);
+        $this->fail('Invalid commercial text was accepted.');
+    } catch (ValidationException $exception) {
+        expect($exception->errors()[$field])->toBe([trans('validation.'.$rule, ['attribute' => $field === 'bar_headline' ? 'chamada acima do preço' : 'texto do botão', 'max' => $field === 'bar_headline' ? 80 : 32])]);
+    }
+    $this->assertDatabaseHas('courses', ['id' => $course->id, $field => null]);
+})->with([
+    'headline length' => ['bar_headline', str_repeat('a', 81), 'max.string'],
+    'button length' => ['bar_button_text', str_repeat('a', 33), 'max.string'],
+    'headline type' => ['bar_headline', ['invalid'], 'string'],
+    'button type' => ['bar_button_text', ['invalid'], 'string'],
+]);
+
+test('another school administrator cannot change commercial texts', function (): void {
+    [$course] = managedCourse();
+    $this->actingAs(User::factory()->create());
+    expect(fn () => app(CourseRecordWriter::class)->updateCourse($course, ['bar_headline' => 'Alterado']))->toThrow(AuthorizationException::class);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'bar_headline' => null]);
+});
+
+test('the bar escapes custom text and keeps selected price and the plans destination', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    Content::factory()->for($course)->freeVideo()->create();
+    Plan::factory()->for($course)->active()->create(['price_cents' => 990, 'sort_order' => 1]);
+    $selected = Plan::factory()->for($course)->active()->create(['name' => 'Nome interno do plano', 'price_cents' => 2490, 'sort_order' => 2]);
+    $course->update(['bar_plan_id' => $selected->id, 'bar_headline' => '<script>alert(1)</script>', 'bar_button_text' => '<b>Quero aprender</b>']);
+    app(CoursePublishing::class)->publish($course);
+    $response = $this->get(presentationUrl($course))->assertOk()
+        ->assertSee('<script>alert(1)</script>')->assertDontSee('<script>alert(1)</script>', false)
+        ->assertSee('<b>Quero aprender</b>')->assertDontSee('<b>Quero aprender</b>', false);
+    $xpath = presentationDocument($response->getContent());
+    $bar = $xpath->query('//aside[@aria-label="Oferta do curso"]')->item(0);
+    expect($bar->textContent)->toContain('R$ 24,90')->not->toContain('Nome interno do plano');
+    expect($xpath->query('.//a', $bar)->item(0)->getAttribute('href'))->toBe(presentationUrl($course, 'planos'));
+
+    app(CourseRecordWriter::class)->save($course, Plan::class, ['status' => 'inactive'], $selected);
+    $this->get(presentationUrl($course))->assertOk()->assertSee('R$ 9,90')->assertDontSee('R$ 24,90');
+    $this->get(presentationUrl($course, 'planos'))->assertOk()->assertDontSee('aria-label="Oferta do curso"', false);
+});
+
+test('the bar is absent without active plans and remains available in both readers', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $video = Content::factory()->for($course)->freeVideo()->create();
+    $pdf = Content::factory()->for($course)->freePdf()->create();
+    app(CoursePublishing::class)->publish($course);
+    $this->get(presentationUrl($course))->assertOk()->assertDontSee('aria-label="Oferta do curso"', false);
+    Plan::factory()->for($course)->active()->create();
+    $this->get(presentationUrl($course, 'aulas', $video->id))->assertOk()->assertSee('Invista no seu futuro')->assertDontSee('class="bottom-navigation"', false);
+    $this->get(presentationUrl($course, 'apostilas', $pdf->id))->assertOk()->assertSee('Invista no seu futuro')->assertDontSee('class="bottom-navigation"', false);
+});
+
+test('the commercial banner has a card with the course details and WhatsApp support', function (string $tab, string $contentState, bool $preview): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $course->school->update(['whatsapp' => '5511999999999']);
+    Content::factory()->for($course)->{$contentState}()->create();
+    $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/banner.png';
+    schoolMediaDisk($course)->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
+    $course->update(['cover_path' => $path, 'description' => 'Descrição pública do curso']);
+    $url = $preview
+        ? route('preview.course', ['course' => $course, 'tab' => $tab, 'inicio' => 'comercial'])
+        : presentationUrl($course, $tab).'?inicio=comercial';
+    $assetUrl = $preview
+        ? route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0])
+        : route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'cover', 'id' => 0]);
+    if (! $preview) {
+        app(CoursePublishing::class)->publish($course);
+    }
+
+    $response = $this->get($url)->assertOk()->assertDontSee('<header', false);
+    $xpath = presentationDocument($response->getContent());
+    $card = '//main/div[contains(@class, "course-hero-card")]';
+
+    expect($xpath->query('//main/preceding-sibling::*[1][self::img]')->item(0)?->getAttribute('src'))->toBe($assetUrl);
+    expect($xpath->query('//h1')->length)->toBe(1);
+    expect($xpath->query($card.'//h1')->item(0)?->textContent)->toBe($course->title);
+    expect($xpath->query($card)->item(0)?->textContent)->toContain($course->description)->not->toContain($course->school->name);
+    expect($xpath->query($card.'//a[contains(@aria-label, "pelo WhatsApp")]')->item(0)?->getAttribute('href'))->toBe('https://wa.me/5511999999999');
+    expect($xpath->query($card.'//p[span[@id="course-description"]]//button[@aria-controls="course-description"]')->item(0)?->textContent)->toBe('Ler mais');
+    expect($xpath->query('//nav[@aria-label="Seções do curso"]')->length)->toBe(1);
+})->with([
+    'public lessons' => ['aulas', 'freeVideo', false],
+    'public handouts' => ['apostilas', 'freePdf', false],
+    'preview lessons' => ['aulas', 'freeVideo', true],
+    'preview handouts' => ['apostilas', 'freePdf', true],
+]);
+
+test('a commercial course without a cover starts with its title and omits unconfigured support', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    Content::factory()->for($course)->freeVideo()->create();
+    app(CoursePublishing::class)->publish($course);
+
+    $response = $this->get(presentationUrl($course).'?inicio=comercial')->assertOk()
+        ->assertDontSee('course-hero-image', false)->assertDontSee('course-hero-card', false)->assertDontSee('<header', false)->assertDontSee('pelo WhatsApp');
+
+    $xpath = presentationDocument($response->getContent());
+    expect($xpath->query('//main//h1')->item(0)?->textContent)->toBe($course->title);
+    expect($xpath->query('//main')->item(0)?->textContent)->not->toContain($course->school->name);
+});
+
+test('the reader returns to its course section without displaying the cover', function (string $state, string $tab): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $item = Content::factory()->for($course)->{$state}()->create();
+    $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/banner.png';
+    schoolMediaDisk($course)->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
+    $course->update(['cover_path' => $path]);
+    app(CoursePublishing::class)->publish($course);
+
+    $response = $this->get(presentationUrl($course, $tab, $item->id).'?inicio=comercial')->assertOk()
+        ->assertDontSee('course-hero-image', false)->assertSee($item->title);
+
+    $xpath = presentationDocument($response->getContent());
+    expect($xpath->query('//header//a[@aria-label="Voltar à lista"]')->item(0)?->getAttribute('href'))
+        ->toBe(presentationUrl($course, $tab).'?inicio=comercial');
+})->with([
+    'video lesson' => ['freeVideo', 'aulas'],
+    'PDF handout' => ['freePdf', 'apostilas'],
+]);
+
+test('the course editor previews the saved private cover through the authorized route', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/banner.png';
+    schoolMediaDisk($course)->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
+    $course->update(['cover_path' => $path]);
+    setAdminPanel();
+
+    $editor = Livewire::test(EditCourse::class, ['record' => $course->id]);
+    $field = $editor->instance()->getSchemaComponent('form.cover_path');
+    $files = $field->getUploadedFiles();
+    $file = array_values($files)[0];
+    $url = route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0]);
+
+    expect($field->isPreviewable())->toBeTrue()
+        ->and($file['url'])->toBe($url)
+        ->and($file['type'])->toBe('image/png');
+    $this->get($url)->assertRedirect();
+
+    $otherAdmin = User::factory()->create();
+    $otherAdmin->schools()->attach(School::factory()->create());
+    $this->actingAs($otherAdmin)->get($url)->assertNotFound();
+    auth()->logout();
+    $this->get($url)->assertRedirect();
+});
+
+test('the course editor replaces and removes the cover', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $image = file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png'));
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->fillForm(['cover_path' => UploadedFile::fake()->createWithContent('capa.png', $image)])
+        ->call('save')->assertHasNoFormErrors();
+
+    $firstPath = $course->fresh()->cover_path;
+    schoolMediaDisk($course)->assertExists($firstPath);
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->fillForm(['cover_path' => null])
+        ->fillForm(['cover_path' => [UploadedFile::fake()->createWithContent('nova-capa.png', $image)]])
+        ->call('save')->assertHasNoFormErrors();
+
+    $newPath = $course->fresh()->cover_path;
+    expect($newPath)->not->toBe($firstPath);
+    schoolMediaDisk($course)->assertExists($newPath);
+    $this->get(route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0]))->assertRedirect();
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->fillForm(['cover_path' => null])
+        ->call('save')->assertHasNoFormErrors();
+
+    expect($course->fresh()->cover_path)->toBeNull();
+    $this->get(route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0]))->assertNotFound();
+});

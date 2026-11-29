@@ -1,0 +1,104 @@
+<?php
+
+namespace App\Filament\Resources\Courses\RelationManagers;
+
+use App\Filament\Concerns\EditsPageIntroduction;
+use App\Filament\Concerns\ReportsDomainErrors;
+use App\Models\Certificate;
+use App\Models\Course;
+use App\Services\CourseFiles;
+use App\Services\CourseOrdering;
+use App\Services\CourseRecordWriter;
+use App\Services\SchoolStorage;
+use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+
+class CertificatesRelationManager extends RelationManager
+{
+    use EditsPageIntroduction;
+    use ReportsDomainErrors;
+
+    protected static string $relationship = 'certificates';
+
+    protected static ?string $title = 'Certificados';
+
+    protected static ?string $modelLabel = 'certificado';
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('title')->label('Título')->required()->maxLength(255),
+            TextInput::make('hours')->label('Carga horária (horas)')->integer()->minValue(1)->maxValue(100000)->required(),
+            Repeater::make('model_images')
+                ->label('Imagens do certificado')
+                ->helperText(fn (): string => app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id) ? 'A primeira imagem será a capa. Use imagens sem dados pessoais reais.' : SchoolStorage::SETUP_REQUIRED)
+                ->defaultItems(0)
+                ->maxItems(Certificate::MAX_MODEL_IMAGES)
+                ->addActionLabel('Adicionar imagem')
+                ->reorderableWithButtons()
+                ->schema([
+                    FileUpload::make('path')
+                        ->label('Imagem')
+                        ->required()
+                        ->image()
+                        ->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
+                        ->storeFiles(false)
+                        ->fetchFileInformation(false)
+                        ->disabled(fn (): bool => ! app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id))
+                        ->saved()
+                        ->getUploadedFileUsing(function (string $file, ?Certificate $record): ?array {
+                            $index = $record ? array_search($file, array_column($record->modelImages(), 'path'), true) : false;
+
+                            return $index === false ? null : app(CourseFiles::class)->previewFile($file, route('preview.asset', [$this->getOwnerRecord(), 'certificate', $record->id, 'imagem' => $index + 1]));
+                        })
+                        ->maxSize(config('eduflow.image_max_kb'))
+                        ->preventFilePathTampering(allowFilePathUsing: fn (string $file, ?Certificate $record): bool => $record && in_array($file, array_column($record->modelImages(), 'path'), true))
+                        ->previewable(false),
+                    TextInput::make('label')->label('Rótulo')->placeholder('Ex.: Frente')->maxLength(Certificate::MAX_IMAGE_LABEL_LENGTH),
+                ])
+                ->columnSpanFull(),
+            Select::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
+            Textarea::make('description')->label('Descrição')->maxLength(10000),
+            Textarea::make('requirements')->label('Requisitos reais para obtenção')->maxLength(10000),
+            Select::make('plan_ids')->label('Planos vinculados')->options(fn (): array => $this->getOwnerRecord()->plans()->orderBy('sort_order')->pluck('name', 'id')->all())->multiple()->searchable()->default([]),
+        ]);
+    }
+
+    public function table(Table $table): Table
+    {
+        return $table->modifyQueryUsing(fn (Builder $query) => $query->with('plans'))->recordTitleAttribute('title')->defaultSort('sort_order')->reorderable('sort_order')->paginated(false)->columns([
+            TextColumn::make('title')->label('Certificação')->wrap(), TextColumn::make('hours')->label('Horas'), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'published' ? 'Publicado' : 'Rascunho')->badge(), TextColumn::make('plans.name')->label('Planos')->badge(), TextColumn::make('eligibility')->label('Publicação')->state(fn (Certificate $record): string => $record->plans->contains('status', 'active') ? 'Com oferta ativa' : 'Oculto: sem plano ativo')->color(fn (Certificate $record): string => $record->plans->contains('status', 'active') ? 'success' : 'warning'),
+        ])->headerActions([
+            $this->editPageIntroductionAction('certificate_page_title', 'certificate_page_description', fn (Course $course): array => $course->certificatePageIntroduction()),
+            CreateAction::make()->using(fn (array $data): Certificate => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Certificate::class, $data)),
+        ])->recordActions([
+            EditAction::make()
+                ->mutateRecordDataUsing(fn (array $data, Certificate $record): array => array_replace($data, [
+                    'model_images' => $record->modelImages(),
+                    'plan_ids' => $record->plans()->pluck('plans.id')->all(),
+                ]))
+                ->using(fn (Certificate $record, array $data): Certificate => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Certificate::class, $data, $record)),
+            Action::make('up')->label('Subir')->icon('heroicon-o-arrow-up')->iconButton()->action(fn (Certificate $record) => app(CourseOrdering::class)->move($record, 'up')),
+            Action::make('down')->label('Descer')->icon('heroicon-o-arrow-down')->iconButton()->action(fn (Certificate $record) => app(CourseOrdering::class)->move($record, 'down')),
+            DeleteAction::make()->using(fn (Certificate $record) => app(CourseRecordWriter::class)->delete($this->getOwnerRecord(), $record)),
+        ]);
+    }
+
+    public function reorderTable(array $order, int|string|null $draggedRecordKey = null): void
+    {
+        app(CourseOrdering::class)->reorder($this->getOwnerRecord(), Certificate::class, $order);
+        $this->flushCachedTableRecords();
+    }
+}

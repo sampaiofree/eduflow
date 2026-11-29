@@ -1,0 +1,78 @@
+<?php
+
+namespace App\Filament\Resources\Courses\RelationManagers;
+
+use App\Filament\Concerns\EditsPageIntroduction;
+use App\Filament\Concerns\ReportsDomainErrors;
+use App\Models\Course;
+use App\Models\Plan;
+use App\Services\CourseOrdering;
+use App\Services\CourseRecordWriter;
+use Filament\Actions\Action;
+use Filament\Actions\CreateAction;
+use Filament\Actions\DeleteAction;
+use Filament\Actions\EditAction;
+use Filament\Forms\Components\Repeater;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
+use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Schema;
+use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Table;
+
+class PlansRelationManager extends RelationManager
+{
+    use EditsPageIntroduction;
+    use ReportsDomainErrors;
+
+    protected static string $relationship = 'plans';
+
+    protected static ?string $title = 'Planos';
+
+    protected static ?string $modelLabel = 'plano';
+
+    public function form(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextInput::make('name')->label('Nome')->required()->maxLength(255),
+            TextInput::make('subtitle')->label('Descrição curta')->maxLength(255),
+            TextInput::make('price_cents')->label('Preço em reais')->prefix('R$')->required()->inputMode('decimal')->formatStateUsing(fn ($state): ?string => $state === null ? null : intdiv((int) $state, 100).','.str_pad((string) ((int) $state % 100), 2, '0', STR_PAD_LEFT))->rules(['regex:/^[0-9]+(?:[.,][0-9]{1,2})?$/'])->dehydrateStateUsing(function ($state): int {
+                $parts = explode('.', str_replace(',', '.', (string) $state));
+
+                return (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
+            }),
+            Select::make('status')->options(['inactive' => 'Inativo', 'active' => 'Ativo'])->default('inactive')->required(),
+            Repeater::make('benefits')->label('Benefícios')->simple(TextInput::make('benefit')->required()->maxLength(500))->reorderableWithButtons()->defaultItems(0)->columnSpanFull(),
+            Select::make('certificate_ids')->label('Certificados incluídos')->options(fn (): array => $this->getOwnerRecord()->certificates()->orderBy('sort_order')->get()->mapWithKeys(fn ($c): array => [$c->id => $c->title.' — '.$c->hours.'h'])->all())->multiple()->searchable()->default([]),
+            TextInput::make('button_text')->label('Texto do botão')->default('Escolher plano')->required()->maxLength(100),
+            TextInput::make('checkout_url')->label('Link HTTPS do checkout')->helperText('Sem link, o plano ativo continua visível e a compra fica indisponível. Confira o preço e a entrega na plataforma externa antes de cadastrar o link.')->rules(['nullable', 'url:https'])->maxLength(2048)->columnSpanFull(),
+            Textarea::make('delivery_info')->label('Plataforma de entrega e condições comerciais')->maxLength(10000)->columnSpanFull(),
+            TextInput::make('highlight_text')->label('Texto de destaque quando recomendado')->default('Recomendado')->required()->maxLength(100),
+        ]);
+    }
+
+    public function table(Table $table): Table
+    {
+        return $table->recordTitleAttribute('name')->defaultSort('sort_order')->reorderable('sort_order')->paginated(false)->columns([
+            TextColumn::make('name')->label('Plano')->wrap(), TextColumn::make('price_cents')->label('Preço')->formatStateUsing(fn (Plan $record): string => $record->formattedPrice()), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativo' : 'Inativo')->badge(), IconColumn::make('recommended')->label('Recomendado')->state(fn (Plan $record): bool => (int) $this->getOwnerRecord()->fresh()->recommended_plan_id === (int) $record->id)->boolean(), IconColumn::make('bar')->label('Barra')->state(fn (Plan $record): bool => (int) $this->getOwnerRecord()->fresh()->bar_plan_id === (int) $record->id)->boolean(),
+        ])->headerActions([
+            $this->editPageIntroductionAction('plan_page_title', 'plan_page_description', fn (Course $course): array => $course->planPageIntroduction()),
+            CreateAction::make()->using(fn (array $data): Plan => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Plan::class, $data)),
+        ])->recordActions([
+            EditAction::make()->mutateRecordDataUsing(fn (array $data, Plan $record): array => $data + ['certificate_ids' => $record->certificates()->pluck('certificates.id')->all()])->using(fn (Plan $record, array $data): Plan => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Plan::class, $data, $record)),
+            Action::make('recommend')->label('Recomendado')->icon('heroicon-o-star')->visible(fn (Plan $record): bool => $record->status === 'active')->action(fn (Plan $record) => app(CourseRecordWriter::class)->markPlan($this->getOwnerRecord(), $record, 'recommended_plan_id')),
+            Action::make('bar')->label('CTA')->icon('heroicon-o-bars-2')->visible(fn (Plan $record): bool => $record->status === 'active')->action(fn (Plan $record) => app(CourseRecordWriter::class)->markPlan($this->getOwnerRecord(), $record, 'bar_plan_id')),
+            Action::make('up')->label('Subir')->icon('heroicon-o-arrow-up')->iconButton()->action(fn (Plan $record) => app(CourseOrdering::class)->move($record, 'up')),
+            Action::make('down')->label('Descer')->icon('heroicon-o-arrow-down')->iconButton()->action(fn (Plan $record) => app(CourseOrdering::class)->move($record, 'down')),
+            DeleteAction::make()->using(fn (Plan $record) => app(CourseRecordWriter::class)->delete($this->getOwnerRecord(), $record)),
+        ]);
+    }
+
+    public function reorderTable(array $order, int|string|null $draggedRecordKey = null): void
+    {
+        app(CourseOrdering::class)->reorder($this->getOwnerRecord(), Plan::class, $order);
+        $this->flushCachedTableRecords();
+    }
+}
