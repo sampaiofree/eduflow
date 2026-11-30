@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Services\CourseAccess;
+use App\Services\CourseTracking;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+
+class PublicRegistrationController extends Controller
+{
+    public function challenge(Request $request, CourseAccess $access, string $school, string $course): JsonResponse
+    {
+        $record = $access->resolve($school, $course);
+        abort_unless($record->capture_enabled, 404);
+
+        return response()->json(['csrf' => $request->session()->token()], headers: ['Cache-Control' => 'private, no-store']);
+    }
+
+    public function store(Request $request, CourseAccess $access, CourseTracking $tracking, string $school, string $course): JsonResponse
+    {
+        $record = $access->resolve($school, $course);
+        abort_unless($record->capture_enabled && $record->school->privacy_url, 404);
+        $data = $request->validate(['name' => 'required|string|max:255', 'whatsapp' => 'required|string|max:40', 'commercial_contact_allowed' => 'sometimes|boolean']);
+        $result = null;
+        if (! $access->leadId($request, $record)) {
+            $result = $access->register($record, $data, $tracking->attribution($request, $record));
+            $tracking->registration($request, $record, $result['new']);
+        }
+
+        $unlocked = $record->contents()->where('status', 'published')->where('access_level', 'registered')
+            ->selectRaw('type, count(*) as total')->groupBy('type')->pluck('total', 'type');
+        $response = response()->json([
+            'message' => $record->conversionText('success'),
+            'unlocked' => ['pdf' => (int) ($unlocked['pdf'] ?? 0), 'video' => (int) ($unlocked['video'] ?? 0)],
+        ], headers: ['Cache-Control' => 'private, no-store']);
+        if ($result) {
+            $response->cookie($access->cookieName($record), $result['token'], 365 * 24 * 60, '/'.$school.'/', null, $request->isSecure(), true, false, 'lax');
+        }
+
+        return $response;
+    }
+}

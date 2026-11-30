@@ -116,7 +116,10 @@ class ContentImport
     public function commitPdf(Course $course, array $row, UploadedFile $file, string $token, int $storageVersion, bool $allowDuplicates): void
     {
         Gate::authorize('update', $course);
-        $row = ['title' => $row['title'], 'module_title' => $row['module_title'] ?? null];
+        $row = ['title' => $row['title'], 'module_title' => $row['module_title'] ?? null, 'access_level' => $row['access_level'] ?? 'public'];
+        if (! in_array($row['access_level'], ['public', 'registered'], true)) {
+            throw ValidationException::withMessages(['access_level' => 'Selecione um nível válido para o PDF.']);
+        }
         $hash = $this->hash('pdf', [$row]);
 
         app(CourseFiles::class)->withUploads($course, function (callable $store) use ($course, $row, $file, $token, $hash, $storageVersion, $allowDuplicates): void {
@@ -175,7 +178,7 @@ class ContentImport
                 }
                 $moduleId = $module->id;
             }
-            $writer->save($course, Content::class, ['type' => $type, 'title' => trim($row['title']), 'module_id' => $moduleId, 'is_free' => ! empty($row['pdf_path']), 'pdf_path' => $row['pdf_path'] ?? null, 'status' => 'draft']);
+            $writer->save($course, Content::class, ['type' => $type, 'title' => trim($row['title']), 'module_id' => $moduleId, 'access_level' => empty($row['pdf_path']) ? 'paid' : $row['access_level'], 'pdf_path' => $row['pdf_path'] ?? null, 'status' => 'draft']);
         }
     }
 }

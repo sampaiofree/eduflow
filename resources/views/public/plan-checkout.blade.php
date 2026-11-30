@@ -6,7 +6,7 @@
     </button>
     @if($preview && $showPreviewNote)<p class="mt-2 text-center text-xs text-slate-500">Compra desabilitada na prévia</p>@endif
 @else
-    <a href="{{ $plan->checkout_url }}" class="{{ $checkoutClass }}" rel="noopener noreferrer" @if($metaPixelId !== null) data-meta-pixel-plan-id="{{ $plan->id }}" @endif>
+    <a href="{{ route('public.checkout', ['school' => $school->slug, 'course' => $course->slug, 'plan' => $plan->id] + $attribution) }}" data-event="checkout_click" data-subject="{{ $plan->id }}" class="{{ $checkoutClass }}" rel="noopener noreferrer" @if($metaPixelId !== null) data-meta-pixel-plan-id="{{ $plan->id }}" @endif>
         <span class="min-w-0">{{ $plan->button_text }}</span><i data-lucide="external-link" class="size-4 shrink-0" aria-hidden="true"></i>
     </a>
 @endif

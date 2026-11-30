@@ -47,7 +47,7 @@ class PlansRelationManager extends RelationManager
             Repeater::make('benefits')->label('Benefícios')->simple(TextInput::make('benefit')->required()->maxLength(500))->reorderableWithButtons()->defaultItems(0)->columnSpanFull(),
             Select::make('certificate_ids')->label('Certificados incluídos')->options(fn (): array => $this->getOwnerRecord()->certificates()->orderBy('sort_order')->get()->mapWithKeys(fn ($c): array => [$c->id => $c->title.' — '.$c->hours.'h'])->all())->multiple()->searchable()->default([]),
             TextInput::make('button_text')->label('Texto do botão')->default('Escolher plano')->required()->maxLength(100),
-            TextInput::make('checkout_url')->label('Link HTTPS do checkout')->helperText('Sem link, o plano ativo continua visível e a compra fica indisponível. Confira o preço e a entrega na plataforma externa antes de cadastrar o link.')->rules(['nullable', 'url:https'])->maxLength(2048)->columnSpanFull(),
+            TextInput::make('checkout_url')->label('Link HTTPS do checkout')->helperText('Obrigatório para ativar o plano. Confira o preço e a entrega na plataforma externa.')->rules(['nullable', 'url:https'])->maxLength(2048)->columnSpanFull(),
             Textarea::make('delivery_info')->label('Plataforma de entrega e condições comerciais')->maxLength(10000)->columnSpanFull(),
             TextInput::make('highlight_text')->label('Texto de destaque quando recomendado')->default('Recomendado')->required()->maxLength(100),
         ]);

@@ -143,17 +143,14 @@ test('writes, signed reads and pruning are scoped to the current bucket of each 
     $secondDisk->assertMissing($firstPdf->pdf_path);
 
     foreach ([[$first, $firstPdf], [$second, $secondPdf]] as [$course, $pdf]) {
-        $settings = $storage->settings($course->school_id);
-        $url = route('public.asset', [$course->school->slug, $course->slug, 'pdf', $pdf->id]);
-        $response = $this->getJson($url)->assertOk()->assertJsonPath('expiresIn', 600);
-        expect($response->json('url'))
-            ->toStartWith('https://'.$settings->account_id.'.r2.cloudflarestorage.com/'.$settings->bucket.'/'.$pdf->pdf_path)
-            ->toContain('ResponseContentDisposition=inline');
+        $url = route('public.asset', [$course->school->slug, $course->slug, 'pdf', $pdf->id, 'v' => $pdf->file_version]);
+        $this->getJson($url)->assertOk()->assertJsonPath('url', $url);
+        $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
     }
 
     $firstSettings = $storage->settings($first->school_id);
     app(SchoolStorageSettings::class)->save($first->school, r2Candidate(), $firstSettings->version, true);
-    $missing = route('public.asset', [$first->school->slug, $first->slug, 'pdf', $firstPdf->id]);
+    $missing = route('public.asset', [$first->school->slug, $first->slug, 'pdf', $firstPdf->id, 'v' => $firstPdf->file_version]);
     $this->getJson($missing)->assertNotFound();
     expect($firstPdf->fresh()->pdf_path)->toBe($firstPdf->pdf_path);
 
@@ -177,7 +174,7 @@ test('an R2 outage leaves the public offer available and returns a sanitized med
         ->andThrow(UnableToCheckFileExistence::forLocation('sensitive-path'));
     $storage->replaceDisk($storage->settings($course->school_id), $failing);
 
-    $this->getJson(route('public.asset', [$course->school->slug, $course->slug, 'pdf', $pdf->id]))
+    $this->getJson(route('public.asset', [$course->school->slug, $course->slug, 'pdf', $pdf->id, 'v' => $pdf->file_version]))
         ->assertServiceUnavailable()->assertJsonPath('message', 'Arquivo temporariamente indisponível.')->assertDontSee('sensitive-path');
     $this->get(route('public.course', [$course->school->slug, $course->slug, 'planos']))->assertOk()->assertSee($plan->name);
 });

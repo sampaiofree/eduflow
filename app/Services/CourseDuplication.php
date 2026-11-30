@@ -22,8 +22,8 @@ class CourseDuplication
         try {
             return $storage->serialized($source->school_id, function () use ($source, $storage, $files, &$settings, &$created): Course {
                 $source = Course::lockForUpdate()->findOrFail($source->id);
-                $source->load(['modules', 'contents', 'certificates', 'plans.certificates']);
-                $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id']);
+                $source->load(['modules', 'contents.pages', 'certificates', 'plans.certificates']);
+                $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token']);
                 $copy->title = $source->title.' (cópia)';
                 $copy->title = Str::limit($copy->title, 255, '');
                 $copy->slug = Str::limit($source->slug, 125, '').'-copia-'.Str::lower(Str::random(8));
@@ -63,13 +63,29 @@ class CourseDuplication
                     $item->course_id = $copy->id;
                     $item->module_id = $content->module_id ? $moduleIds[$content->module_id] : null;
                     $item->pdf_path = $copyFile($content->pdf_path);
+                    if ($content->material_format === 'images') {
+                        $item->status = 'draft';
+                    }
                     $item->save();
+                    foreach ($content->pages as $page) {
+                        $pageCopy = $page->replicate();
+                        $pageCopy->image_path = $copyFile($page->image_path);
+                        $pageCopy->thumbnail_path = $page->thumbnail_path === $page->image_path ? $pageCopy->image_path : $copyFile($page->thumbnail_path);
+                        $item->pages()->save($pageCopy);
+                    }
+                    if ($item->status !== $content->status) {
+                        $item->update(['status' => $content->status]);
+                    }
                 }
                 foreach ($source->certificates as $certificate) {
                     $item = $certificate->replicate();
                     $item->course_id = $copy->id;
                     $item->model_images = array_map(function (array $image) use ($copyFile): array {
-                        $image['path'] = $copyFile($image['path']);
+                        $primary = $copyFile($image['path']);
+                        if (isset($image['thumbnail'])) {
+                            $image['thumbnail'] = $image['thumbnail'] === $image['path'] ? $primary : $copyFile($image['thumbnail']);
+                        }
+                        $image['path'] = $primary;
 
                         return $image;
                     }, $certificate->modelImages());
@@ -88,6 +104,15 @@ class CourseDuplication
                     $item->certificates()->sync($links);
                 }
                 $copy->cover_path = $copyFile($source->cover_path);
+                if ($copy->cover_path && $settings) {
+                    $variants = [];
+                    foreach (app(CoverVariants::class)->paths($source, $settings) as $width => $path) {
+                        $variants[] = ['width' => $width, 'path' => $path === $source->cover_path ? $copy->cover_path : $copyFile($path)];
+                    }
+                    if ($variants !== []) {
+                        $copy->cover_variants = ['source' => $files->publicImageVersion($copy->cover_path, $settings), 'files' => $variants];
+                    }
+                }
                 $copy->bar_plan_id = $planIds[$source->bar_plan_id] ?? null;
                 $copy->recommended_plan_id = $planIds[$source->recommended_plan_id] ?? null;
                 $copy->save();

@@ -1,13 +1,7 @@
-<div class="flex min-h-18 items-center justify-between gap-4 py-3">
-    <div class="flex min-w-0 items-center gap-3">
+<div class="flex min-h-15 items-center justify-between gap-3 py-2">
+    <div class="flex min-w-0 flex-1 items-center gap-3">
         <a href="{{ $url($tab) }}" class="icon-button shrink-0" aria-label="Voltar à lista"><i data-lucide="arrow-left"></i></a>
-        <div class="min-w-0">
-            @include('public.school-brand', [
-                'showLogo' => true,
-                'logoClass' => 'max-h-11 max-w-full object-contain md:max-w-40',
-                'nameClass' => 'text-lg font-extrabold tracking-tight text-brand-ink',
-            ])
-        </div>
+        <p class="min-w-0 truncate text-sm font-semibold text-brand-ink" title="{{ $course->title }}">{{ $course->title }}</p>
     </div>
     @include('public.support-link')
 </div>

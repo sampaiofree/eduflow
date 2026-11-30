@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Services\CourseFiles;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -11,8 +12,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
-#[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'default_certificate_variant'])]
+#[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'default_certificate_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token'])]
+#[Hidden(['meta_access_token'])]
 class School extends Model
 {
     use HasFactory;
@@ -27,6 +30,11 @@ class School extends Model
 
     protected $attributes = ['primary_color' => '#06498F', 'cta_color' => '#087E30', 'status' => 'active'] + self::DEFAULT_LAYOUTS;
 
+    protected function casts(): array
+    {
+        return ['tracking_notice_enabled' => 'boolean', 'tracking_requires_consent' => 'boolean', 'meta_access_token' => 'encrypted'];
+    }
+
     protected static function booted(): void
     {
         static::saving(function (School $school): void {
@@ -35,11 +43,17 @@ class School extends Model
                 $school->meta_pixel_id = $pixelId === '' ? null : $pixelId;
             }
 
+            if ($school->exists && $school->isDirty('privacy_url') && blank($school->privacy_url) && $school->courses()->publiclyVisible()->where('capture_enabled', true)->exists()) {
+                throw ValidationException::withMessages(['privacy_url' => 'Desative a captação dos cursos publicados antes de remover o link de privacidade.']);
+            }
+
             Validator::make($school->getAttributes(), [
                 'name' => 'required|string|max:255',
                 'slug' => ['required', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', 'max:100', Rule::notIn(config('eduflow.reserved_slugs')), Rule::unique('schools')->ignore($school->id)],
                 'primary_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/', 'cta_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/',
                 'status' => 'required|in:active,inactive', 'whatsapp' => 'nullable|regex:/^[1-9][0-9]{9,14}$/',
+                'tracking_notice_enabled' => 'sometimes|boolean', 'tracking_requires_consent' => 'sometimes|boolean',
+                'tracking_notice' => 'nullable|string|max:255', 'tracking_button' => 'nullable|string|max:48',
                 'terms_url' => 'nullable|url:https|max:2048', 'privacy_url' => 'nullable|url:https|max:2048',
                 'meta_pixel_id' => ['nullable', 'string', 'regex:'.self::META_PIXEL_ID_PATTERN],
                 'footer_notice' => 'nullable|string|max:10000',

@@ -9,12 +9,15 @@ class CourseData
 {
     public const TABS = ['apostilas' => 'Apostilas', 'aulas' => 'Aulas', 'certificados' => 'Certificados', 'planos' => 'Planos'];
 
-    public function get(Course $course, bool $preview = false): array
+    public function get(Course $course, bool $preview = false, bool $offers = true): array
     {
         $course->load(['school', 'modules' => fn ($q) => $q->orderBy('sort_order')->orderBy('id'), 'contents' => fn ($q) => $q->orderBy('sort_order')->orderBy('id'), 'plans' => fn ($q) => $q->orderBy('sort_order')->orderBy('id'), 'plans.certificates' => fn ($q) => $q->where('status', 'published')->orderBy('sort_order')->orderBy('id'), 'certificates' => fn ($q) => $q->orderBy('sort_order')->orderBy('id'), 'certificates.plans']);
         $contents = $preview ? $course->contents : $course->contents->where('status', 'published');
         $plans = $course->plans->where('status', 'active')->values();
         $certificates = $course->certificates->filter(fn (Certificate $c): bool => ($preview || $c->status === 'published') && $c->plans->contains('status', 'active'))->values();
+        if (! $offers) {
+            $plans = $plans->take(0);
+        }
         $tabs = [];
         if ($contents->contains('type', 'pdf')) {
             $tabs['apostilas'] = self::TABS['apostilas'];

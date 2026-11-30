@@ -19,7 +19,11 @@
         </div>
     </div>
 
-    <a href="{{ $url('planos', null, ['certificado' => $certificate->id]) }}" @class(['button-primary mt-5 w-full', 'min-h-14 rounded-xl text-base' => !$sideBySide])>
-        Quero meu certificado <i data-lucide="arrow-right" class="size-4 shrink-0" aria-hidden="true"></i>
-    </a>
+    @php($certificatePlanUrl = $url('planos', null, ['certificado' => $certificate->id]))
+    @php($certificateClass = 'button-primary mt-5 w-full'.($sideBySide ? '' : ' min-h-14 rounded-xl text-base'))
+    @if($offers)
+        <a href="{{ $certificatePlanUrl }}" class="{{ $certificateClass }}" data-event="certificate_click" data-subject="{{ $certificate->id }}">{{ $course->conversionText('certificate') }} <i data-lucide="arrow-right" class="size-4 shrink-0" aria-hidden="true"></i></a>
+    @else
+        <button type="button" class="{{ $certificateClass }}" data-register data-event="certificate_click" data-subject="{{ $certificate->id }}">{{ $course->conversionText('certificate') }} <i data-lucide="arrow-right" class="size-4 shrink-0" aria-hidden="true"></i></button>
+    @endif
 </article>

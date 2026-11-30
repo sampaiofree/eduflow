@@ -7,8 +7,7 @@
     $slides = [];
     foreach ($images as $index => $image) {
         $label = $image['label'] ?? null;
-        $slides[] = [
-            'url' => $asset('certificate', $certificate->id, $index === 0 ? [] : ['imagem' => $index + 1]),
+        $slides[] = $certificateUrls($certificate, $index, $image) + [
             'label' => filled($label) ? $label : 'Imagem '.($index + 1),
             'alt' => filled($label) ? $label.' de '.$certificate->title : 'Modelo ilustrativo de '.$certificate->title,
         ];
@@ -20,24 +19,23 @@
         <div class="rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-600">Modelo temporariamente indisponível</div>
     @else
         <div @if($hasCarousel) role="group" aria-label="Imagens de {{ $certificate->title }}" @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)" @endif>
-            <div class="relative">
+            <div @class(['relative overflow-hidden bg-slate-50', 'aspect-[1.414] rounded-xl' => $sideBySide, 'aspect-[16/10] rounded-2xl' => !$sideBySide])>
                 @foreach($slides as $index => $slide)
-                    <button type="button" @if(!$loop->first) x-cloak @endif
-                        x-show="activeImage === {{ $index }} && !unavailableImages[{{ $index }}]"
-                        @click="openModel($refs.model, $refs.enlargedImage, $el.querySelector('img'))"
-                        @class(['relative block w-full cursor-zoom-in overflow-hidden bg-slate-50', 'rounded-xl p-2' => $sideBySide, 'rounded-2xl' => !$sideBySide])
-                        aria-label="Ampliar {{ $hasCarousel ? $slide['label'] : 'modelo de '.$certificate->title }}">
-                        <img src="{{ $slide['url'] }}" alt="{{ $slide['alt'] }}" loading="lazy"
-                            @class(['w-full object-contain', 'aspect-[1.414]' => $sideBySide, 'aspect-[16/10]' => !$sideBySide])
-                            x-on:error="markUnavailable({{ $index }})" x-init="if ($el.complete && !$el.naturalWidth) markUnavailable({{ $index }})">
-                        <span @class(['absolute right-2 rounded-lg bg-white p-2 shadow-sm', 'top-2' => $hasCarousel, 'bottom-2' => !$hasCarousel]) aria-hidden="true"><i data-lucide="maximize" class="size-4"></i></span>
-                    </button>
+                    <div class="absolute inset-0" @if(!$loop->first) x-cloak @endif x-show="activeImage === {{ $index }}" x-data="courseImage">
+                        <button type="button" x-show="imageState !== 'failed'" :disabled="imageState !== 'ready'"
+                            @click="openModel($refs.model, $refs.enlargedImage, $refs.image)"
+                            @class(['relative block size-full cursor-zoom-in', 'p-2' => $sideBySide])
+                            aria-label="Ampliar {{ $hasCarousel ? $slide['label'] : 'modelo de '.$certificate->title }}">
+                            <img src="{{ $slide['url'] }}" data-full="{{ $slide['full'] }}" alt="{{ $slide['alt'] }}" loading="lazy" class="size-full object-contain"
+                                x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()">
+                            <span @class(['absolute right-2 rounded-lg bg-white p-2 shadow-sm', 'top-2' => $hasCarousel, 'bottom-2' => !$hasCarousel]) aria-hidden="true"><i data-lucide="maximize" class="size-4"></i></span>
+                        </button>
+                        @include('public.image-loader')
+                        <div x-cloak x-show="imageState === 'failed'" class="grid size-full place-items-center p-4 text-center text-sm text-slate-600">
+                            Modelo temporariamente indisponível
+                        </div>
+                    </div>
                 @endforeach
-
-                <div x-cloak x-show="unavailableImages[activeImage]"
-                    @class(['grid place-items-center bg-slate-50 p-4 text-center text-sm text-slate-600', 'rounded-xl' => $sideBySide, 'aspect-[16/10] rounded-2xl px-16' => !$sideBySide])>
-                    Modelo temporariamente indisponível
-                </div>
 
                 @if($hasCarousel)
                     <button type="button" x-cloak @click="step(-1)" aria-label="Imagem anterior"
@@ -63,7 +61,7 @@
             </div>
 
             @if($hasCarousel)
-                <div x-cloak @class(['mt-3 grid gap-2 sm:gap-3', 'grid-cols-2' => count($slides) === 2, 'grid-cols-3' => count($slides) > 2])>
+                <div @class(['mt-3 grid gap-2 sm:gap-3', 'grid-cols-2' => count($slides) === 2, 'grid-cols-3' => count($slides) > 2])>
                     @foreach($slides as $index => $slide)
                         <button type="button" @click="activeImage = {{ $index }}" :aria-pressed="activeImage === {{ $index }}"
                             aria-label="Exibir {{ $slide['label'] }}"

@@ -22,7 +22,7 @@ class Certificate extends CourseRecord
         return ['hours' => 'integer', 'model_images' => 'array'];
     }
 
-    /** @return list<array{path: string, label?: ?string}> */
+    /** @return list<array{path: string, label?: ?string, thumbnail?: string}> */
     public function modelImages(): array
     {
         return $this->model_images ?? ($this->model_image_path ? [['path' => $this->model_image_path, 'label' => null]] : []);

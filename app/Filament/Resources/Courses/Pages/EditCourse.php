@@ -85,7 +85,7 @@ class EditCourse extends EditRecord
             }),
             Action::make('review')->label('Confirmar revisão comercial')->visible(fn (): bool => $this->record->requires_commercial_review)->schema([Toggle::make('reviewed')->label('Conferi os links de checkout e as condições de entrega da cópia.')->accepted()->required()])->action(function (): void {
                 Gate::authorize('update', $this->record);
-                $this->record->update(['requires_commercial_review' => false, 'meta_pixel_id' => null]);
+                $this->record->update(['requires_commercial_review' => false, 'meta_pixel_id' => null, 'meta_access_token' => null]);
                 Notification::make()->title('Revisão comercial confirmada')->success()->send();
             }),
             Action::make('archive')->label('Arquivar')->color('danger')->requiresConfirmation()->visible(fn (): bool => $this->record->status !== 'archived')->action(function (): void {

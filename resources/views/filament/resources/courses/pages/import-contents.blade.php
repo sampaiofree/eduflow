@@ -1,4 +1,12 @@
 <x-filament-panels::page>
+    @if($type === 'pdf' && $source === 'files')
+        <label class="block text-sm font-medium">Nível dos PDFs
+            <select wire:model="accessLevel" class="block rounded-lg border-gray-400 dark:bg-gray-900">
+                <option value="public">Público</option>
+                <option value="registered">Após cadastro</option>
+            </select>
+        </label>
+    @endif
     <div class="space-y-6">
         <p class="text-sm text-gray-600 dark:text-gray-400">{{ $this->getRecord()->title }} · {{ $type === 'pdf' ? 'Apostilas' : 'Videoaulas' }}</p>
         @if(!$analysed)

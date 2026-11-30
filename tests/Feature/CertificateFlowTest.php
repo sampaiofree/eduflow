@@ -8,6 +8,7 @@ use App\Services\CourseData;
 use App\Services\CourseFiles;
 use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
+use Dom\HTMLDocument;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 
@@ -40,7 +41,7 @@ test('a certificate can belong to multiple plans and highlights matching offers'
         ->assertSee('href="'.e($plansUrl).'"', false)
         ->assertSee('data-certificate-layout="'.$certificateLayout.'"', false)
         ->assertSee('aria-label="Seções do curso"', false)
-        ->assertDontSee('aria-label="Oferta do curso"', false);
+        ->assertSee('aria-label="Oferta do curso"', false);
 
     $response = $this->get($plansUrl);
     $response->assertOk()->assertSee('Formação Administrativa')->assertSee('Profissional')->assertSee('Completo')->assertSee('Básico')->assertSee('Inclui o certificado selecionado');
@@ -230,5 +231,43 @@ test('a certificate only offer uses the same plans and link flow', function (): 
     $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
     app(CourseRecordWriter::class)->save($course, Certificate::class, ['title' => 'Formação gratuita', 'hours' => 40, 'model_image_path' => $path, 'requirements' => 'Concluir a formação gratuita.', 'status' => 'published', 'plan_ids' => [$plan->id]]);
     app(CoursePublishing::class)->publish($course);
-    $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos']))->assertOk()->assertSee('Certificado Digital')->assertSee($plan->checkout_url);
+    $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos']))->assertOk()->assertSee('Certificado Digital')->assertSee(route('public.checkout', [$course->school->slug, $course->slug, $plan->id]));
+    $this->get(route('public.checkout', [$course->school->slug, $course->slug, $plan->id]))->assertRedirect($plan->checkout_url);
+});
+
+test('the public image queue uses the gallery addresses and excludes draft certificates', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $plan = Plan::factory()->for($course)->active()->create();
+    $writer = app(CourseRecordWriter::class);
+    $data = [
+        'title' => 'Modelo público',
+        'hours' => 40,
+        'model_images' => [['path' => UploadedFile::fake()->image('modelo.png', 1400, 1000)]],
+        'requirements' => 'Concluir o curso.',
+        'status' => 'published',
+        'plan_ids' => [$plan->id],
+    ];
+    $public = $writer->save($course, Certificate::class, $data);
+    $draft = $writer->save($course, Certificate::class, array_replace($data, [
+        'title' => 'Modelo privado',
+        'status' => 'draft',
+        'model_images' => [['path' => UploadedFile::fake()->image('privado.png', 1400, 1000)]],
+    ]));
+    app(CoursePublishing::class)->publish($course);
+    $params = ['school' => $course->school->slug, 'course' => $course->slug];
+    $plans = $this->get(route('public.course', $params + ['tab' => 'planos']))->assertOk();
+    $gallery = $this->get(route('public.course', $params + ['tab' => 'certificados']))->assertOk();
+
+    $queue = HTMLDocument::createFromString($plans->getContent())->querySelector('body')->getAttribute('data-course-images');
+    $slides = HTMLDocument::createFromString($gallery->getContent())->querySelector('img[data-full]');
+    $thumbnail = $slides->getAttribute('src');
+    $full = $slides->getAttribute('data-full');
+    expect(array_column(json_decode($queue, true), 'src'))->toBe([$thumbnail, $full]);
+    expect($thumbnail)->toContain('/certificate/'.$public->id.'?tamanho=miniatura');
+    $this->get($thumbnail)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertHeader('Cache-Control', 'immutable, max-age=604800, private');
+    $this->get($full)->assertOk()->assertHeader('Content-Type', 'image/webp');
+    $this->get(str_replace('/certificate/'.$public->id.'?', '/certificate/'.$draft->id.'?', $thumbnail))->assertNotFound();
+    $public->update(['status' => 'draft']);
+    $this->get($thumbnail)->assertNotFound()->assertHeader('Cache-Control', 'no-store, private');
 });

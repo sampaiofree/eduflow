@@ -27,6 +27,11 @@ class CourseFiles
             : 'schools/'.$owner->school_id.'/courses/'.$owner->id.'/';
     }
 
+    public function publicImageVersion(string $path, SchoolStorageSetting $settings): string
+    {
+        return hash('sha256', $settings->id.'|'.$settings->version.'|'.$path);
+    }
+
     public function validatePath(string $path, Course|School $owner, string $type): void
     {
         $schoolId = $owner instanceof School ? $owner->id : $owner->school_id;
@@ -37,7 +42,11 @@ class CourseFiles
 
         try {
             $metadata = $this->storage->metadata($this->storage->requireSettings($schoolId), $path);
-            $mimeTypes = $type === 'pdf' ? ['application/pdf'] : self::IMAGE_MIMES;
+            $mimeTypes = match ($type) {
+                'pdf' => ['application/pdf'],
+                'material-page' => ['image/webp'],
+                default => self::IMAGE_MIMES,
+            };
             $maxSize = config($type === 'pdf' ? 'eduflow.pdf_max_kb' : 'eduflow.image_max_kb') * 1024;
             if (! $metadata || ! in_array($metadata['mime'], $mimeTypes, true) || $metadata['size'] > $maxSize) {
                 throw $invalid();
@@ -60,7 +69,12 @@ class CourseFiles
         return $this->withUploads($owner, fn (callable $store): string => $store($file, $folder));
     }
 
-    /** @param callable(callable(UploadedFile, string): string): mixed $operation */
+    /**
+     * @param callable(
+     *     callable(UploadedFile, string): string,
+     *     callable(UploadedFile|string, string): array{path: string, thumbnail: string, cover_variants: array{source: string, files: list<array{width: int, path: string}>}}
+     * ): mixed $operation
+     */
     public function withUploads(Course|School $owner, callable $operation): mixed
     {
         $schoolId = $owner instanceof School ? $owner->id : $owner->school_id;
@@ -69,7 +83,7 @@ class CourseFiles
 
         try {
             return $this->storage->serialized($schoolId, function () use ($schoolId, $owner, $operation, &$settings, &$paths): mixed {
-                return $operation(function (UploadedFile $file, string $folder) use ($schoolId, $owner, &$settings, &$paths): string {
+                $store = function (UploadedFile $file, string $folder) use ($schoolId, $owner, &$settings, &$paths): string {
                     try {
                         $settings ??= $this->storage->requireSettings($schoolId);
                         $type = $folder === 'pdfs' ? 'pdf' : 'image';
@@ -91,7 +105,50 @@ class CourseFiles
                             $file->delete();
                         }
                     }
-                });
+                };
+                $optimize = function (UploadedFile|string $source, string $folder) use ($schoolId, $owner, &$settings, &$paths): array {
+                    $settings ??= $this->storage->requireSettings($schoolId);
+                    $disk = $this->storage->disk($settings);
+                    try {
+                        if ($source instanceof UploadedFile) {
+                            $this->validateFile($source, 'image');
+                            $stream = $source instanceof TemporaryUploadedFile ? $source->readStream() : fopen($source->getPathname(), 'rb');
+                        } else {
+                            abort_unless($this->storage->authorizedPath($source, $this->prefix($owner)), 422);
+                            $stream = $this->storage->perform(fn () => $disk->readStream($source));
+                        }
+                        if (! is_resource($stream)) {
+                            throw new MediaUnavailable;
+                        }
+                        try {
+                            $limit = config('eduflow.image_max_kb') * 1024;
+                            $bytes = stream_get_contents($stream, $limit + 1);
+                            if ($bytes === false || strlen($bytes) > $limit) {
+                                throw ValidationException::withMessages(['file' => 'A imagem excede o tamanho permitido.']);
+                            }
+                        } finally {
+                            fclose($stream);
+                        }
+                        $variants = [];
+                        foreach (app(CourseImageEncoder::class)->encode($bytes, $folder === 'certificates') as $width => $encoded) {
+                            $path = $this->prefix($owner).$folder.'/'.Str::uuid().'.webp';
+                            $paths[] = $path;
+                            if (! $this->storage->perform(fn () => $disk->put($path, $encoded, ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
+                                throw new MediaUnavailable;
+                            }
+                            $variants[] = ['width' => $width, 'path' => $path];
+                        }
+                        $path = $variants[array_key_last($variants)]['path'];
+
+                        return ['path' => $path, 'thumbnail' => $variants[0]['path'], 'cover_variants' => ['source' => $this->publicImageVersion($path, $settings), 'files' => $variants]];
+                    } finally {
+                        if ($source instanceof TemporaryUploadedFile) {
+                            $source->delete();
+                        }
+                    }
+                };
+
+                return $operation($store, $optimize);
             });
         } catch (Throwable $exception) {
             if ($paths !== []) {

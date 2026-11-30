@@ -38,12 +38,15 @@ export function initializeMetaPixel() {
 
     pixel('set', 'autoConfig', false, pixelId);
     pixel('init', pixelId);
-    pixel('trackSingle', pixelId, 'PageView');
-
-    const courseId = configuration.dataset.courseId;
-    if (courseId) {
-        pixel('trackSingle', pixelId, 'ViewContent', { content_ids: [courseId] });
-    }
+    const trackPage = () => {
+        pixel('trackSingle', pixelId, 'PageView');
+        const courseId = configuration.dataset.courseId;
+        if (courseId) {
+            pixel('trackSingle', pixelId, 'ViewContent', { content_ids: [courseId] });
+        }
+    };
+    trackPage();
+    document.addEventListener('course:section-changed', trackPage);
 
     const trackCheckout = event => {
         if (!event.isTrusted || event.defaultPrevented || (event.type === 'auxclick' && event.button !== 1)) {

@@ -12,6 +12,7 @@ use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
 use App\Services\CourseFiles;
+use Dom\HTMLDocument;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
@@ -32,6 +33,36 @@ test('an administrator can only see and select authorized schools', function ():
     $this->post(route('admin.context'), ['school_id' => $other->id])->assertNotFound();
     $this->post(route('admin.context'), ['school_id' => $school->id])->assertRedirect('/admin/courses');
 });
+
+test('the storage menu links to the selected school after the schools menu', function (): void {
+    [$firstSchool, $secondSchool] = School::factory()->count(2)->create();
+    $user = User::factory()->hasAttached([$firstSchool, $secondSchool])->create();
+    $schoolsUrl = route('filament.admin.resources.schools.index');
+    $firstStorageUrl = route('filament.admin.resources.schools.storage', $firstSchool);
+    $secondStorageUrl = route('filament.admin.resources.schools.storage', $secondSchool);
+
+    $response = $this->actingAs($user)->withSession(['school_context_id' => $secondSchool->id])
+        ->get($secondStorageUrl)->assertOk()
+        ->assertDontSee('href="'.$firstStorageUrl.'"', false);
+
+    $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
+    $schoolsLink = $document->querySelector('.fi-sidebar-nav a[href="'.$schoolsUrl.'"]');
+    $storageLink = $schoolsLink?->parentElement?->nextElementSibling?->querySelector('a');
+
+    expect($storageLink?->getAttribute('href'))->toBe($secondStorageUrl);
+    expect(trim($storageLink->textContent))->toBe('Armazenamento');
+    expect($storageLink->getAttribute('aria-current'))->toBe('page');
+    expect($schoolsLink->hasAttribute('aria-current'))->toBeFalse();
+});
+
+test('the storage menu is hidden until a school is selected', function (): void {
+    $schools = School::factory()->count(2)->create();
+    $user = User::factory()->hasAttached($schools)->create();
+
+    $this->actingAs($user)->get(route('filament.admin.resources.schools.index'))
+        ->assertOk()->assertDontSeeText('Armazenamento');
+});
+
 test('a school admin cannot open user management or edit another school course', function (): void {
     $user = User::factory()->create();
     $school = School::factory()->create();
@@ -96,7 +127,7 @@ test('the certificate form saves multiple uploads in their submitted order', fun
             'hours' => 40,
             'status' => 'draft',
             'model_images' => [
-                ['path' => [UploadedFile::fake()->image('frente.png')], 'label' => 'Frente'],
+                ['path' => [UploadedFile::fake()->image('frente.png', 1800, 1200)], 'label' => 'Frente'],
                 ['path' => [UploadedFile::fake()->image('verso.png')], 'label' => 'Verso'],
             ],
         ])
@@ -104,7 +135,15 @@ test('the certificate form saves multiple uploads in their submitted order', fun
 
     $certificate = $course->certificates()->sole();
     expect(array_column($certificate->modelImages(), 'label'))->toBe(['Frente', 'Verso']);
-    schoolMediaDisk($course)->assertExists(array_column($certificate->modelImages(), 'path'));
+    $disk = schoolMediaDisk($course);
+    [$front, $back] = $certificate->modelImages();
+    $disk->assertExists([$front['path'], $front['thumbnail'], $back['path']]);
+    expect($disk->allFiles('schools/'.$course->school_id.'/courses/'.$course->id.'/certificates'))->toHaveCount(3);
+    expect($back['thumbnail'])->toBe($back['path']);
+    foreach ([$front['path'] => 1600, $front['thumbnail'] => 480, $back['path'] => 10] as $path => $width) {
+        $info = getimagesizefromstring($disk->get($path));
+        expect($info[0])->toBe($width)->and($info['mime'])->toBe('image/webp');
+    }
 });
 
 test('the certificate form can add to and reorder a legacy certificate image', function (): void {

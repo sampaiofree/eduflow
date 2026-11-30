@@ -72,11 +72,11 @@ test('the PDF of a converted course still opens in the reader', function (): voi
     removeDemoModeMigration()->up();
 
     $this->get(convertedCourseUrl($course, 'apostilas', $pdf->id))->assertOk()->assertSee('pdfReader', false);
-    $url = route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'pdf', 'id' => $pdf->id]);
+    $url = route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'pdf', 'id' => $pdf->id, 'v' => $pdf->file_version]);
     $this->getJson($url)->assertOk()->assertJsonStructure(['url', 'expiresIn']);
 });
 
-test('the editor can enable checkout for a converted plan while the other plans remain visible', function (): void {
+test('the editor can enable checkout for one converted plan after migration inactivates unfinished offers', function (): void {
     $course = legacyDemoCourse();
     $basic = Plan::factory()->for($course)->active()->create(['name' => 'Básico', 'checkout_url' => 'https://example.com/eduflow-demo/básico']);
     $professional = Plan::factory()->for($course)->active()->create(['name' => 'Profissional', 'checkout_url' => 'https://example.com/eduflow-demo/profissional']);
@@ -87,16 +87,17 @@ test('the editor can enable checkout for a converted plan while the other plans 
     removeDemoModeMigration()->up();
 
     expect($course->plans()->pluck('checkout_url', 'id')->all())->toBe([$basic->id => null, $professional->id => null, $complete->id => null]);
-    $this->get($url)->assertOk()->assertSee('Compra indisponível')->assertDontSee('eduflow-demo', false);
+    $course->plans()->update(['status' => 'inactive']);
+    $this->get($url)->assertNotFound();
 
     $this->actingAs(User::factory()->create(['is_superadmin' => true]));
     setAdminPanel();
     Livewire::test(PlansRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
-        ->callTableAction(EditAction::class, $professional->fresh(), data: ['checkout_url' => $checkout])
+        ->callTableAction(EditAction::class, $professional->fresh(), data: ['checkout_url' => $checkout, 'delivery_info' => 'Entrega na plataforma externa.', 'status' => 'active'])
         ->assertHasNoTableActionErrors();
 
-    $this->get($url)->assertOk()->assertSee($basic->name)->assertSee($complete->name)
-        ->assertSee('href="'.$checkout.'"', false)->assertSee('Compra indisponível');
+    $this->get($url)->assertOk()->assertDontSee($basic->name)->assertDontSee($complete->name)
+        ->assertSee('href="'.route('public.checkout', [$course->school->slug, $course->slug, $professional->id]).'"', false)->assertDontSee('Compra indisponível');
 });
 
 test('old simulation links return not found for plans from any course', function (): void {
@@ -142,7 +143,7 @@ test('a regular published course stays public when migrated in production', func
     removeDemoModeMigration()->up();
 
     expect(Schema::hasColumn('courses', 'is_demo'))->toBeFalse();
-    $this->get(convertedCourseUrl($course, 'planos'))->assertOk()->assertSee($plan->checkout_url);
+    $this->get(convertedCourseUrl($course, 'planos'))->assertOk()->assertSee(route('public.checkout', [$course->school->slug, $course->slug, $plan->id]));
 });
 
 test('removing the old mode preserves authored content and real checkouts on a converted course', function (): void {

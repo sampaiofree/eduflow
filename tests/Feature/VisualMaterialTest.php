@@ -1,0 +1,229 @@
+<?php
+
+use App\Filament\Resources\Courses\CourseResource;
+use App\Filament\Resources\Courses\Pages\EditMaterial;
+use App\Models\Content;
+use App\Models\ContentPage;
+use App\Models\Course;
+use App\Models\Module;
+use App\Models\Plan;
+use App\Models\User;
+use App\Services\CourseDuplication;
+use App\Services\CourseFiles;
+use App\Services\CoursePublishing;
+use App\Services\CourseRecordWriter;
+use App\Services\MaterialPages;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+
+function visualPageUrl(Course $course, Content $content, ContentPage $page, array $query = []): string
+{
+    return route('public.material.page', ['school' => $course->school->slug, 'course' => $course->slug, 'content' => $content->id, 'page' => $page->id] + $query + ['v' => $content->file_version]);
+}
+
+function stageVisualPages(Course $course, array $names, ?Content $content = null): array
+{
+    $edition = (string) Str::uuid();
+    $rows = array_map(fn (string $name): array => ['token' => app(MaterialPages::class)->stage($course, $content, $edition, UploadedFile::fake()->image($name, 800, 1200))['token']], $names);
+
+    return ['material_pages' => $rows, 'material_edition' => $edition];
+}
+
+function createVisualMaterial(Course $course, array $attributes = []): Content
+{
+    return app(CourseRecordWriter::class)->save($course, Content::class, $attributes + [
+        'type' => 'pdf', 'material_format' => 'images', 'access_level' => 'public', 'title' => 'Apostila visual', 'status' => 'published',
+    ] + stageVisualPages($course, ['1.png', '2.jpg', '10.png']));
+}
+
+test('the course administration previews individual failures and saves a naturally ordered visual booklet', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $this->get(CourseResource::getUrl('material', ['record' => $course]))->assertOk()->assertSee('Salvar apostila');
+
+    $form = Livewire::test(EditMaterial::class, ['record' => $course->id])
+        ->assertSet('data.status', 'draft')
+        ->set('data.title', 'Sequência ilustrada')
+        ->set('data.status', 'published')
+        ->set('data.access_level', 'public')
+        ->set('data.material_format', 'images');
+    foreach (['10.png', '2.png', '1.png'] as $filename) {
+        $form->set('pendingImage', UploadedFile::fake()->image($filename, 800, 1200))->call('stagePage', $filename);
+    }
+    $form->set('pendingImage', UploadedFile::fake()->createWithContent('3.png', '<html>'))
+        ->call('stagePage', '3.png')
+        ->call('finishBatch')
+        ->assertSeeInOrder(['1.png', '2.png', '3.png', '10.png']);
+    expect($form->get('pages')[2]['error'])->toBeString();
+
+    $form->call('save')->assertHasErrors('pages');
+    $this->assertDatabaseMissing('contents', ['title' => 'Sequência ilustrada']);
+    $form->call('removePage', $form->get('pages')[2]['key'])->call('save')->assertRedirect();
+
+    $material = $course->contents()->sole();
+    expect($material->pages()->pluck('original_filename')->all())->toBe(['1.png', '2.png', '10.png']);
+    $firstPage = $material->pages()->firstOrFail();
+    $bytes = schoolMediaDisk($course)->get($firstPage->image_path);
+    expect(getimagesizefromstring($bytes))->toMatchArray([0 => 800, 1 => 1200, 'mime' => 'image/webp']);
+    schoolMediaDisk($course)->assertExists($firstPage->thumbnail_path);
+});
+
+test('published image edits preserve identity, order and the previous revision on failure', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $material = createVisualMaterial($course);
+    $course->update(['status' => 'published']);
+    [$first, $second, $third] = $material->pages()->get()->all();
+    $oldUrl = visualPageUrl($course, $material, $first);
+    $writer = app(CourseRecordWriter::class);
+
+    expect(fn () => $writer->save($course, Content::class, ['material_pages' => [['id' => $third->id], ['id' => $first->id, 'token' => 'invalid']], 'material_revision' => 1], $material))
+        ->toThrow(ValidationException::class);
+    expect($material->fresh()->file_version)->toBe(1);
+    expect($material->pages()->pluck('id')->all())->toBe([$first->id, $second->id, $third->id]);
+    $this->get($oldUrl)->assertOk();
+
+    $staged = stageVisualPages($course, ['substituta.png', 'nova.png'], $material);
+    [$replacement, $new] = $staged['material_pages'];
+    $staged['material_pages'] = [['id' => $third->id], ['id' => $first->id] + $replacement, $new];
+    $result = $writer->save($course, Content::class, $staged + ['material_revision' => 1], $material);
+
+    expect($result->file_version)->toBe(2);
+    expect($result->pages()->pluck('original_filename')->all())->toBe(['10.png', 'substituta.png', 'nova.png']);
+    expect($result->pages()->get()[1]->id)->toBe($first->id);
+    $this->get($oldUrl)->assertNotFound();
+    $this->get(visualPageUrl($course, $result, $first))->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+    expect(fn () => $writer->save($course, Content::class, ['material_pages' => [], 'material_revision' => 1], $material))->toThrow(ValidationException::class);
+    expect(fn () => $writer->save($course, Content::class, ['material_pages' => [], 'material_revision' => 2], $material))->toThrow(ValidationException::class);
+    expect($material->pages()->count())->toBe(3);
+});
+
+test('the material editor creates and edits a single PDF without requiring a second upload', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $file = UploadedFile::fake()->createWithContent('Apostila.pdf', file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/apostila-auxiliar-administrativo.pdf')));
+
+    Livewire::test(EditMaterial::class, ['record' => $course->id])
+        ->set('data.title', 'PDF original')
+        ->set('data.access_level', 'public')
+        ->set('data.status', 'published')
+        ->set('data.pdf_path', [$file])
+        ->call('save')
+        ->assertRedirect();
+
+    $material = $course->contents()->sole();
+    $path = $material->pdf_path;
+    expect($material->material_format)->toBe('pdf');
+    schoolMediaDisk($course)->assertExists($path);
+
+    Livewire::test(EditMaterial::class, ['record' => $course->id, 'material' => (string) $material->id])
+        ->set('data.title', 'PDF renomeado')
+        ->call('save')
+        ->assertRedirect();
+
+    $this->assertDatabaseHas('contents', ['id' => $material->id, 'title' => 'PDF renomeado', 'pdf_path' => $path, 'file_version' => 1]);
+});
+
+test('format changes keep the same public address and premium previews withdraw files', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $pdf = Content::factory()->for($course)->freePdf()->create();
+    Plan::factory()->for($course)->active()->create();
+    app(CoursePublishing::class)->publish($course);
+    $reader = route('public.course', [$course->school->slug, $course->slug, 'apostilas', $pdf->id]);
+    $original = $pdf->pdf_path;
+    $data = ['material_format' => 'images', 'material_revision' => 1] + stageVisualPages($course, ['1.png'], $pdf);
+    $writer = app(CourseRecordWriter::class);
+
+    expect(fn () => $writer->save($course, Content::class, $data, $pdf))->toThrow(ValidationException::class);
+    expect($pdf->fresh()->pdf_path)->toBe($original);
+    $visual = $writer->save($course, Content::class, $data + ['confirm_format_change' => true], $pdf);
+
+    expect($visual->id)->toBe($pdf->id);
+    $this->get($reader)->assertOk()->assertSee('imageReader', false);
+    expect(fn () => $writer->save($course, Content::class, ['material_format' => 'pdf', 'material_revision' => 2, 'confirm_format_change' => true], $visual))
+        ->toThrow(ValidationException::class);
+    $page = $visual->pages()->sole();
+    $secondPdf = $writer->save($course, Content::class, [
+        'material_format' => 'pdf', 'material_revision' => 2, 'confirm_format_change' => true,
+        'pdf_path' => UploadedFile::fake()->createWithContent('nova.pdf', schoolMediaDisk($course)->get($original)),
+    ], $visual);
+    expect($secondPdf->file_version)->toBe(3);
+    $this->get($reader)->assertOk()->assertSee('pdfReader', false);
+    $this->get(visualPageUrl($course, $visual, $page))->assertNotFound();
+
+    $visual = $writer->save($course, Content::class, ['material_format' => 'images', 'confirm_format_change' => true] + stageVisualPages($course, ['1.png'], $secondPdf), $secondPdf);
+    $page = $visual->pages()->sole();
+    $paid = $writer->save($course, Content::class, ['access_level' => 'paid'], $visual);
+    expect($paid->material_format)->toBeNull();
+    expect($paid->pages()->count())->toBe(0);
+    $this->get(visualPageUrl($course, $visual, $page))->assertNotFound();
+    $this->get($reader)->assertRedirect();
+});
+
+test('a private page uses school registration and an authorized preview without exposing storage paths', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $course->school->update(['privacy_url' => 'https://example.test/privacidade']);
+    $module = Module::factory()->for($course)->create(['type' => 'pdf', 'title' => 'Fundamentos']);
+    $pdf = Content::factory()->for($course)->freePdf()->create(['title' => 'Versão em PDF', 'module_id' => $module->id]);
+    $material = createVisualMaterial($course, ['access_level' => 'registered', 'module_id' => $module->id, 'title' => 'Versão visual']);
+    $page = $material->pages()->firstOrFail();
+    $course->update(['capture_enabled' => true]);
+    app(CoursePublishing::class)->publish($course);
+    $preview = route('preview.course', ['course' => $course, 'tab' => 'apostilas', 'content' => $material->id, 'acesso' => 'registrado']);
+    $previewPage = route('preview.material.page', [$course, $material->id, $page->id, 'v' => $material->file_version, 'tamanho' => 'miniatura']);
+
+    $this->get($preview)->assertOk()->assertSee('imageReader', false)->assertDontSee('data-course-tracking', false);
+    $this->get($previewPage)->assertOk()->assertHeader('Content-Type', 'image/webp');
+    $otherCourse = Course::factory()->create(['status' => 'published']);
+    $otherAdmin = User::factory()->create();
+    $otherAdmin->schools()->attach($otherCourse->school);
+    $this->actingAs($otherAdmin);
+    $this->get($previewPage)->assertNotFound();
+
+    $publicBase = [$course->school->slug, $course->slug];
+    $reader = route('public.course', [...$publicBase, 'apostilas', $material->id]);
+    $pageUrl = visualPageUrl($course, $material, $page);
+    $this->get(route('public.course', [...$publicBase, 'apostilas']))->assertSeeInOrder(['Fundamentos', $pdf->title, $material->title]);
+    $this->get($reader)->assertOk()->assertDontSee(['imageReader', $pageUrl, $page->image_path], false);
+    $this->get($pageUrl)->assertNotFound();
+    $this->get($reader.'?fragmento=barra')->assertNotFound();
+
+    $this->get(visualPageUrl($otherCourse, $material, $page))->assertNotFound();
+    $registration = $this->postJson(route('public.registration.store', $publicBase), ['name' => 'Visitante', 'whatsapp' => '(62) 9577-2922']);
+    $registration->assertOk()->assertJsonPath('unlocked.pdf', 1);
+    $name = 'eduflow_access_'.$course->school_id;
+    $this->withCookie($name, $registration->getCookie($name)->getValue());
+    $this->get($reader)->assertOk()->assertSee('imageReader', false)->assertDontSee([$page->image_path, '<nav class="bottom-navigation"'], false);
+    $this->get($pageUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertStreamedContent(schoolMediaDisk($course)->get($page->image_path));
+    $this->get($reader.'?fragmento=barra')->assertOk()->assertDontSee(['imageReader', 'data-register'], false);
+    $course->refresh()->update(['status' => 'draft']);
+    $this->get($pageUrl)->assertNotFound();
+});
+
+test('duplication copies pages in order and pruning preserves referenced variants', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $original = createVisualMaterial($course);
+    $copy = app(CourseDuplication::class)->duplicate($course)->contents()->sole();
+    $originalPages = $original->pages()->get();
+    $copyPages = $copy->pages()->get();
+
+    expect($copyPages->pluck('original_filename')->all())->toBe(['1.png', '2.jpg', '10.png']);
+    expect($copyPages->first()->id)->not->toBe($originalPages->first()->id);
+    expect($copyPages->first()->image_path)->not->toBe($originalPages->first()->image_path);
+    $disk = schoolMediaDisk($course);
+    $orphan = app(CourseFiles::class)->prefix($course).'material-pages/orphan.webp';
+    $disk->copy($originalPages->first()->image_path, $orphan);
+    touch($disk->path($orphan), now()->subDays(2)->timestamp);
+    touch($disk->path($copyPages->first()->thumbnail_path), now()->subDays(2)->timestamp);
+    $this->artisan('eduflow:prune-files')->assertSuccessful();
+    $disk->assertMissing($orphan);
+    $disk->assertExists($copyPages->first()->thumbnail_path);
+    $disk->assertExists($originalPages->first()->image_path);
+});

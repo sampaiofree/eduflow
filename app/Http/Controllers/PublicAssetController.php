@@ -3,11 +3,18 @@
 namespace App\Http\Controllers;
 
 use App\Models\Certificate;
+use App\Models\Content;
 use App\Models\Course;
 use App\Models\School;
+use App\Models\SchoolStorageSetting;
+use App\Services\CourseAccess;
 use App\Services\CourseFiles;
+use App\Services\CoverVariants;
+use App\Services\MaterialPages;
 use App\Services\MediaUnavailable;
 use App\Services\SchoolStorage;
+use Aws\S3\Exception\S3Exception;
+use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -27,8 +34,9 @@ class PublicAssetController extends Controller
 
     public function publicFile(Request $request, string $school, string $course, string $kind, string $id): Response
     {
-        $schoolModel = School::where('slug', $school)->where('status', 'active')->firstOrFail();
-        $record = $schoolModel->courses()->where('slug', $course)->publiclyVisible()->firstOrFail();
+        $schoolModel = School::where('slug', $school)->where('status', 'active')->first();
+        $record = $schoolModel?->courses()->where('slug', $course)->publiclyVisible()->first();
+        abort_unless($record, 404, '', self::RESPONSE_HEADERS);
 
         return $this->fileResponse($request, $record, $kind, (int) $id, false);
     }
@@ -47,22 +55,108 @@ class PublicAssetController extends Controller
         return $this->fileResponse($request, $course, $kind, (int) $id, true);
     }
 
+    public function publicMaterialPage(Request $request, string $school, string $course, string $content, string $page): Response
+    {
+        $record = app(CourseAccess::class)->resolve($school, $course);
+
+        return $this->materialPage($request, $record, (int) $content, (int) $page, false);
+    }
+
+    public function previewMaterialPage(Request $request, Course $course, string $content, string $page): Response
+    {
+        abort_unless($request->user()?->can('update', $course), 404);
+
+        return $this->materialPage($request, $course, (int) $content, (int) $page, true);
+    }
+
+    public function previewStagedPage(Request $request, Course $course, MaterialPages $pages): Response
+    {
+        abort_unless($request->user()?->can('update', $course), 404);
+        $token = $request->query('token');
+        abort_unless(is_string($token) && strlen($token) <= 4000, 404, '', self::RESPONSE_HEADERS);
+
+        return $this->webp($request, $course, $pages->previewPath($course, $token));
+    }
+
+    private function materialPage(Request $request, Course $course, int $content, int $page, bool $preview): Response
+    {
+        $material = $this->material($request, $course, $content, 'images', $preview);
+        $record = $material->pages()->whereKey($page)->where('school_id', $course->school_id)->first();
+        $path = $preview && $request->query('tamanho') === 'miniatura' ? $record?->thumbnail_path : $record?->image_path;
+
+        return $this->webp($request, $course, $path);
+    }
+
+    private function material(Request $request, Course $course, int $id, string $format, bool $preview): Content
+    {
+        $query = $course->contents()->whereKey($id)->where('school_id', $course->school_id)
+            ->where('type', 'pdf')->where('material_format', $format)->where('access_level', '!=', 'paid');
+        if (! $preview) {
+            $query->where('status', 'published');
+        }
+        $item = $query->first();
+        $version = $request->query('v');
+        abort_unless($item && is_string($version) && $version === (string) $item->file_version, 404, '', self::RESPONSE_HEADERS);
+        $access = app(CourseAccess::class);
+        abort_unless($preview || $access->material($item, $course, $access->leadId($request, $course) !== null), 404, '', self::RESPONSE_HEADERS);
+
+        return $item;
+    }
+
+    private function webp(Request $request, Course $course, ?string $path): Response
+    {
+        abort_unless($this->storage->authorizedPath($path, $this->files->prefix($course)), 404, '', self::RESPONSE_HEADERS);
+        $settings = $this->storage->settings($course->school_id);
+        abort_unless($settings, 404, '', self::RESPONSE_HEADERS);
+        $headers = self::RESPONSE_HEADERS + ['Content-Type' => 'image/webp'];
+
+        try {
+            $disk = $this->storage->disk($settings);
+            if ($request->isMethod('HEAD')) {
+                abort_unless($this->storage->perform(fn () => $disk->fileExists($path)), 404, '', self::RESPONSE_HEADERS);
+
+                return response('', 200, $headers);
+            }
+            try {
+                $stream = $this->storage->perform(fn () => $disk->readStream($path));
+            } catch (MediaUnavailable $exception) {
+                abort_unless($this->storage->perform(fn () => $disk->fileExists($path)), 404, '', self::RESPONSE_HEADERS);
+                throw $exception;
+            }
+            abort_unless(is_resource($stream), 404, '', self::RESPONSE_HEADERS);
+
+            return response()->stream(function () use ($stream): void {
+                try {
+                    fpassthru($stream);
+                } finally {
+                    fclose($stream);
+                }
+            }, 200, $headers);
+        } catch (MediaUnavailable) {
+            Log::notice('Falha ao acessar página de apostila no R2', ['school_id' => $course->school_id]);
+            abort(503, 'Arquivo temporariamente indisponível.', self::RESPONSE_HEADERS);
+        }
+    }
+
     private function fileResponse(Request $request, Course $course, string $kind, int $id, bool $preview): Response
     {
         $path = null;
         $name = 'imagem';
+        $settings = null;
         if ($kind === 'logo') {
             $path = $course->school->logo_path;
         }
         if ($kind === 'cover') {
             $path = $course->cover_path;
+            if ($request->query('largura') !== null) {
+                $width = filter_var($request->query('largura'), FILTER_VALIDATE_INT);
+                $settings = $this->storage->settings($course->school_id);
+                $path = $width !== false && $settings ? (app(CoverVariants::class)->paths($course, $settings)[$width] ?? null) : null;
+            }
         }
         if ($kind === 'pdf') {
-            $query = $course->contents()->whereKey($id)->where('type', 'pdf')->where('is_free', true);
-            if (! $preview) {
-                $query->where('status', 'published');
-            }
-            $item = $query->firstOrFail();
+            abort_if($request->query->has('download'), 404, '', self::RESPONSE_HEADERS);
+            $item = $this->material($request, $course, $id, 'pdf', $preview);
             $path = $item->pdf_path;
             $name = (Str::slug($item->title) ?: 'apostila').'.pdf';
         }
@@ -74,43 +168,145 @@ class PublicAssetController extends Controller
             $position = filter_var($request->query('imagem', '1'), FILTER_VALIDATE_INT, [
                 'options' => ['min_range' => 1, 'max_range' => Certificate::MAX_MODEL_IMAGES],
             ]);
-            abort_if($position === false, 404);
-            $path = $query->firstOrFail()->modelImages()[$position - 1]['path'] ?? null;
+            abort_if($position === false, 404, '', self::RESPONSE_HEADERS);
+            $image = $query->first()?->modelImages()[$position - 1] ?? [];
+            $path = $request->query('tamanho') === 'miniatura' ? ($image['thumbnail'] ?? null) : ($image['path'] ?? null);
         }
         $prefix = $kind === 'logo' ? $this->files->prefix($course->school) : $this->files->prefix($course);
+        $version = ! $preview && $kind !== 'pdf' ? $request->query('v') : null;
 
-        return $this->deliver($request, $course->school_id, $path, $prefix, $kind === 'pdf' ? $name : null);
+        return $this->deliver($request, $course->school_id, $path, $prefix, $kind === 'pdf' ? $name : null, $version, $settings);
     }
 
-    private function deliver(Request $request, int $schoolId, ?string $path, string $prefix, ?string $pdfName = null): Response
+    private function deliver(Request $request, int $schoolId, ?string $path, string $prefix, ?string $pdfName = null, mixed $version = null, ?SchoolStorageSetting $settings = null): Response
     {
         abort_unless($this->storage->authorizedPath($path, $prefix), 404, '', self::RESPONSE_HEADERS);
-        $settings = $this->storage->settings($schoolId);
+        $settings ??= $this->storage->settings($schoolId);
         abort_unless($settings, 404, 'Arquivo indisponível.', self::RESPONSE_HEADERS);
+        $headers = self::RESPONSE_HEADERS;
+        if ($pdfName !== null) {
+            return $this->pdf($request, $settings, $path, $pdfName);
+        }
+        $options = ['ResponseCacheControl' => $headers['Cache-Control']];
         $ttl = (int) config('eduflow.signed_url_seconds');
+        $expiresAt = now()->utc()->addSeconds($ttl);
 
         try {
             $disk = $this->storage->disk($settings);
+            if ($version !== null) {
+                abort_unless(is_string($version) && hash_equals($this->files->publicImageVersion($path, $settings), $version), 404, '', self::RESPONSE_HEADERS);
+                try {
+                    $stream = $this->storage->perform(fn () => $disk->readStream($path));
+                } catch (MediaUnavailable $exception) {
+                    abort_unless($this->storage->perform(fn () => $disk->fileExists($path)), 404, '', self::RESPONSE_HEADERS);
+                    throw $exception;
+                }
+                abort_unless(is_resource($stream), 404, '', self::RESPONSE_HEADERS);
+                try {
+                    $limit = (int) config('eduflow.image_max_kb') * 1024;
+                    $bytes = stream_get_contents($stream, $limit + 1);
+                } finally {
+                    fclose($stream);
+                }
+                abort_unless(is_string($bytes) && strlen($bytes) <= $limit, 404, '', self::RESPONSE_HEADERS);
+                $mime = @getimagesizefromstring($bytes)['mime'] ?? null;
+                abort_unless(in_array($mime, CourseFiles::IMAGE_MIMES, true), 404, '', self::RESPONSE_HEADERS);
+                $seconds = (int) config('eduflow.public_image_cache_seconds');
+                unset($headers['Vary']);
+                $headers['Cache-Control'] = 'private, max-age='.$seconds.', immutable';
+                $headers['Content-Type'] = $mime;
+                $headers['Content-Length'] = (string) strlen($bytes);
+
+                return response($bytes, 200, $headers);
+            }
             abort_unless($this->storage->perform(fn () => $disk->fileExists($path)), 404, 'Arquivo indisponível.', self::RESPONSE_HEADERS);
 
-            $options = ['ResponseCacheControl' => 'private, no-store'];
-            if ($pdfName) {
-                $options['ResponseContentType'] = 'application/pdf';
-                $options['ResponseContentDisposition'] = (new ResponseHeaderBag)->makeDisposition(
-                    ResponseHeaderBag::DISPOSITION_INLINE,
-                    $pdfName,
-                );
-            }
-            $url = $this->storage->perform(fn () => $disk->temporaryUrl($path, now()->addSeconds($ttl), $options));
+            $url = $this->storage->perform(fn () => $disk->temporaryUrl($path, $expiresAt, $options));
         } catch (MediaUnavailable) {
             Log::notice('Falha ao acessar mídia R2', ['school_id' => $schoolId]);
             abort(503, 'Arquivo temporariamente indisponível.', self::RESPONSE_HEADERS);
         }
 
-        if ($pdfName && $request->wantsJson()) {
-            return response()->json(['url' => $url, 'expiresIn' => $ttl, 'filename' => $pdfName], headers: self::RESPONSE_HEADERS);
-        }
+        return redirect()->away($url, 302, $headers);
+    }
 
-        return redirect()->away($url, 302, self::RESPONSE_HEADERS);
+    private function pdf(Request $request, SchoolStorageSetting $settings, string $path, string $filename): Response
+    {
+        $headers = self::RESPONSE_HEADERS + [
+            'Content-Type' => 'application/pdf',
+            'Accept-Ranges' => 'bytes',
+            'Content-Disposition' => (new ResponseHeaderBag)->makeDisposition(
+                ResponseHeaderBag::DISPOSITION_INLINE,
+                $filename,
+            ),
+        ];
+        try {
+            $metadata = $this->storage->metadata($settings, $path);
+            abort_unless($metadata, 404, 'Arquivo indisponível.', self::RESPONSE_HEADERS);
+            if ($request->wantsJson() && ! $request->headers->has('Range')) {
+                return response()->json(['url' => $request->url().'?v='.$request->query('v'), 'expiresIn' => (int) config('eduflow.signed_url_seconds'), 'filename' => $filename], headers: self::RESPONSE_HEADERS);
+            }
+
+            $size = $metadata['size'];
+            $start = 0;
+            $end = $size - 1;
+            $range = $request->header('Range');
+            if ($range !== null) {
+                $invalidHeaders = ['Content-Range' => 'bytes */'.$size] + self::RESPONSE_HEADERS;
+                abort_unless(preg_match('/\Abytes=(\d*)-(\d*)\z/', $range, $matches) && ($matches[1] !== '' || $matches[2] !== ''), 416, '', $invalidHeaders);
+                if ($matches[1] === '') {
+                    $start = max(0, $size - (int) $matches[2]);
+                } else {
+                    $start = (int) $matches[1];
+                    $end = $matches[2] === '' ? $end : min($end, (int) $matches[2]);
+                }
+                abort_if($start > $end, 416, '', $invalidHeaders);
+                $headers['Content-Range'] = "bytes $start-$end/$size";
+            }
+            $length = $end - $start + 1;
+            $headers['Content-Length'] = (string) $length;
+            $status = $range === null ? 200 : 206;
+            if ($request->isMethod('HEAD')) {
+                return response('', $status, $headers);
+            }
+
+            $disk = $this->storage->disk($settings);
+            if ($disk instanceof AwsS3V3Adapter) {
+                $options = ['Bucket' => $settings->bucket, 'Key' => $path, '@http' => ['stream' => true]];
+                if ($range !== null) {
+                    $options['Range'] = "bytes=$start-$end";
+                }
+                $body = $disk->getClient()->getObject($options)['Body'];
+
+                return response()->stream(function () use ($body): void {
+                    try {
+                        while (! $body->eof()) {
+                            echo $body->read(65536);
+                        }
+                    } finally {
+                        $body->close();
+                    }
+                }, $status, $headers);
+            } else {
+                $stream = $this->storage->perform(fn () => $disk->readStream($path));
+                if (is_resource($stream) && $start > 0) {
+                    fseek($stream, $start);
+                }
+            }
+            abort_unless(is_resource($stream), 404, 'Arquivo indisponível.', self::RESPONSE_HEADERS);
+
+            return response()->stream(function () use ($stream, $length): void {
+                try {
+                    stream_copy_to_stream($stream, fopen('php://output', 'wb'), $length);
+                } finally {
+                    fclose($stream);
+                }
+            }, $status, $headers);
+        } catch (S3Exception $exception) {
+            abort_if($exception->getStatusCode() === 404, 404, 'Arquivo indisponível.', self::RESPONSE_HEADERS);
+            abort(503, 'Arquivo temporariamente indisponível.', self::RESPONSE_HEADERS);
+        } catch (MediaUnavailable) {
+            abort(503, 'Arquivo temporariamente indisponível.', self::RESPONSE_HEADERS);
+        }
     }
 }

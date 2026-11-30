@@ -79,6 +79,28 @@ test('orphan cleanup preserves every referenced certificate image', function ():
     $disk->assertMissing($removed);
 });
 
+test('orphan cleanup retains the current responsive covers and removes replaced ones', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $writer = app(CourseRecordWriter::class);
+    $original = file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png'));
+    $disk = schoolMediaDisk($course);
+
+    $writer->updateCourse($course, ['cover_path' => UploadedFile::fake()->createWithContent('original.png', $original)]);
+    $old = array_column($course->fresh()->cover_variants['files'], 'path');
+    $writer->updateCourse($course, ['cover_path' => UploadedFile::fake()->createWithContent('replacement.png', $original)]);
+    $current = array_column($course->fresh()->cover_variants['files'], 'path');
+    expect($old)->toHaveCount(2)->and($current)->toHaveCount(2);
+    foreach ([...$old, ...$current] as $path) {
+        touch($disk->path($path), now()->subDays(2)->timestamp);
+    }
+
+    $this->artisan('eduflow:prune-files')->assertSuccessful();
+
+    $disk->assertExists($current);
+    $disk->assertMissing($old);
+});
+
 test('a failed PDF does not discard the other reviewed uploads', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();

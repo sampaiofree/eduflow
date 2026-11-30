@@ -4,24 +4,48 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['school_id', 'course_id', 'module_id', 'type', 'title', 'description', 'is_free', 'status', 'sort_order', 'pdf_path', 'file_version', 'video_url'])]
+#[Fillable(['school_id', 'course_id', 'module_id', 'type', 'title', 'description', 'is_free', 'access_level', 'status', 'sort_order', 'pdf_path', 'material_format', 'file_version', 'video_url'])]
 #[Hidden(['pdf_path', 'video_url'])]
 class Content extends CourseRecord
 {
     use HasFactory;
 
-    protected $attributes = ['is_free' => false, 'status' => 'draft', 'sort_order' => 0, 'file_version' => 1];
+    public const array LEVELS = ['public' => 'Público', 'registered' => 'Após cadastro', 'paid' => 'Pago'];
+
+    public const array MATERIAL_FORMATS = ['pdf' => 'PDF', 'images' => 'Visual'];
+
+    protected $attributes = ['is_free' => false, 'access_level' => 'paid', 'status' => 'draft', 'sort_order' => 0, 'file_version' => 1];
 
     protected function casts(): array
     {
-        return ['is_free' => 'boolean', 'file_version' => 'integer'];
+        return ['file_version' => 'integer'];
+    }
+
+    protected function isFree(): Attribute
+    {
+        return Attribute::make(
+            get: fn (): bool => $this->access_level !== 'paid',
+            set: fn (mixed $value): array => ['is_free' => (bool) $value, 'access_level' => $value ? 'public' : 'paid'],
+        );
+    }
+
+    protected function accessLevel(): Attribute
+    {
+        return Attribute::make(set: fn (string $value): array => ['access_level' => $value, 'is_free' => $value !== 'paid']);
     }
 
     public function module(): BelongsTo
     {
         return $this->belongsTo(Module::class);
+    }
+
+    public function pages(): HasMany
+    {
+        return $this->hasMany(ContentPage::class)->orderBy('sort_order')->orderBy('id');
     }
 }

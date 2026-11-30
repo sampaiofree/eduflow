@@ -19,7 +19,10 @@ class SchoolStorageFake extends SchoolStorage
         if (! isset($this->disks[$name])) {
             $disk = Storage::fake('r2-'.$name, ['throw' => true]);
             $disk->buildTemporaryUrlsUsing(
-                fn (string $path, DateTimeInterface $expiration, array $options): string => 'https://'.$settings->account_id.'.r2.cloudflarestorage.com/'.$settings->bucket.'/'.$path.'?'.http_build_query(['expires' => $expiration->getTimestamp()] + $options),
+                fn (string $path, DateTimeInterface $expiration, array $options): string => 'https://'.$settings->account_id.'.r2.cloudflarestorage.com/'.$settings->bucket.'/'.$path.'?'.http_build_query(['expires' => $expiration->getTimestamp()] + array_map(
+                    fn (mixed $value): mixed => $value instanceof DateTimeInterface ? $value->format(DATE_RFC7231) : $value,
+                    $options,
+                )),
             );
             $this->disks[$name] = $disk;
         }

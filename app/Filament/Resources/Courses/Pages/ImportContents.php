@@ -57,6 +57,8 @@ class ImportContents extends Page
 
     public string $moduleTitle = '';
 
+    public string $accessLevel = 'public';
+
     public array $uploads = [];
 
     public array $rows = [];
@@ -102,7 +104,8 @@ class ImportContents extends Page
         $this->warnings = [];
         $this->retryErrors = [];
         $this->itemTokens = [];
-        $this->validate(['source' => 'required|in:text,files', 'text' => 'nullable|string|max:100000', 'moduleTitle' => 'nullable|string|max:255']);
+        $this->validate(['source' => 'required|in:text,files',
+            'accessLevel' => 'required|in:public,registered', 'text' => 'nullable|string|max:100000', 'moduleTitle' => 'nullable|string|max:255']);
         if ($this->source === 'text') {
             $result = app(ContentImport::class)->preview($this->getRecord(), $this->type, $this->text);
             if ($result['errors']) {
@@ -195,7 +198,7 @@ class ImportContents extends Page
                 }
 
                 try {
-                    $import->commitPdf($course, $row, $file, $this->itemTokens[$index], $version, $this->allowDuplicates);
+                    $import->commitPdf($course, array_replace($row, ['access_level' => $this->accessLevel]), $file, $this->itemTokens[$index], $version, $this->allowDuplicates);
                     unset($this->retryErrors[$index]);
                     $count++;
                 } catch (ValidationException $exception) {

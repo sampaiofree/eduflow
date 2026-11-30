@@ -1,0 +1,108 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Content;
+use App\Models\Course;
+use App\Models\Lead;
+use App\Models\School;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+class CourseAccess
+{
+    public function resolve(string $school, string $course): Course
+    {
+        $owner = School::where('slug', $school)->where('status', 'active')->firstOrFail();
+
+        return $owner->courses()->where('slug', $course)->publiclyVisible()->firstOrFail()->setRelation('school', $owner);
+    }
+
+    public function cookieName(Course $course): string
+    {
+        return 'eduflow_access_'.$course->school_id;
+    }
+
+    public function leadId(Request $request, Course $course): ?int
+    {
+        $token = $request->cookie($this->cookieName($course));
+        if (! is_string($token) || strlen($token) !== 64) {
+            return null;
+        }
+
+        return DB::table('lead_access_tokens')->where('school_id', $course->school_id)
+            ->where('token_hash', hash('sha256', $token))->whereNull('revoked_at')
+            ->where('expires_at', '>', now())->value('lead_id');
+    }
+
+    public function offers(Course $course, bool $registered): bool
+    {
+        return ! $course->capture_enabled || $registered || $course->offers_visibility === 'immediate';
+    }
+
+    public function material(Content $content, Course $course, bool $registered): bool
+    {
+        return $content->access_level === 'public'
+            || ($content->access_level === 'registered' && (! $course->capture_enabled || $registered));
+    }
+
+    public function whatsapp(string $phone): string
+    {
+        $phone = trim($phone);
+        if (! preg_match('/\A\+?[0-9() .-]+\z/', $phone)) {
+            throw ValidationException::withMessages(['whatsapp' => 'Informe um WhatsApp válido.']);
+        }
+
+        $digits = preg_replace('/\D/', '', $phone);
+        if (! str_starts_with($phone, '+') && (str_starts_with($phone, '(') || in_array(strlen($digits), [10, 11], true))) {
+            $digits = '55'.$digits;
+        }
+
+        if (! preg_match('/\A[1-9][0-9]{9,14}\z/', $digits)
+            || (str_starts_with($digits, '55') && ! preg_match('/\A55(?:1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9])(?:9[0-9]{8}|[2-9][0-9]{7})\z/', $digits))) {
+            throw ValidationException::withMessages(['whatsapp' => 'Informe um WhatsApp válido com DDD.']);
+        }
+
+        return $digits;
+    }
+
+    /** @return array{token: string, new: bool} */
+    public function register(Course $course, array $data, array $attribution): array
+    {
+        $phone = $this->whatsapp($data['whatsapp']);
+
+        return DB::transaction(function () use ($course, $data, $phone, $attribution): array {
+            $course = Course::whereKey($course->id)->publiclyVisible()->sharedLock()->firstOrFail();
+            abort_unless($course->capture_enabled && $course->school->status === 'active' && $course->school->privacy_url, 404);
+
+            $lead = Lead::query()->createOrFirst(
+                ['school_id' => $course->school_id, 'whatsapp_normalized' => $phone],
+                ['name' => $data['name'], 'first_course_id' => $course->id, 'attribution' => $attribution,
+                    'commercial_contact_allowed' => $data['commercial_contact_allowed'] ?? false,
+                    'consent_recorded_at' => now(), 'notice_version' => 'v1:'.hash('sha256', (string) $course->school->privacy_url),
+                    'last_seen_at' => now()],
+            );
+            $this->recordInterest($course, $lead->id, $attribution);
+            $token = Str::random(64);
+            DB::table('lead_access_tokens')->insert([
+                'school_id' => $course->school_id, 'lead_id' => $lead->id, 'token_hash' => hash('sha256', $token),
+                'expires_at' => now()->addDays(365), 'created_at' => now(), 'updated_at' => now(),
+            ]);
+
+            return ['token' => $token, 'new' => $lead->wasRecentlyCreated];
+        }, 3);
+    }
+
+    public function recordInterest(Course $course, int $leadId, array $attribution): void
+    {
+        $now = now();
+        DB::table('lead_course_interests')->upsert([[
+            'lead_id' => $leadId, 'course_id' => $course->id, 'school_id' => $course->school_id,
+            'attribution' => json_encode($attribution, JSON_THROW_ON_ERROR),
+            'created_at' => $now, 'updated_at' => $now,
+        ]], ['lead_id', 'course_id'], ['updated_at']);
+        Lead::whereKey($leadId)->where('school_id', $course->school_id)->update(['last_seen_at' => $now]);
+    }
+}

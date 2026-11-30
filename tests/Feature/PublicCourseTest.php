@@ -30,7 +30,7 @@ test('a plan only course opens the first eligible section without a visitor logi
     $plan = Plan::factory()->for($course)->active()->create();
     app(CoursePublishing::class)->publish($course);
     $this->get(courseUrl($course))->assertRedirect(courseUrl($course, 'planos'));
-    $this->get(courseUrl($course, 'planos'))->assertOk()->assertSee($plan->name)->assertSee($plan->checkout_url)->assertDontSee('site-login')->assertDontSee('commercial-bar', false);
+    $this->get(courseUrl($course, 'planos'))->assertOk()->assertSee($plan->name)->assertSee(route('public.checkout', [$course->school->slug, $course->slug, $plan->id]))->assertDontSee('site-login')->assertDontSee('commercial-bar', false);
     $this->get(courseUrl($course, 'aulas'))->assertRedirect(courseUrl($course, 'planos'));
 });
 test('school branding is rendered from the course owner and user text is escaped', function (): void {
@@ -41,7 +41,7 @@ test('school branding is rendered from the course owner and user text is escaped
     app(CoursePublishing::class)->publish($course);
     $this->get(courseUrl($course, 'planos'))->assertOk()->assertSee('Escola <script>alert(1)</script>')->assertDontSee('<script>alert(1)</script>', false)->assertSee('--school-primary: #123456', false);
 });
-test('a free PDF opens in the reader without download controls and is served inline', function (): void {
+test('a free PDF opens in the reader without file actions and is served inline', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $pdf = Content::factory()->for($course)->freePdf()->create(['title' => 'Apostila de teste']);
@@ -54,18 +54,17 @@ test('a free PDF opens in the reader without download controls and is served inl
             ->assertSee('pdfReader', false)
             ->assertSee('Tentar novamente')
             ->assertSee('Ative o JavaScript para usar o leitor.')
-            ->assertDontSee([$pdf->pdf_path, '<nav class="bottom-navigation"', 'data-lucide="download"', 'download=1', 'Baixar PDF', 'baixe o PDF'], false);
+            ->assertDontSee([$pdf->pdf_path, '<nav class="bottom-navigation"', 'Baixar PDF', 'download=1'], false);
     }
 
-    $pdfUrl = assetUrl($course, 'pdf', $pdf->id);
-    $inlineDisposition = http_build_query(['ResponseContentDisposition' => 'inline; filename=apostila-de-teste.pdf']);
+    $pdfUrl = assetUrl($course, 'pdf', $pdf->id).'?v='.$pdf->file_version;
     $this->get($pdfUrl, ['Range' => 'bytes=0-7'])
-        ->assertRedirectContains($inlineDisposition)
+        ->assertStatus(206)
+        ->assertHeader('Content-Disposition', 'inline; filename=apostila-de-teste.pdf')
+        ->assertHeader('Content-Length', '8')
         ->assertHeader('Cache-Control', 'no-store, private');
-    $this->get($pdfUrl.'?download=1')->assertRedirectContains($inlineDisposition);
-    $this->getJson($pdfUrl.'?download=1')->assertOk()
-        ->assertJsonStructure(['url', 'expiresIn', 'filename'])
-        ->assertJsonPath('url', fn (string $url): bool => str_contains($url, $inlineDisposition));
+    $this->get($pdfUrl.'&download=1')->assertNotFound();
+    $this->getJson($pdfUrl)->assertOk()->assertJsonPath('url', $pdfUrl);
 });
 test('unpublishing immediately withdraws the PDF and the public page', function (): void {
     fakeSchoolStorage();
@@ -73,7 +72,7 @@ test('unpublishing immediately withdraws the PDF and the public page', function 
     $pdf = Content::factory()->for($course)->freePdf()->create();
     app(CoursePublishing::class)->publish($course);
     app(CoursePublishing::class)->changeStatus($course->fresh(), 'draft');
-    $this->get(assetUrl($course, 'pdf', $pdf->id))->assertNotFound();
+    $this->get(assetUrl($course, 'pdf', $pdf->id).'?v='.$pdf->file_version)->assertNotFound();
     $this->get(courseUrl($course, 'apostilas'))->assertNotFound();
 });
 test('premium items lead to plans and cannot expose media', function (): void {
@@ -94,7 +93,7 @@ test('converting a free PDF to premium removes public file access', function ():
     app(CoursePublishing::class)->publish($course);
     app(CourseRecordWriter::class)->save($course, Content::class, ['is_free' => false], $pdf);
     expect($pdf->fresh()->pdf_path)->toBeNull();
-    $this->get(assetUrl($course, 'pdf', $pdf->id))->assertNotFound();
+    $this->get(assetUrl($course, 'pdf', $pdf->id).'?v='.$pdf->file_version)->assertNotFound();
 });
 test('the free video player includes other lessons and hides bottom navigation', function (): void {
     fakeSchoolStorage();
@@ -147,22 +146,22 @@ test('only authorized administrators can preview drafts and checkout links stay 
     $this->actingAs($otherAdmin);
     $this->get(route('preview.course', ['course' => $course, 'tab' => 'planos']))->assertNotFound();
 });
-test('a course Pixel ID does not activate the Meta Pixel when its school has no ID', function (): void {
+test('a course Pixel ID activates the Meta Pixel even when its school has no ID', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->update(['meta_pixel_id' => '123456789']);
     Plan::factory()->for($course)->active()->create();
     app(CoursePublishing::class)->publish($course);
-    $this->get(courseUrl($course, 'planos'))->assertOk()->assertDontSee('name="meta-pixel-id"', false)->assertDontSee('data-meta-pixel-plan-id', false);
+    $this->get(courseUrl($course, 'planos'))->assertOk()->assertSee('name="meta-pixel-id" content="123456789"', false)->assertSee('data-meta-pixel-plan-id', false);
 });
 
-test('public course pages use only their school Meta Pixel and mark working checkout links', function (): void {
+test('public course pages use the course Pixel override or fall back to their school Pixel', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->school->update(['meta_pixel_id' => '123456789']);
     $course->update(['meta_pixel_id' => '333333333']);
     $plan = Plan::factory()->for($course)->active()->create(['checkout_url' => 'https://checkout.example.test/plan?offer=1#buy']);
-    $unavailable = Plan::factory()->for($course)->active()->create(['checkout_url' => null]);
+    $unavailable = Plan::factory()->for($course)->create();
     app(CoursePublishing::class)->publish($course);
 
     $otherSchool = School::factory()->create(['meta_pixel_id' => '987654321']);
@@ -172,12 +171,12 @@ test('public course pages use only their school Meta Pixel and mark working chec
 
     $this->get(courseUrl($course))->assertRedirect(courseUrl($course, 'planos'))->assertDontSee('name="meta-pixel-id"', false);
     $this->get(courseUrl($course, 'planos'))->assertOk()
-        ->assertSee('name="meta-pixel-id" content="123456789"', false)
+        ->assertSee('name="meta-pixel-id" content="333333333"', false)
         ->assertSee('data-course-id="'.$course->id.'"', false)
-        ->assertSee('href="'.$plan->checkout_url.'"', false)
+        ->assertSee('href="'.route('public.checkout', [$course->school->slug, $course->slug, $plan->id]).'"', false)
         ->assertSee('data-meta-pixel-plan-id="'.$plan->id.'"', false)
         ->assertDontSee('data-meta-pixel-plan-id="'.$unavailable->id.'"', false)
-        ->assertDontSee('333333333', false)
+        ->assertDontSee('123456789', false)
         ->assertDontSee('987654321', false);
     $this->get(courseUrl($otherCourse, 'planos'))->assertOk()
         ->assertSee('name="meta-pixel-id" content="987654321"', false)

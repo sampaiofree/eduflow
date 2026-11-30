@@ -18,6 +18,9 @@ class CoursePublishing
         if ($course->school->status !== 'active') {
             $errors['school'] = 'Ative a escola antes de publicar o curso.';
         }
+        if ($course->capture_enabled && (! $course->school->privacy_url || ! $published->contains('access_level', 'registered'))) {
+            $errors['capture_enabled'] = 'Para ativar a captação, publique um material após cadastro e informe a política de privacidade da escola.';
+        }
         foreach ($active as $plan) {
             app(CourseRecordWriter::class)->validateRecord($plan);
         }
@@ -35,12 +38,12 @@ class CoursePublishing
         if ($published->isEmpty() && $active->isEmpty()) {
             $errors['status'] = 'Cadastre ao menos um conteúdo publicado ou plano ativo.';
         }
-        if ($published->contains('is_free', false) && $active->isEmpty()) {
+        if ($published->contains('access_level', 'paid') && $active->isEmpty()) {
             $errors['plans'] = 'Conteúdo premium publicado exige pelo menos um plano ativo.';
         }
         foreach ($published as $content) {
             if ($publishing && $content->is_free && $content->type === 'pdf') {
-                app(CourseFiles::class)->validatePath($content->pdf_path ?? '', $course, 'pdf');
+                app(CourseRecordWriter::class)->validateRecord($content, true);
             }
             if ($content->is_free && $content->type === 'video' && ! app(VideoUrl::class)->embed($content->video_url)) {
                 $errors['video_url'] = 'Uma aula gratuita está sem URL de vídeo válida.';

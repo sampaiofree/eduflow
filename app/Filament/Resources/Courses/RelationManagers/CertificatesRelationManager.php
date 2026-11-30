@@ -43,7 +43,7 @@ class CertificatesRelationManager extends RelationManager
             TextInput::make('hours')->label('Carga horária (horas)')->integer()->minValue(1)->maxValue(100000)->required(),
             Repeater::make('model_images')
                 ->label('Imagens do certificado')
-                ->helperText(fn (): string => app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id) ? 'A primeira imagem será a capa. Use imagens sem dados pessoais reais.' : SchoolStorage::SETUP_REQUIRED)
+                ->helperText(fn (): string => app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id) ? 'A primeira imagem será a capa. Use imagens sem dados pessoais reais. Salve o certificado para aplicar as alterações.' : SchoolStorage::SETUP_REQUIRED)
                 ->defaultItems(0)
                 ->maxItems(Certificate::MAX_MODEL_IMAGES)
                 ->addActionLabel('Adicionar imagem')
@@ -56,6 +56,7 @@ class CertificatesRelationManager extends RelationManager
                         ->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
                         ->storeFiles(false)
                         ->fetchFileInformation(false)
+                        ->uploadingMessage('Enviando imagem…')
                         ->disabled(fn (): bool => ! app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id))
                         ->saved()
                         ->getUploadedFileUsing(function (string $file, ?Certificate $record): ?array {
@@ -64,8 +65,7 @@ class CertificatesRelationManager extends RelationManager
                             return $index === false ? null : app(CourseFiles::class)->previewFile($file, route('preview.asset', [$this->getOwnerRecord(), 'certificate', $record->id, 'imagem' => $index + 1]));
                         })
                         ->maxSize(config('eduflow.image_max_kb'))
-                        ->preventFilePathTampering(allowFilePathUsing: fn (string $file, ?Certificate $record): bool => $record && in_array($file, array_column($record->modelImages(), 'path'), true))
-                        ->previewable(false),
+                        ->preventFilePathTampering(allowFilePathUsing: fn (string $file, ?Certificate $record): bool => $record && in_array($file, array_column($record->modelImages(), 'path'), true)),
                     TextInput::make('label')->label('Rótulo')->placeholder('Ex.: Frente')->maxLength(Certificate::MAX_IMAGE_LABEL_LENGTH),
                 ])
                 ->columnSpanFull(),

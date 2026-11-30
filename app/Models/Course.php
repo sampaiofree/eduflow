@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Services\CourseFiles;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -15,11 +16,12 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 #[Fillable([
-    'school_id', 'title', 'slug', 'description', 'cover_path', 'meta_pixel_id', 'requires_commercial_review',
+    'school_id', 'title', 'slug', 'description', 'cover_path', 'meta_pixel_id', 'requires_commercial_review', 'capture_enabled', 'offers_visibility', 'conversion_texts', 'meta_access_token',
     'status', 'bar_plan_id', 'bar_headline', 'bar_button_text', 'recommended_plan_id', 'default_home_variant',
     'default_plan_variant', 'default_certificate_variant', 'plan_page_title', 'plan_page_description',
     'certificate_page_title', 'certificate_page_description',
 ])]
+#[Hidden(['cover_variants', 'meta_access_token'])]
 class Course extends Model
 {
     use HasFactory;
@@ -36,11 +38,30 @@ class Course extends Model
 
     public const CERTIFICATE_VARIANTS = ['grade' => 'Grade', 'lado-a-lado' => 'Lado a lado'];
 
-    protected $attributes = ['status' => 'draft', 'requires_commercial_review' => false];
+    public const array CONVERSION_TEXTS = [
+        'title' => 'Amplie seu acesso',
+        'description' => 'Informe seus dados para liberar materiais adicionais. Os planos pagos são opcionais.',
+        'bar_headline' => '',
+        'bar' => 'Liberar materiais',
+        'submit' => 'Liberar acesso',
+        'locked' => 'Disponível após cadastro',
+        'unlocked' => 'Liberado pelo cadastro',
+        'success' => 'Cadastro concluído. Seus materiais estão disponíveis.',
+        'available' => 'Disponível',
+        'paid' => 'Disponível nos planos',
+        'certificate' => 'Quero meu certificado',
+    ];
+
+    public function conversionText(string $key): string
+    {
+        return filled($this->conversion_texts[$key] ?? null) ? $this->conversion_texts[$key] : self::CONVERSION_TEXTS[$key];
+    }
+
+    protected $attributes = ['status' => 'draft', 'capture_enabled' => false, 'offers_visibility' => 'after_register', 'requires_commercial_review' => false];
 
     protected function casts(): array
     {
-        return ['requires_commercial_review' => 'boolean'];
+        return ['requires_commercial_review' => 'boolean', 'cover_variants' => 'array', 'capture_enabled' => 'boolean', 'conversion_texts' => 'array', 'meta_access_token' => 'encrypted'];
     }
 
     #[Scope]
@@ -57,7 +78,7 @@ class Course extends Model
                     $course->$key = trim($course->$key) === '' ? null : trim($course->$key);
                 }
             }
-            Validator::make($course->getAttributes(), [
+            Validator::make(array_replace($course->getAttributes(), ['conversion_texts' => $course->conversion_texts]), [
                 'school_id' => ['required', Rule::exists('schools', 'id')], 'title' => 'required|string|max:255',
                 'slug' => ['required', 'max:150', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses')->where('school_id', $course->school_id)->ignore($course->id)],
                 'status' => 'required|in:draft,published,archived', 'meta_pixel_id' => 'nullable|regex:/^[0-9]{5,25}$/',
@@ -70,6 +91,12 @@ class Course extends Model
                 'plan_page_description' => 'nullable|string|max:10000',
                 'certificate_page_title' => 'nullable|string|max:255',
                 'certificate_page_description' => 'nullable|string|max:10000',
+                'capture_enabled' => 'required|boolean',
+                'offers_visibility' => 'required|in:after_register,immediate',
+                'conversion_texts' => 'nullable|array:'.implode(',', array_keys(self::CONVERSION_TEXTS)),
+                'conversion_texts.bar_headline' => 'nullable|string|max:80',
+                'conversion_texts.unlocked' => 'nullable|string|max:80',
+                'conversion_texts.*' => 'nullable|string|max:500',
             ])->validate();
             if ($course->exists && $course->isDirty('school_id')) {
                 throw ValidationException::withMessages(['school_id' => 'A escola de um curso existente não pode ser alterada.']);
@@ -79,8 +106,13 @@ class Course extends Model
                     throw ValidationException::withMessages([$key => 'Selecione um plano deste curso.']);
                 }
             }
-            if ($course->cover_path && $course->isDirty('cover_path')) {
-                app(CourseFiles::class)->validatePath($course->cover_path, $course, 'image');
+            if ($course->isDirty('cover_path')) {
+                if (! $course->isDirty('cover_variants')) {
+                    $course->cover_variants = null;
+                }
+                if ($course->cover_path) {
+                    app(CourseFiles::class)->validatePath($course->cover_path, $course, 'image');
+                }
             }
         });
     }

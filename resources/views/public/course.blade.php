@@ -11,7 +11,15 @@
     @endif
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="bg-slate-50 text-slate-900 antialiased">
+@php
+    $trackingConfiguration = $preview ? [] : [
+        "school" => $school->id, "allowed" => $trackingAllowed, "tab" => $tab, "item" => $item?->id,
+        "media" => $item?->type, "events" => route("public.tracking.store", [$school->slug, $course->slug]),
+        "challenge" => route("public.tracking.challenge", [$school->slug, $course->slug]),
+        "preference" => route("public.tracking.preference", [$school->slug, $course->slug]),
+    ];
+@endphp
+<body data-course-key="{{ $preview ? 'preview' : 'public' }}:{{ $school->id }}:{{ $course->id }}" data-course-view="{{ $tab }}" @if($item) data-course-item @endif @unless($preview) data-course-tracking="{{ json_encode($trackingConfiguration) }}" @endunless @if($imageQueue) data-course-images="{{ json_encode($imageQueue) }}" @endif class="bg-slate-50 text-slate-900 antialiased">
 <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
 @php($isOfferTab = in_array($tab, ['planos', 'certificados'], true))
 @php($compactPlans = $planVariant === 'compactos')
@@ -20,6 +28,10 @@
         <div class="page-width flex flex-wrap items-center justify-between gap-3 py-3">
             <span class="text-sm font-semibold">Prévia · compras desabilitadas</span>
             <div class="flex flex-wrap gap-2 text-xs font-semibold">
+                @if($course->capture_enabled)
+                    <a class="preview-option" href="{{ $url(array_key_first($tabs) ?? 'apostilas', null, ['acesso' => 'visitante']) }}" @if(!$registered) aria-current="true" @endif>Antes do cadastro</a>
+                    <a class="preview-option" href="{{ $url(array_key_first($tabs) ?? 'apostilas', null, ['acesso' => 'registrado']) }}" @if($registered) aria-current="true" @endif>Após cadastro</a>
+                @endif
                 @php($previewHomeTab = $item || $isOfferTab ? array_key_first(array_diff_key($tabs, ['planos' => true])) : $tab)
                 @if($previewHomeTab)
                     @foreach(\App\Models\Course::HOME_VARIANTS as $variant => $label)
@@ -37,17 +49,25 @@
         </div>
     </aside>
 @endif
-@php($hasCourseCover = !$item && !$isOfferTab && $homeVariant === 'comercial' && $course->cover_path)
-@if($item)
+@if($item?->type === 'video')
     <header class="site-header border-b border-slate-200 bg-white">
         <div class="page-width">
             @include('public.school-header')
         </div>
     </header>
 @elseif($hasCourseCover)
-    <img src="{{ $asset('cover') }}" alt="" class="course-hero-image" fetchpriority="high" onerror="this.hidden=true">
+    <div class="course-hero-frame" x-data="courseImage">
+        <picture>
+            @if($coverSources !== [])
+                <source type="image/webp" srcset="{{ implode(', ', $coverSources) }}" sizes="(min-width: 768px) 960px, 100vw" x-ref="webp">
+            @endif
+            <img src="{{ $asset('cover', imagePath: $course->cover_path) }}" alt="" class="course-hero-image"
+                fetchpriority="high" x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()" x-show="imageState !== 'failed'">
+        </picture>
+        @include('public.image-loader')
+    </div>
 @endif
-<main id="main-content" class="page-width pb-10 {{ $isOfferTab && $compactPlans ? 'pt-4 md:pt-7' : 'pt-7 md:pt-10' }}">
+<main id="main-content" @class(['page-width', 'material-main' => $materialReader, 'pb-10' => $item?->type === 'video', 'pb-10 pt-4 md:pt-7' => !$materialReader && $isOfferTab && $compactPlans, 'pb-10 pt-7 md:pt-10' => !$materialReader && $item?->type !== 'video' && !($isOfferTab && $compactPlans)])>
     @if(!$item && !$isOfferTab)
         <div @class(['mb-7', 'course-hero-card' => $hasCourseCover, 'flex items-start justify-between gap-3' => !$hasCourseCover])>
             <div class="min-w-0 flex-1">
@@ -55,7 +75,7 @@
                     <div class="mb-2">
                         @include('public.school-brand', [
                             'showLogo' => true,
-                            'logoClass' => 'h-10 max-w-full object-contain object-left md:h-12',
+                            'logoHeightClass' => 'h-10 md:h-12',
                             'nameClass' => 'text-xs font-bold tracking-widest text-brand-ink uppercase',
                         ])
                     </div>
@@ -92,6 +112,9 @@
             @endunless
         </div>
     @endif
+    @if($registrationTarget)
+        <p class="mb-4"><button type="button" class="button-primary px-4" data-register data-return="{{ $registrationTarget }}">{{ $course->conversionText('bar') }}</button></p>
+    @endif
     @if($tab === 'certificados')
         <section aria-labelledby="section-title" @class(['mx-auto max-w-4xl' => $certificateVariant === 'lado-a-lado'])>
             @include('public.offer-heading', ['title' => $emptyPreviewSection ? 'Certificados' : $certificatePageIntroduction['title'], 'compact' => $compactPlans])
@@ -113,24 +136,42 @@
     @elseif($tabs === [] && $preview)
         <div class="empty-state"><i data-lucide="book-open"></i><h2>Seu curso começa aqui</h2><p>Cadastre conteúdos ou ative um plano para conferir a página.</p></div>
     @elseif($item && $item->type === 'pdf')
-        @include('public.pdf-reader')
+        @include('public.material-reader')
     @elseif($item && $item->type === 'video')
         <section aria-labelledby="video-title">
-            <p class="eyebrow">Aula gratuita</p><h1 id="video-title" class="mb-5 text-2xl font-extrabold">{{ $item->title }}</h1>
             @if($embed)
                 @include('public.lesson-player', ['embed' => $embed, 'title' => $item->title])
             @else<div class="empty-state"><i data-lucide="circle-play"></i><p>Não foi possível carregar esta aula. Tente novamente ou fale com o suporte.</p><a class="button-secondary mt-3" href="{{ $url('aulas') }}">Voltar às aulas</a></div>@endif
-            @if($item->description)<p class="mt-4 text-sm leading-relaxed text-slate-600">{{ $item->description }}</p>@endif
+            <div class="mt-3 flex flex-col gap-1.5">
+                <h1 id="video-title" class="text-xl leading-tight font-semibold">{{ $item->title }}</h1>
+                @if($item->description)
+                    <div x-data="courseDescription(true)" class="relative text-sm leading-5 text-slate-600">
+                        <p class="whitespace-pre-line"><span
+                            id="lesson-description" x-ref="description"
+                            x-effect="if (fullText !== null) $el.textContent = expanded ? fullText : previewText"
+                        >{{ $item->description }}</span><br x-cloak x-show="hasOverflow && !expanded && breakBeforeToggle"><span
+                            x-cloak x-show="hasOverflow" :class="expanded ? 'block' : 'inline-block'" class="whitespace-nowrap"
+                        ><span x-show="!expanded">…&nbsp;</span><button
+                            type="button" @click="toggle" :aria-expanded="expanded" aria-controls="lesson-description"
+                            :class="{ 'min-h-8': expanded }" class="font-semibold text-brand-ink underline underline-offset-4"
+                            x-text="expanded ? 'Ver menos' : 'Ver mais'"
+                        >Ver mais</button></span></p>
+                        <p x-ref="measurement" aria-hidden="true" class="pointer-events-none invisible absolute inset-x-0 top-0 whitespace-pre-line"><span x-ref="measurementText"></span><span x-ref="measurementSuffix" hidden class="inline-block whitespace-nowrap">…&nbsp;<span class="font-semibold">Ver mais</span></span></p>
+                    </div>
+                @endif
+            </div>
             <h2 class="mt-8 mb-4 text-lg font-bold">Continue explorando as aulas</h2>
             @include('public.content-list', ['listType' => 'video', 'currentItem' => $item])
         </section>
     @elseif(in_array($tab, ['apostilas', 'aulas']))
-        @php($listType = $tab === 'apostilas' ? 'pdf' : 'video')
+        @foreach($preview ? [$tab => $tabs[$tab]] : array_intersect_key($tabs, array_flip(['apostilas', 'aulas'])) as $listTab => $listLabel)
+        @php($listType = $listTab === 'apostilas' ? 'pdf' : 'video')
         @php($sectionItems = $contents->where('type', $listType))
-        <section aria-labelledby="section-title">
-            <div class="mb-5 flex flex-wrap items-end justify-between gap-2"><h2 id="section-title" class="text-xl font-bold">{{ $tabs[$tab] }}</h2><p class="text-xs font-medium text-slate-500">{{ $sectionItems->count() }} {{ $listType === 'pdf' ? 'materiais' : 'aulas' }} · {{ $sectionItems->where('is_free', true)->count() }} gratuitos</p></div>
+        <section data-list-tab="{{ $listTab }}" @if($listTab !== $tab) hidden @endif aria-labelledby="title-{{ $listTab }}">
+            <div class="mb-5 flex flex-wrap items-end justify-between gap-2"><h2 id="title-{{ $listTab }}" tabindex="-1" class="text-xl font-bold">{{ $listLabel }}</h2><p class="text-xs font-medium text-slate-500">{{ $sectionItems->count() }} {{ $listType === 'pdf' ? 'materiais' : 'aulas' }}</p></div>
             @include('public.content-list', ['listType' => $listType, 'currentItem' => null])
         </section>
+        @endforeach
     @elseif($tab === 'planos')
         <section aria-labelledby="section-title" class="{{ $compactPlans ? 'mx-auto max-w-3xl' : '' }}">
             @include('public.offer-heading', ['title' => $planPageIntroduction['title'], 'compact' => $compactPlans])
@@ -161,14 +202,24 @@
         </footer>
     @endif
 </main>
-<div class="site-footer">
-    @if($barPlan && in_array($tab, ['apostilas', 'aulas'], true))
-        <aside class="commercial-bar" aria-label="Oferta do curso"><div class="page-width flex min-h-20 items-center justify-between gap-3 py-3"><div class="min-w-0 flex-1"><p class="text-sm leading-snug font-semibold">{{ $barHeadline }}</p><p class="mt-0.5 text-xl leading-tight font-extrabold">{{ $barPlan->formattedPrice() }}</p></div><a class="button-primary max-w-[48%] shrink-0 px-4" href="{{ $url('planos') }}"><span class="min-w-0">{{ $barButtonText }}</span><i data-lucide="arrow-right" class="size-4 shrink-0"></i></a></div></aside>
-    @endif
+<div id="course-bar" class="site-footer">
+    @include('public.course-bar')
     @if(!$item && $tabs)
         <nav class="bottom-navigation" aria-label="Seções do curso"><div class="page-width grid" style="grid-template-columns: repeat({{ count($tabs) }}, minmax(0,1fr));">
-            @foreach($tabs as $key => $label)<a href="{{ $url($key) }}" @if($tab === $key) aria-current="page" @endif class="nav-item {{ $tab === $key ? 'is-active' : '' }}"><i data-lucide="{{ ['apostilas'=>'book-open','aulas'=>'circle-play','certificados'=>'award','planos'=>'layers'][$key] }}"></i><span>{{ $label }}</span></a>@endforeach
+            @foreach($tabs as $key => $label)<a data-course-tab="{{ $key }}" href="{{ $url($key) }}" @if($tab === $key) aria-current="page" @endif class="nav-item {{ $tab === $key ? 'is-active' : '' }}"><i data-lucide="{{ ['apostilas'=>'book-open','aulas'=>'circle-play','certificados'=>'award','planos'=>'layers'][$key] }}"></i><span>{{ $label }}</span></a>@endforeach
         </div></nav>
     @endif
 </div>
+<div id="course-navigation-status" role="status" class="pointer-events-none fixed inset-x-0 bottom-(--footer-height) z-50 mx-auto w-fit rounded-lg bg-slate-900 px-4 py-2 text-sm text-white" hidden>
+    <span class="flex items-center gap-2">
+        <span class="size-4 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" aria-hidden="true"></span>
+        Carregando…
+    </span>
+</div>
+@if($showRegistration)
+    @include('public.registration-sheet')
+@endif
+@if($trackingNotice)
+    @include('public.tracking-notice')
+@endif
 </body></html>

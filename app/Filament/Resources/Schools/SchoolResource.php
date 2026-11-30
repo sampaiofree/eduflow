@@ -9,6 +9,7 @@ use App\Filament\Resources\Schools\Pages\ManageStorage;
 use App\Models\Course;
 use App\Models\School;
 use App\Services\CourseFiles;
+use App\Services\SchoolContext;
 use App\Services\SchoolStorage;
 use BackedEnum;
 use Filament\Actions\EditAction;
@@ -17,6 +18,8 @@ use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Navigation\NavigationItem;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
@@ -27,6 +30,8 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+
+use function Filament\Support\original_request;
 
 class SchoolResource extends Resource
 {
@@ -39,6 +44,35 @@ class SchoolResource extends Resource
     protected static ?string $pluralModelLabel = 'Escolas';
 
     protected static ?string $recordTitleAttribute = 'name';
+
+    public static function getNavigationItems(): array
+    {
+        $items = parent::getNavigationItems();
+        $school = app(SchoolContext::class)->current();
+
+        if (! $school) {
+            return $items;
+        }
+
+        $storageRoute = static::getRouteBaseName().'.storage';
+        $storageIsActive = fn (): bool => original_request()->routeIs($storageRoute)
+            && (string) original_request()->route('record') === (string) $school->getRouteKey();
+        $schoolRoutePattern = static::getNavigationItemActiveRoutePattern();
+
+        foreach ($items as $item) {
+            $item->isActiveWhen(fn (): bool => original_request()->routeIs($schoolRoutePattern) && ! $storageIsActive());
+        }
+
+        return [
+            ...$items,
+            NavigationItem::make('Armazenamento')
+                ->icon(Heroicon::OutlinedCircleStack)
+                ->group(static::getNavigationGroup())
+                ->sort(static::getNavigationSort())
+                ->isActiveWhen($storageIsActive)
+                ->url(static::getUrl('storage', ['record' => $school])),
+        ];
+    }
 
     public static function getEloquentQuery(): Builder
     {
@@ -58,7 +92,8 @@ class SchoolResource extends Resource
                 ->getUploadedFileUsing(fn (string $file, ?School $record): ?array => $record?->logo_path === $file
                     ? app(CourseFiles::class)->previewFile($file, route('preview.school-logo', $record))
                     : null)
-                ->helperText(fn (?School $record): ?string => $record && ! app(SchoolStorage::class)->settings($record->id) ? SchoolStorage::SETUP_REQUIRED : null)
+                ->helperText(fn (?School $record): string => 'Recomendado: 600 × 200 px, em formato horizontal. Prefira PNG com fundo transparente. Aceita JPG, PNG ou WebP de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
+                    .($record && ! app(SchoolStorage::class)->settings($record->id) ? ' '.SchoolStorage::SETUP_REQUIRED : ''))
                 ->disabled(fn (?School $record): bool => $record && ! app(SchoolStorage::class)->settings($record->id))
                 ->visibleOn('edit'),
             ColorPicker::make('primary_color')->label('Cor principal')->default('#06498F')->required(),
@@ -76,6 +111,13 @@ class SchoolResource extends Resource
                 ->visibleOn('edit'),
             TextInput::make('terms_url')->label('Link dos termos')->rules(['nullable', 'url:https']),
             TextInput::make('privacy_url')->label('Link de privacidade')->rules(['nullable', 'url:https']),
+            Toggle::make('tracking_notice_enabled')->label('Exibir aviso de rastreamento')->default(false),
+            Toggle::make('tracking_requires_consent')->label('Aguardar aceite para rastrear')->default(false)
+                ->helperText('Quando ativado, o aviso permite aceitar ou recusar.'),
+            TextInput::make('tracking_notice')->label('Mensagem do aviso de rastreamento')->maxLength(255),
+            TextInput::make('tracking_button')->label('Texto do botão do aviso')->maxLength(48),
+            TextInput::make('meta_access_token')->label('Token da API de Conversões da escola')->password()->maxLength(1024)
+                ->formatStateUsing(fn (): ?string => null)->dehydrated(fn (?string $state): bool => filled($state)),
             TextInput::make('meta_pixel_id')
                 ->label('ID do Pixel da Meta')
                 ->helperText('Informe apenas os dígitos. Deixe em branco para desativar o Pixel nos cursos da escola.')

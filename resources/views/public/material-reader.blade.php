@@ -1,0 +1,48 @@
+@php($visual = $item->material_format === 'images')
+<section x-data="{{ $visual ? 'imageReader' : 'pdfReader' }}(@js($materialReader))"
+    class="material-reader mx-auto max-w-4xl" x-ref="reader" aria-labelledby="material-title"
+    data-material-reader @unless($preview) data-bar-url="{{ $url('apostilas', $item->id, ['fragmento' => 'barra']) }}" @endunless>
+    <header class="material-header">
+        <a href="{{ $url('apostilas') }}" class="icon-button" aria-label="Voltar às apostilas" title="Voltar às apostilas"><i data-lucide="arrow-left"></i></a>
+        <h1 id="material-title" class="min-w-0 flex-1 truncate text-sm leading-tight font-semibold md:text-lg md:font-bold" title="{{ $item->title }}">{{ $item->title }}</h1>
+    </header>
+    <div class="h-1 shrink-0 bg-slate-200" role="progressbar" aria-label="Posição na apostila" :aria-valuemax="total || 1" :aria-valuenow="total ? page : 0">
+        <div class="h-full bg-brand" :style="{ width: (total ? page / total * 100 : 0) + '%' }"></div>
+    </div>
+    <div id="material-stage" class="material-stage {{ $visual ? 'image-stage' : 'pdf-stage' }}" x-ref="stage" :aria-busy="loading" @if($visual) :class="zoom > 1 && 'is-zoomed'" @endif
+        tabindex="0" role="region" aria-label="Área de leitura da apostila">
+        <p x-show="loading && !error" class="p-8 text-center text-sm text-slate-600" role="status">Preparando a leitura…</p>
+        <div x-show="error" x-cloak class="empty-state">
+            <i data-lucide="file-text"></i>
+            <h2>Apostila temporariamente indisponível</h2>
+            <div class="mt-2 flex flex-wrap items-center justify-center gap-2">
+                <button type="button" class="button-secondary px-3" @click="retry()">Tentar novamente</button>
+                <a class="button-secondary px-3" href="{{ $url('apostilas') }}">Voltar às apostilas</a>
+                @include('public.support-link')
+            </div>
+        </div>
+        <div class="material-sheet" x-ref="sheet" x-show="pageReady" x-cloak>
+            @if($visual)
+                <img x-ref="image" :alt="'Página ' + page + ' da apostila'" draggable="false">
+            @else
+                <canvas x-ref="canvas" role="img" :aria-label="'Página ' + page + ' da apostila'"></canvas>
+            @endif
+        </div>
+    </div>
+    <div class="material-controls" role="group" aria-label="Navegar pelas páginas">
+        <button type="button" @click="go(page - 1)" :aria-disabled="!total || page <= 1" class="icon-button material-page-button" aria-label="Página anterior" title="Anterior"><i data-lucide="chevron-left"></i></button>
+        <div class="flex min-w-0 items-center gap-1 whitespace-nowrap text-sm font-semibold text-slate-600 tabular-nums md:font-normal">
+            @if($visual)
+                <span role="status" x-text="total ? page + ' de ' + total : '—'"></span>
+            @else
+                <input type="text" inputmode="numeric" autocomplete="off" :disabled="!total || error" :value="page"
+                    @blur="commitPage($el)" @keydown.enter.prevent="$el.blur()" class="page-number" aria-label="Número da página" aria-describedby="material-page-total">
+                <span aria-hidden="true">de</span>
+                <span id="material-page-total"><span class="sr-only">Total de páginas</span> <span x-text="total || '—'"></span></span>
+                <p class="sr-only" aria-live="polite" x-text="pageReady ? ('Página ' + page + ' de ' + total) : ''"></p>
+            @endif
+        </div>
+        <button type="button" @click="go(page + 1)" :aria-disabled="!total || page >= total" class="icon-button material-page-button" aria-label="Próxima página" title="Próxima"><i data-lucide="chevron-right"></i></button>
+    </div>
+    <noscript><p class="mt-4">Ative o JavaScript para usar o leitor.</p></noscript>
+</section>
