@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\School;
 use App\Models\SchoolStorageSetting;
+use Aws\Exception\AwsException;
+use GuzzleHttp\Exception\TransferException;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Gate;
@@ -12,6 +14,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use SensitiveParameter;
+use Throwable;
 
 class SchoolStorageSettings
 {
@@ -44,7 +47,7 @@ class SchoolStorageSettings
             }
 
             $candidate = $this->candidate($school, $current, $input);
-            $this->probe($candidate);
+            $this->probe($candidate, $audit);
             if ($save) {
                 $this->storage->serialized($school->id, function () use ($school, $candidate, $version): void {
                     $current = $this->storage->settings($school->id);
@@ -62,7 +65,15 @@ class SchoolStorageSettings
             Log::warning('Operação de armazenamento R2', $audit + ['result' => 'bucket_in_use']);
             throw ValidationException::withMessages(['bucket' => 'Este bucket já está em uso em outra configuração.']);
         } catch (ValidationException|MediaUnavailable|DecryptException $exception) {
-            Log::warning('Operação de armazenamento R2', $audit + ['result' => 'failed']);
+            if ($exception instanceof DecryptException) {
+                Log::error('Falha na conexão com o armazenamento R2', $audit + [
+                    'result' => 'failed',
+                    'stage' => 'credentials',
+                    'exception_class' => $exception::class,
+                ]);
+            } else {
+                Log::warning('Operação de armazenamento R2', $audit + ['result' => 'failed']);
+            }
             if ($exception instanceof ValidationException) {
                 throw $exception;
             }
@@ -113,22 +124,63 @@ class SchoolStorageSettings
         return $school->storageSetting()->make($fields);
     }
 
-    private function probe(SchoolStorageSetting $candidate): void
+    /** @param array{school_id: int, user_id: int|null, operation: string} $audit */
+    private function probe(SchoolStorageSetting $candidate, array $audit): void
     {
-        $disk = $this->storage->disk($candidate);
+        $context = $audit + ['account_id' => $candidate->account_id, 'bucket' => $candidate->bucket];
+        $disk = $this->probeOperation(fn () => $this->storage->disk($candidate), $context + ['stage' => 'configure']);
         $path = 'schools/'.$candidate->school_id.'/.connection-test/'.Str::uuid();
         $payload = Str::random(32);
 
         try {
-            $this->storage->perform(function () use ($disk, $path, $payload): void {
-                if (! $disk->put($path, $payload, ['ContentType' => 'text/plain']) || $disk->get($path) !== $payload) {
+            $this->probeOperation(function () use ($disk, $path, $payload): void {
+                if (! $disk->put($path, $payload, ['ContentType' => 'text/plain'])) {
                     throw new MediaUnavailable;
                 }
-            });
+            }, $context + ['stage' => 'write']);
+            $this->probeOperation(function () use ($disk, $path, $payload): void {
+                if ($disk->get($path) !== $payload) {
+                    throw new MediaUnavailable;
+                }
+            }, $context + ['stage' => 'read']);
         } finally {
-            if (! $this->storage->perform(fn () => $disk->delete($path))) {
-                throw new MediaUnavailable;
+            $this->probeOperation(function () use ($disk, $path): void {
+                if (! $disk->delete($path)) {
+                    throw new MediaUnavailable;
+                }
+            }, $context + ['stage' => 'delete']);
+        }
+    }
+
+    /** @param array{school_id: int, user_id: int|null, operation: string, account_id: string, bucket: string, stage: string} $context */
+    private function probeOperation(callable $operation, array $context): mixed
+    {
+        try {
+            return $operation();
+        } catch (Throwable $exception) {
+            $context += ['result' => 'failed', 'exception_class' => $exception::class];
+
+            for ($cause = $exception; $cause !== null; $cause = $cause->getPrevious()) {
+                $context['cause_class'] = $cause::class;
+
+                if ($cause instanceof AwsException) {
+                    $context += [
+                        'aws_operation' => $cause->getCommand()->getName(),
+                        'aws_error_code' => $cause->getAwsErrorCode(),
+                        'http_status' => $cause->getStatusCode(),
+                        'request_id' => $cause->getAwsRequestId(),
+                        'connection_error' => $cause->isConnectionError(),
+                    ];
+                }
+
+                if ($cause instanceof TransferException && preg_match('/\AcURL error (\d+):/', $cause->getMessage(), $matches) === 1) {
+                    $context += ['curl_error_code' => (int) $matches[1]];
+                }
             }
+
+            Log::error('Falha na conexão com o armazenamento R2', $context);
+
+            throw new MediaUnavailable;
         }
     }
 }

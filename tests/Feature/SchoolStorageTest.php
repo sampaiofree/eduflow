@@ -14,9 +14,16 @@ use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
 use App\Services\SchoolStorage;
 use App\Services\SchoolStorageSettings;
+use Aws\CommandInterface;
 use Aws\MockHandler;
 use Aws\Result;
+use Aws\S3\Exception\S3Exception;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -76,6 +83,7 @@ test('a school administrator can test and save a private bucket with encrypted c
     Log::shouldHaveReceived('info')
         ->with('Operação de armazenamento R2', ['school_id' => $school->id, 'user_id' => $admin->id, 'operation' => 'save', 'result' => 'success'])
         ->once();
+    Log::shouldNotHaveReceived('error');
 });
 
 test('a failed or unconfirmed edit preserves the settings, and a stale editor cannot replace a newer configuration', function (): void {
@@ -112,6 +120,194 @@ test('another school cannot open or act on the storage configuration', function 
 
     expect(fn () => app(SchoolStorageSettings::class)->test($school, r2Candidate(), 1))
         ->toThrow(AuthorizationException::class);
+});
+
+test('R2 configuration failures log the failed stage and provider diagnostics without credentials', function (string $stage, string $command, string $operation): void {
+    $storage = fakeSchoolStorage(false);
+    $school = School::factory()->create();
+    $admin = User::factory()->hasAttached($school)->create();
+    $this->actingAs($admin);
+    $candidate = r2Candidate();
+    $settings = $school->storageSetting()->make($candidate);
+    $disk = (new SchoolStorage)->disk($settings);
+    $failure = new S3Exception('sensitive-r2-response fake-access-key fake-secret-key X-Amz-Signature=private', $disk->getClient()->getCommand($command), [
+        'code' => 'AccessDenied',
+        'request_id' => 'r2-request-id',
+        'response' => new Response(403, [], 'sensitive-r2-response'),
+    ]);
+    $payload = null;
+    $response = function (CommandInterface $request) use ($command, $failure, &$payload): Result|S3Exception {
+        if ($request->getName() === $command) {
+            return $failure;
+        }
+        if ($request->getName() === 'PutObject') {
+            $payload = (string) Utils::streamFor($request['Body']);
+        }
+
+        return new Result($request->getName() === 'GetObject' ? ['Body' => Utils::streamFor($payload)] : []);
+    };
+    $disk->getClient()->getHandlerList()->setHandler(new MockHandler([$response, $response, $response]));
+    $storage->replaceDisk($settings, $disk);
+    Log::spy();
+
+    expect(fn () => $operation === 'save'
+        ? app(SchoolStorageSettings::class)->save($school, $candidate, 0, false)
+        : app(SchoolStorageSettings::class)->test($school, $candidate, 0))
+        ->toThrow(ValidationException::class, 'Não foi possível validar leitura, escrita e remoção no bucket.');
+
+    $this->assertDatabaseEmpty('school_storage_settings');
+    Log::shouldHaveReceived('error')->with('Falha na conexão com o armazenamento R2', Mockery::on(function (array $context) use ($school, $admin, $stage, $command, $operation): bool {
+        expect($context)->toMatchArray([
+            'school_id' => $school->id,
+            'user_id' => $admin->id,
+            'operation' => $operation,
+            'account_id' => str_repeat('a', 32),
+            'bucket' => 'eduflow-private',
+            'stage' => $stage,
+            'result' => 'failed',
+            'aws_operation' => $command,
+            'aws_error_code' => 'AccessDenied',
+            'http_status' => 403,
+            'request_id' => 'r2-request-id',
+            'connection_error' => false,
+        ]);
+        expect(json_encode($context))->not->toContain('fake-access-key', 'fake-secret-key', 'X-Amz-Signature', 'sensitive-r2-response');
+
+        return true;
+    }))->once();
+})->with([
+    'write during test' => ['write', 'PutObject', 'test'],
+    'read during save' => ['read', 'GetObject', 'save'],
+    'delete during test' => ['delete', 'DeleteObject', 'test'],
+]);
+
+test('R2 connection timeouts log the transport error without the signed request', function (): void {
+    $storage = fakeSchoolStorage(false);
+    $school = School::factory()->create();
+    $this->actingAs(User::factory()->hasAttached($school)->create());
+    $candidate = r2Candidate();
+    $settings = $school->storageSetting()->make($candidate);
+    $disk = (new SchoolStorage)->disk($settings);
+    $request = new Request('PUT', 'https://example.test/?X-Amz-Credential=fake-access-key&X-Amz-Signature=private');
+    $failure = new S3Exception('sensitive-r2-response', $disk->getClient()->getCommand('PutObject'), [
+        'connection_error' => true,
+    ], new ConnectException('cURL error 28: sensitive-r2-response fake-secret-key', $request));
+    $disk->getClient()->getHandlerList()->setHandler(new MockHandler([$failure, new Result]));
+    $storage->replaceDisk($settings, $disk);
+    Log::spy();
+
+    expect(fn () => app(SchoolStorageSettings::class)->test($school, $candidate, 0))
+        ->toThrow(ValidationException::class);
+
+    Log::shouldHaveReceived('error')->with('Falha na conexão com o armazenamento R2', Mockery::on(function (array $context): bool {
+        expect($context)->toMatchArray([
+            'stage' => 'write',
+            'connection_error' => true,
+            'curl_error_code' => 28,
+            'cause_class' => ConnectException::class,
+            'http_status' => null,
+        ]);
+        expect(json_encode($context))->not->toContain('fake-access-key', 'fake-secret-key', 'X-Amz-Signature', 'sensitive-r2-response');
+
+        return true;
+    }))->once();
+});
+
+test('R2 probe failures log an error even when the disk returns no exception', function (string $stage): void {
+    $storage = fakeSchoolStorage(false);
+    $school = School::factory()->create();
+    $this->actingAs(User::factory()->hasAttached($school)->create());
+    $candidate = r2Candidate();
+    $settings = $school->storageSetting()->make($candidate);
+    $disk = Mockery::mock($storage->disk($settings));
+    $payload = null;
+    $disk->shouldReceive('put')->once()->andReturnUsing(function (string $path, string $contents) use ($stage, &$payload): bool {
+        $payload = $contents;
+
+        return $stage !== 'write';
+    });
+    $disk->shouldReceive('get')->andReturnUsing(function () use ($stage, &$payload): ?string {
+        return $stage === 'read' ? null : $payload;
+    });
+    $disk->shouldReceive('delete')->once()->andReturn($stage !== 'delete');
+    $storage->replaceDisk($settings, $disk);
+    Log::spy();
+
+    expect(fn () => app(SchoolStorageSettings::class)->test($school, $candidate, 0))
+        ->toThrow(ValidationException::class);
+
+    Log::shouldHaveReceived('error')->with('Falha na conexão com o armazenamento R2', Mockery::on(fn (array $context): bool => $context['stage'] === $stage))->once();
+    Log::shouldHaveReceived('error')->once();
+})->with(['write', 'read', 'delete']);
+
+test('R2 credentials that cannot be decrypted produce an error log', function (): void {
+    $school = School::factory()->create();
+    $admin = User::factory()->hasAttached($school)->create();
+    $this->actingAs($admin);
+    $settings = SchoolStorageSetting::factory()->for($school)->create(r2Candidate());
+    DB::table('school_storage_settings')->where('id', $settings->id)->update(['secret_access_key' => 'invalid-encrypted-secret']);
+    Log::spy();
+
+    expect(fn () => app(SchoolStorageSettings::class)->test($school, r2Candidate(['access_key_id' => '', 'secret_access_key' => '']), $settings->version))
+        ->toThrow(ValidationException::class);
+
+    Log::shouldHaveReceived('error')->with('Falha na conexão com o armazenamento R2', [
+        'school_id' => $school->id,
+        'user_id' => $admin->id,
+        'operation' => 'test',
+        'result' => 'failed',
+        'stage' => 'credentials',
+        'exception_class' => DecryptException::class,
+    ])->once();
+});
+
+test('invalid R2 form data does not produce a connection error log', function (): void {
+    $school = School::factory()->create();
+    $this->actingAs(User::factory()->hasAttached($school)->create());
+    Log::spy();
+
+    expect(fn () => app(SchoolStorageSettings::class)->test($school, r2Candidate(['account_id' => 'invalid']), 0))
+        ->toThrow(ValidationException::class);
+
+    Log::shouldNotHaveReceived('error');
+});
+
+test('R2 disk initialization failures are logged and shown as a sanitized validation error', function (): void {
+    $school = School::factory()->create();
+    $this->actingAs(User::factory()->hasAttached($school)->create());
+    $storage = Mockery::mock(SchoolStorage::class)->makePartial();
+    $storage->shouldReceive('disk')->once()->andThrow(new RuntimeException('sensitive-configuration fake-secret-key'));
+    app()->instance(SchoolStorage::class, $storage);
+    Log::spy();
+
+    expect(fn () => app(SchoolStorageSettings::class)->test($school, r2Candidate(), 0))
+        ->toThrow(ValidationException::class, 'Não foi possível validar leitura, escrita e remoção no bucket.');
+
+    Log::shouldHaveReceived('error')->with('Falha na conexão com o armazenamento R2', Mockery::on(function (array $context): bool {
+        expect($context)->toMatchArray(['stage' => 'configure', 'exception_class' => RuntimeException::class]);
+        expect(json_encode($context))->not->toContain('sensitive-configuration', 'fake-secret-key');
+
+        return true;
+    }))->once();
+});
+
+test('a failed R2 cleanup does not hide the original write failure from the logs', function (): void {
+    $storage = fakeSchoolStorage(false);
+    $school = School::factory()->create();
+    $this->actingAs(User::factory()->hasAttached($school)->create());
+    $candidate = r2Candidate();
+    $settings = $school->storageSetting()->make($candidate);
+    $disk = Mockery::mock($storage->disk($settings));
+    $disk->shouldReceive('put')->once()->andThrow(UnableToWriteFile::atLocation('probe'));
+    $disk->shouldReceive('delete')->once()->andReturnFalse();
+    $storage->replaceDisk($settings, $disk);
+    Log::spy();
+
+    expect(fn () => app(SchoolStorageSettings::class)->test($school, $candidate, 0))
+        ->toThrow(ValidationException::class);
+
+    Log::shouldHaveReceived('error')->with('Falha na conexão com o armazenamento R2', Mockery::on(fn (array $context): bool => $context['stage'] === 'write'))->once();
+    Log::shouldHaveReceived('error')->with('Falha na conexão com o armazenamento R2', Mockery::on(fn (array $context): bool => $context['stage'] === 'delete'))->once();
 });
 
 test('without R2, uploads and course publication fail while drafts and offers remain manageable', function (): void {
