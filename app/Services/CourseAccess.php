@@ -75,13 +75,13 @@ class CourseAccess
 
         return DB::transaction(function () use ($course, $data, $phone, $attribution): array {
             $course = Course::whereKey($course->id)->publiclyVisible()->sharedLock()->firstOrFail();
-            abort_unless($course->capture_enabled && $course->school->status === 'active' && $course->school->privacy_url, 404);
+            abort_unless($course->capture_enabled && $course->school->status === 'active', 404);
 
             $lead = Lead::query()->createOrFirst(
                 ['school_id' => $course->school_id, 'whatsapp_normalized' => $phone],
                 ['name' => $data['name'], 'first_course_id' => $course->id, 'attribution' => $attribution,
                     'commercial_contact_allowed' => $data['commercial_contact_allowed'] ?? false,
-                    'consent_recorded_at' => now(), 'notice_version' => 'v1:'.hash('sha256', (string) $course->school->privacy_url),
+                    'consent_recorded_at' => now(), 'notice_version' => $course->school->privacyNoticeVersion(),
                     'last_seen_at' => now()],
             );
             $this->recordInterest($course, $lead->id, $attribution);

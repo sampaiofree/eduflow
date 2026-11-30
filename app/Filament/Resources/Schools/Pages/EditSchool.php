@@ -36,7 +36,7 @@ class EditSchool extends EditRecord
 
     protected function afterSave(): void
     {
-        $this->refreshFormData(['plan_purchase_notice', 'logo_path']);
+        $this->refreshFormData(['plan_purchase_notice', 'logo_path', 'terms_text', 'privacy_text']);
     }
 
     #[Exposed]

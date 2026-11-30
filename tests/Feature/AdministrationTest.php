@@ -11,6 +11,7 @@ use App\Models\Course;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
+use App\Services\ContentImport;
 use App\Services\CourseFiles;
 use Dom\HTMLDocument;
 use Filament\Actions\CreateAction;
@@ -193,6 +194,126 @@ test('the import screen previews before writing and confirms the batch', functio
     Livewire::test(ImportContents::class, ['record' => $course->id])->set('text', "Introdução\n# Fundamentos\nComunicação")->call('analyse')->assertHasNoErrors()->assertSet('analysed', true)->assertSee('Revise 2 conteúdos')->call('confirm')->assertHasNoErrors();
     expect($course->contents()->count())->toBe(2);
     expect($course->modules()->count())->toBe(1);
+});
+
+test('AI instructions download in Markdown without changing the import form', function (string $type, string $filename, int $itemCount): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+    config(['eduflow.import_max_items' => 7]);
+    $page = Livewire::withQueryParams(['type' => $type])->test(ImportContents::class, ['record' => $course->id])
+        ->assertSee('Instruções para IA')
+        ->set('text', "Introdução\n# Fundamentos\nComunicação");
+    $token = $page->get('token');
+
+    $page->call('downloadInstructions')
+        ->assertFileDownloaded($filename, contentType: 'text/markdown; charset=UTF-8')
+        ->assertSet('text', "Introdução\n# Fundamentos\nComunicação")
+        ->assertSet('analysed', false)
+        ->assertSet('token', $token);
+
+    $markdown = base64_decode($page->effects['download']['content']);
+    expect($markdown)->toContain('# Instruções para IA', 'até 7 itens', '## Exemplo de entrada desorganizada', '## Saída esperada')
+        ->not->toContain('<div', '<p>');
+    if ($type === 'video') {
+        expect($markdown)->toContain('Título | URL', 'Após cadastro');
+    } else {
+        expect($markdown)->toContain('títulos, módulos e descrições opcionais')->not->toContain('youtu.be');
+    }
+    preg_match('/## Saída esperada\s+```text\R(.*?)\R```/s', $markdown, $matches);
+    expect($matches)->toHaveCount(2);
+    $preview = app(ContentImport::class)->preview($course, $type, $matches[1]);
+    expect($preview['errors'])->toBeEmpty();
+    expect($preview['rows'])->toHaveCount($itemCount);
+    expect($preview['rows'][1]['description'])->toBe($type === 'video' ? 'Conheça os conceitos básicos deste módulo.' : 'Material de apoio para revisar os conceitos.');
+
+    $page->call('analyse')->assertHasNoErrors()->assertSee('Instruções para IA');
+    $rows = $page->get('rows');
+    $page->call('downloadInstructions')->assertFileDownloaded($filename)
+        ->assertSet('rows', $rows)->assertSet('analysed', true)->assertSet('token', $token);
+    expect($course->contents()->count())->toBe(0);
+})->with([
+    ['video', 'instrucoes-ia-videoaulas.md', 4],
+    ['pdf', 'instrucoes-ia-apostilas.md', 3],
+]);
+
+test('downloading AI instructions rechecks permission to edit the course', function (): void {
+    [$course] = managedCourse();
+    $user = User::factory()->create();
+    $user->schools()->attach($course->school_id);
+    $this->actingAs($user);
+    setAdminPanel();
+    $page = Livewire::test(ImportContents::class, ['record' => $course->id]);
+    $user->schools()->detach($course->school_id);
+
+    $page->call('downloadInstructions')->assertNotFound()->assertNoFileDownloaded();
+});
+
+test('video review keeps individual access and edited links when reordering lessons', function (): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+
+    Livewire::test(ImportContents::class, ['record' => $course->id])
+        ->set('text', "Sem vídeo\nPública | https://youtu.be/dQw4w9WgXcQ\nRestrita | https://youtu.be/dQw4w9WgXcQ")
+        ->call('analyse')->assertHasNoErrors()
+        ->set('rows.0.video_url', 'https://youtu.be/dQw4w9WgXcQ')->assertSet('rows.0.access_level', 'public')
+        ->set('rows.0.video_url', '')->assertSet('rows.0.access_level', 'paid')
+        ->set('rows.1.video_url', 'https://vimeo.com/123456')
+        ->set('rows.2.access_level', 'registered')
+        ->call('moveRow', 2, 'up')
+        ->assertSet('rows.1.title', 'Restrita')->assertSet('rows.1.access_level', 'registered')
+        ->call('confirm')->assertHasNoErrors();
+
+    $contents = $course->contents()->orderBy('sort_order')->get();
+    expect($contents->pluck('title')->all())->toBe(['Sem vídeo', 'Restrita', 'Pública']);
+    expect($contents->pluck('access_level')->all())->toBe(['paid', 'registered', 'public']);
+    expect($contents->pluck('video_url')->all())->toBe([null, 'https://youtu.be/dQw4w9WgXcQ', 'https://vimeo.com/123456']);
+});
+
+test('video review refuses a link changed to an unsupported URL before confirmation', function (): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+
+    Livewire::test(ImportContents::class, ['record' => $course->id])
+        ->set('text', 'Aula | https://youtu.be/dQw4w9WgXcQ')->call('analyse')
+        ->set('rows.0.video_url', 'https://example.com/video')
+        ->call('confirm')->assertHasErrors(['rows.0.video_url'])
+        ->assertSee('Use uma URL HTTPS válida do YouTube ou Vimeo.');
+
+    expect($course->contents()->count())->toBe(0);
+});
+
+test('descriptions can be reviewed edited and reordered before text import', function (string $type): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+    $title = $type === 'video' ? 'Introdução | https://youtu.be/dQw4w9WgXcQ' : 'Introdução';
+
+    Livewire::withQueryParams(['type' => $type])->test(ImportContents::class, ['record' => $course->id])
+        ->set('text', $title."\nDescrição: Conceitos básicos.\nExercícios")
+        ->call('analyse')->assertHasNoErrors()->assertSee('Descrição (opcional)')
+        ->assertSet('rows.0.description', 'Conceitos básicos.')
+        ->set('rows.0.description', 'Descrição revisada.')
+        ->set('rows.1.description', 'Descrição adicionada na revisão.')
+        ->call('moveRow', 1, 'up')
+        ->assertSet('rows.1.description', 'Descrição revisada.')
+        ->call('confirm')->assertHasNoErrors();
+
+    $contents = $course->contents()->orderBy('sort_order')->get();
+    expect($contents->pluck('title')->all())->toBe(['Exercícios', 'Introdução']);
+    expect($contents->pluck('description')->all())->toBe(['Descrição adicionada na revisão.', 'Descrição revisada.']);
+})->with(['video', 'pdf']);
+
+test('description length is validated again when edited in the import review', function (): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+
+    Livewire::test(ImportContents::class, ['record' => $course->id])
+        ->set('text', "Introdução\nDescrição: Conceitos básicos.")->call('analyse')
+        ->set('rows.0.description', str_repeat('á', 10001))
+        ->call('confirm')->assertHasErrors(['rows.0.description' => 'max'])
+        ->set('rows.0.description', '')->call('confirm')->assertHasNoErrors();
+
+    expect($course->contents()->count())->toBe(1);
+    expect($course->contents()->first()->description)->toBeNull();
 });
 test('inactive administrative accounts lose access', function (): void {
     $user = User::factory()->create(['status' => 'inactive', 'is_superadmin' => true]);

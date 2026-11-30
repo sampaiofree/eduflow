@@ -124,7 +124,7 @@ class EditMaterial extends Page
     public function stagePage(string $name, ?string $replace = null, bool $oversized = false): void
     {
         $this->authorizeVisual();
-        if ($this->batchSize >= (int) config('eduflow.batch_max_files')) {
+        if ($this->batchSize >= (int) config('eduflow.image_batch_max_files')) {
             $this->addError('pages', 'Este lote atingiu o limite de arquivos. Conclua a preparação e envie o próximo lote.');
 
             return;

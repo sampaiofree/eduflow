@@ -4,6 +4,7 @@ use App\Http\Controllers\PreviewCourseController;
 use App\Http\Controllers\PublicAssetController;
 use App\Http\Controllers\PublicCourseController;
 use App\Http\Controllers\PublicRegistrationController;
+use App\Http\Controllers\PublicSchoolLegalController;
 use App\Http\Controllers\PublicTrackingController;
 use App\Http\Controllers\SchoolContextController;
 use App\Http\Middleware\EnsureAdministratorIsActive;
@@ -28,6 +29,8 @@ Route::post('/{school}/{course}/eventos', [PublicTrackingController::class, 'sto
 Route::get('/{school}/{course}/rastreamento/validacao', [PublicTrackingController::class, 'challenge'])->middleware('throttle:public-challenge')->name('public.tracking.challenge');
 
 Route::withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class])->group(function (): void {
+    Route::get('/{school}/legal/termos', [PublicSchoolLegalController::class, 'terms'])->name('public.school.terms');
+    Route::get('/{school}/legal/privacidade', [PublicSchoolLegalController::class, 'privacy'])->name('public.school.privacy');
     Route::get('/{school}/{course}/planos/{plan}/ir', [PublicTrackingController::class, 'checkout'])->whereNumber('plan')->name('public.checkout');
     Route::get('/{school}/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'publicFile'])->whereIn('kind', ['logo', 'cover', 'pdf', 'certificate'])->whereNumber('id')->name('public.asset');
     Route::get('/{school}/{course}/apostilas/{content}/paginas/{page}', [PublicAssetController::class, 'publicMaterialPage'])->whereNumber(['content', 'page'])->name('public.material.page');

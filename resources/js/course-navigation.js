@@ -166,7 +166,7 @@ export function initializeCourseNavigation() {
         return link && sections.length > 1 && sections.some(section => section.dataset.listTab === link.dataset.courseTab);
     }
 
-    function navigate(link) {
+    function navigate(link, focus) {
         cancelTransition();
         const version = navigation;
         let committed = false;
@@ -182,7 +182,7 @@ export function initializeCourseNavigation() {
             history.pushState(null, '', url.href);
             currentUrl = url;
             currentView = link.dataset.courseTab;
-            showSection(link, true);
+            showSection(link, focus);
             restoreContext(readContext());
             images.resume();
         };
@@ -252,7 +252,7 @@ export function initializeCourseNavigation() {
         images.pause();
         if (localTab(tab)) {
             event.preventDefault();
-            navigate(tab);
+            navigate(tab, event.detail === 0);
             return;
         }
         cancelTransition();

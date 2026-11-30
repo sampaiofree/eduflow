@@ -71,6 +71,30 @@ test('the course administration previews individual failures and saves a natural
     schoolMediaDisk($course)->assertExists($firstPage->thumbnail_path);
 });
 
+test('the material editor accepts fifty images in a batch and rejects a fifty-first image', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $form = Livewire::test(EditMaterial::class, ['record' => $course->id])
+        ->fillForm(['title' => 'Apostila com cinquenta páginas', 'access_level' => 'public', 'material_format' => 'images'])
+        ->assertSee('Até 50 arquivos por lote');
+
+    foreach (range(1, 50) as $number) {
+        $filename = $number.'.png';
+        $form->set('pendingImage', UploadedFile::fake()->image($filename, 32, 48))->call('stagePage', $filename);
+    }
+
+    $form->assertHasNoErrors()->assertCount('pages', 50)
+        ->call('stagePage', '51.png')->assertHasErrors('pages')
+        ->assertSee('Este lote atingiu o limite de arquivos.')
+        ->assertCount('pages', 50);
+    expect(schoolMediaDisk($course)->allFiles())->toHaveCount(100);
+
+    $form->call('finishBatch')->assertSet('batchSize', 0)
+        ->call('save')->assertHasNoErrors()->assertRedirect();
+    expect($course->contents()->sole()->pages()->count())->toBe(50);
+});
+
 test('published image edits preserve identity, order and the previous revision on failure', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();

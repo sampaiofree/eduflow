@@ -61,6 +61,7 @@ export async function enhanceYouTubeLessonPlayer(shell) {
         player = new window.Plyr(target, {
             ratio: '16:9',
             title: iframe.title,
+            fullscreen: { enabled: false },
             youtube: { noCookie: true, origin: window.location.origin, rel: 0 },
         });
 

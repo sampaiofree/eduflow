@@ -416,7 +416,9 @@ test('the course editor previews the saved private cover through the authorized 
     $files = $field->getUploadedFiles();
     $file = array_values($files)[0];
     $url = route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0]);
+    $thumbnail = presentationDocument($editor->html())->query('//img[@alt="Capa salva do curso"]')->item(0);
 
+    expect($thumbnail?->getAttribute('src'))->toBe(route('preview.asset', [$course, 'cover', 0, 'largura' => 480, 'v' => hash('sha256', $path)]));
     expect($field->isPreviewable())->toBeTrue()
         ->and($file['url'])->toBe($url)
         ->and($file['type'])->toBe('image/png');
@@ -436,8 +438,10 @@ test('the course editor replaces and removes the cover', function (): void {
     $image = file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png'));
 
     Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->assertDontSee('alt="Capa salva do curso"', false)
         ->fillForm(['cover_path' => UploadedFile::fake()->createWithContent('capa.png', $image)])
-        ->call('save')->assertHasNoFormErrors();
+        ->call('save')->assertHasNoFormErrors()
+        ->assertSee('alt="Capa salva do curso"', false);
 
     $firstPath = $course->fresh()->cover_path;
     schoolMediaDisk($course)->assertExists($firstPath);
@@ -460,7 +464,8 @@ test('the course editor replaces and removes the cover', function (): void {
 
     Livewire::test(EditCourse::class, ['record' => $course->id])
         ->fillForm(['cover_path' => null])
-        ->call('save')->assertHasNoFormErrors();
+        ->call('save')->assertHasNoFormErrors()
+        ->assertDontSee('alt="Capa salva do curso"', false);
 
     expect($course->fresh()->cover_path)->toBeNull();
     expect($course->fresh()->cover_variants)->toBeNull();

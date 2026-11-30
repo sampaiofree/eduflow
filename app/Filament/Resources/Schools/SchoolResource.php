@@ -10,6 +10,7 @@ use App\Models\Course;
 use App\Models\School;
 use App\Services\CourseFiles;
 use App\Services\SchoolContext;
+use App\Services\SchoolLegalDocuments;
 use App\Services\SchoolStorage;
 use BackedEnum;
 use Filament\Actions\EditAction;
@@ -109,19 +110,34 @@ class SchoolResource extends Resource
                 ->trim()
                 ->columnSpanFull()
                 ->visibleOn('edit'),
-            TextInput::make('terms_url')->label('Link dos termos')->rules(['nullable', 'url:https']),
-            TextInput::make('privacy_url')->label('Link de privacidade')->rules(['nullable', 'url:https']),
+            TextInput::make('terms_url')->label('Link dos termos')->rules(['nullable', 'url:https'])
+                ->helperText('Deixe em branco para usar a página de termos da própria escola.'),
+            TextInput::make('privacy_url')->label('Link de privacidade')->rules(['nullable', 'url:https'])
+                ->helperText('Deixe em branco para usar a página de privacidade da própria escola.'),
+            Textarea::make('terms_text')->label('Texto dos termos')
+                ->default(SchoolLegalDocuments::TERMS_TEXT)
+                ->formatStateUsing(fn (?string $state): string => filled($state) ? $state : SchoolLegalDocuments::TERMS_TEXT)
+                ->helperText('Personalize o texto da página própria. Em branco, usa o modelo padrão. O link externo tem prioridade quando preenchido.')
+                ->rules(['nullable', 'string'])->maxLength(10000)->rows(12)->trim()->columnSpanFull(),
+            Textarea::make('privacy_text')->label('Texto da política de privacidade')
+                ->default(SchoolLegalDocuments::PRIVACY_TEXT)
+                ->formatStateUsing(fn (?string $state): string => filled($state) ? $state : SchoolLegalDocuments::PRIVACY_TEXT)
+                ->helperText('Personalize o texto da página própria. Em branco, usa o modelo padrão. O link externo tem prioridade quando preenchido.')
+                ->rules(['nullable', 'string'])->maxLength(10000)->rows(12)->trim()->columnSpanFull(),
             Toggle::make('tracking_notice_enabled')->label('Exibir aviso de rastreamento')->default(false),
             Toggle::make('tracking_requires_consent')->label('Aguardar aceite para rastrear')->default(false)
                 ->helperText('Quando ativado, o aviso permite aceitar ou recusar.'),
             TextInput::make('tracking_notice')->label('Mensagem do aviso de rastreamento')->maxLength(255),
             TextInput::make('tracking_button')->label('Texto do botão do aviso')->maxLength(48),
             TextInput::make('meta_access_token')->label('Token da API de Conversões da escola')->password()->maxLength(1024)
+                ->autocomplete('new-password')
+                ->helperText('Preencha apenas para cadastrar ou substituir o token. Deixe em branco para manter o token salvo.')
                 ->formatStateUsing(fn (): ?string => null)->dehydrated(fn (?string $state): bool => filled($state)),
             TextInput::make('meta_pixel_id')
                 ->label('ID do Pixel da Meta')
                 ->helperText('Informe apenas os dígitos. Deixe em branco para desativar o Pixel nos cursos da escola.')
                 ->inputMode('numeric')
+                ->autocomplete('off')
                 ->trim()
                 ->regex(School::META_PIXEL_ID_PATTERN)
                 ->validationMessages(['regex' => 'Informe um ID de 5 a 25 dígitos.']),

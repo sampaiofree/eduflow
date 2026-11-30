@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\CourseFiles;
+use App\Services\SchoolLegalDocuments;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -12,9 +13,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\ValidationException;
 
-#[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'default_certificate_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token'])]
+#[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'default_certificate_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token'])]
 #[Hidden(['meta_access_token'])]
 class School extends Model
 {
@@ -43,10 +43,6 @@ class School extends Model
                 $school->meta_pixel_id = $pixelId === '' ? null : $pixelId;
             }
 
-            if ($school->exists && $school->isDirty('privacy_url') && blank($school->privacy_url) && $school->courses()->publiclyVisible()->where('capture_enabled', true)->exists()) {
-                throw ValidationException::withMessages(['privacy_url' => 'Desative a captação dos cursos publicados antes de remover o link de privacidade.']);
-            }
-
             Validator::make($school->getAttributes(), [
                 'name' => 'required|string|max:255',
                 'slug' => ['required', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', 'max:100', Rule::notIn(config('eduflow.reserved_slugs')), Rule::unique('schools')->ignore($school->id)],
@@ -55,6 +51,7 @@ class School extends Model
                 'tracking_notice_enabled' => 'sometimes|boolean', 'tracking_requires_consent' => 'sometimes|boolean',
                 'tracking_notice' => 'nullable|string|max:255', 'tracking_button' => 'nullable|string|max:48',
                 'terms_url' => 'nullable|url:https|max:2048', 'privacy_url' => 'nullable|url:https|max:2048',
+                'terms_text' => 'nullable|string|max:10000', 'privacy_text' => 'nullable|string|max:10000',
                 'meta_pixel_id' => ['nullable', 'string', 'regex:'.self::META_PIXEL_ID_PATTERN],
                 'footer_notice' => 'nullable|string|max:10000',
                 'plan_purchase_notice' => 'nullable|string|max:10000',
@@ -71,6 +68,40 @@ class School extends Model
     public function defaultPlanPurchaseNotice(): string
     {
         return "A compra e o acesso ao conteúdo pago acontecem na plataforma externa indicada pela {$this->name}.";
+    }
+
+    public function effectiveTermsUrl(): string
+    {
+        return filled($this->terms_url) ? $this->terms_url : route('public.school.terms', ['school' => $this->slug]);
+    }
+
+    public function effectivePrivacyUrl(): string
+    {
+        return filled($this->privacy_url) ? $this->privacy_url : route('public.school.privacy', ['school' => $this->slug]);
+    }
+
+    public function effectiveTermsText(): string
+    {
+        return filled($this->terms_text) ? $this->terms_text : SchoolLegalDocuments::TERMS_TEXT;
+    }
+
+    public function effectivePrivacyText(): string
+    {
+        return filled($this->privacy_text) ? $this->privacy_text : SchoolLegalDocuments::PRIVACY_TEXT;
+    }
+
+    public function privacyNoticeVersion(): string
+    {
+        if (filled($this->privacy_url)) {
+            return 'v1:'.hash('sha256', $this->privacy_url);
+        }
+
+        return 'v2:'.hash('sha256', json_encode([
+            'name' => $this->name,
+            'legal_info' => $this->legal_info,
+            'whatsapp' => $this->whatsapp,
+            'text' => $this->effectivePrivacyText(),
+        ], JSON_THROW_ON_ERROR));
     }
 
     public function storageSetting(): HasOne

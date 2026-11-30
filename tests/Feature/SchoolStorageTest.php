@@ -55,6 +55,8 @@ test('a school administrator can test and save a private bucket with encrypted c
 
     $page = Livewire::test(ManageStorage::class, ['record' => $school->id])
         ->assertSee('Armazenamento')
+        ->assertSee('Não preenchida')
+        ->assertDontSee('Chave salva')
         ->fillForm($candidate)
         ->call('testConnection')
         ->assertNotified('Conexão validada')
@@ -69,6 +71,9 @@ test('a school administrator can test and save a private bucket with encrypted c
         ->assertNotified('Configurações salvas')
         ->assertSet('configurationVersion', 1)
         ->assertSet('data.secret_access_key', '')
+        ->assertSee('Chave salva')
+        ->assertDontSee('Não preenchida')
+        ->assertDontSee('fake-access-key')
         ->assertDontSee('fake-secret-key');
     $settings = $school->storageSetting()->sole();
     $row = DB::table('school_storage_settings')->first();

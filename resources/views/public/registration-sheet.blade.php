@@ -3,7 +3,7 @@
     data-challenge="{{ route('public.registration.challenge', [$school->slug, $course->slug]) }}"
     class="fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop:bg-slate-900/60 sm:inset-y-0 sm:my-auto sm:rounded-3xl">
     <div class="flex items-start justify-between gap-3">
-        <h2 class="text-xl font-bold" id="registration-title" tabindex="-1">{{ $course->conversionText('title') }}</h2>
+        <h2 class="text-xl font-bold" id="registration-title" tabindex="-1" autofocus>{{ $course->conversionText('title') }}</h2>
         <button type="button" data-close-registration aria-label="Fechar cadastro" class="grid size-11 shrink-0 place-items-center rounded-lg focus-visible:outline-2"><i data-lucide="x" class="size-5"></i></button>
     </div>
     <p data-registration-description class="mb-4 text-sm text-slate-600">{{ $course->conversionText('description') }}</p>
@@ -13,7 +13,7 @@
         <form class="grid gap-3">
             <div>
                 <label for="registration-name" class="text-sm font-semibold">Nome</label>
-                <input id="registration-name" name="name" autocomplete="name" autofocus required maxlength="255" aria-describedby="registration-name-error" class="mt-1 min-h-12 w-full rounded-lg border border-slate-400 px-3">
+                <input id="registration-name" name="name" autocomplete="name" required maxlength="255" aria-describedby="registration-name-error" class="mt-1 min-h-12 w-full rounded-lg border border-slate-400 px-3">
                 <p id="registration-name-error" data-error="name" class="text-sm text-red-700" hidden></p>
             </div>
             <div>
@@ -22,7 +22,7 @@
                 <p id="registration-phone-hint" class="mt-1 text-xs text-slate-600">Inclua o DDD e 8 ou 9 dígitos. Para outro país, comece com + e o código do país.</p>
                 <p id="registration-phone-error" data-error="whatsapp" class="text-sm text-red-700" hidden></p>
             </div>
-            <p class="text-sm text-slate-600">Usamos seu nome e WhatsApp para cadastrar seu acesso aos materiais. <a href="{{ $school->privacy_url }}" class="font-semibold underline" target="_blank" rel="noopener noreferrer">Política de privacidade</a></p>
+            <p class="text-sm text-slate-600">Usamos seu nome e WhatsApp para cadastrar seu acesso aos materiais. <a href="{{ $school->effectivePrivacyUrl() }}" class="font-semibold underline" target="_blank" rel="noopener noreferrer">Política de privacidade</a></p>
             <label class="flex items-start gap-2 text-sm"><input name="commercial_contact_allowed" type="checkbox" class="mt-0.5 size-5 shrink-0"> Autorizo a escola a enviar ofertas pelo WhatsApp.</label>
             <p role="alert" data-registration-error class="text-sm text-red-700" hidden></p>
             <button class="button-primary w-full disabled:opacity-60" type="submit">{{ $course->conversionText('submit') }}</button>

@@ -36,8 +36,8 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .icon-button svg { @apply size-5; }
     .support-link { @apply inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-slate-200 px-3 text-xs font-semibold text-slate-600 md:px-4; }
     .support-link svg { @apply size-4 text-brand-ink; }
-    .course-hero-frame { @apply relative aspect-video max-h-56 w-full bg-slate-100 md:max-h-80; }
-    .course-hero-image { @apply absolute inset-0 size-full object-contain pb-5 md:pb-6; }
+    .course-hero-frame { @apply relative w-full bg-slate-100; }
+    .course-hero-image { @apply block h-auto w-full; }
     .course-hero-frame + main .course-hero-card { @apply relative -mt-12 rounded-3xl bg-white p-4 shadow-lg shadow-slate-900/10 md:-mt-16 md:p-6; }
     .image-loader { animation: show-image-loader 0s 150ms both; }
     .content-group, .module-group { @apply overflow-hidden rounded-xl border border-slate-200 bg-white; }

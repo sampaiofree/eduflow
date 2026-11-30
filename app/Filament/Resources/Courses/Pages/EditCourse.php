@@ -44,6 +44,7 @@ class EditCourse extends EditRecord
 
     protected function afterSave(): void
     {
+        $this->record->refresh();
         $this->refreshFormData(['cover_path']);
     }
 

@@ -8,8 +8,8 @@
             if (this.sending) return;
             const files = Array.from(selection);
             if (!files.length) return;
-            if (files.length > {{ (int) config('eduflow.batch_max_files') }} || (!replacement && files.length + $wire.pages.length > {{ (int) config('eduflow.material_max_pages') }})) {
-                this.message = 'Selecione até {{ (int) config('eduflow.batch_max_files') }} imagens por lote e respeite o limite de {{ (int) config('eduflow.material_max_pages') }} páginas por apostila.';
+            if (files.length > {{ (int) config('eduflow.image_batch_max_files') }} || (!replacement && files.length + $wire.pages.length > {{ (int) config('eduflow.material_max_pages') }})) {
+                this.message = 'Selecione até {{ (int) config('eduflow.image_batch_max_files') }} imagens por lote e respeite o limite de {{ (int) config('eduflow.material_max_pages') }} páginas por apostila.';
                 return;
             }
             this.message = '';
@@ -45,7 +45,7 @@
                         Arraste ou selecione imagens PNG, JPEG ou WebP estático
                         <input type="file" multiple accept=".png,.jpg,.jpeg,.webp" aria-label="Adicionar páginas" class="mt-2 block"
                             @change="sendFiles($event.target.files); $event.target.value = ''" :disabled="sending">
-                        <span class="mt-2 block text-sm">Até {{ config('eduflow.batch_max_files') }} arquivos por lote e {{ config('eduflow.image_max_kb') / 1024 }} MB por imagem.</span>
+                        <span class="mt-2 block text-sm">Até {{ config('eduflow.image_batch_max_files') }} arquivos por lote e {{ config('eduflow.image_max_kb') / 1024 }} MB por imagem.</span>
                     </label>
                 @else
                     <p class="text-sm">{{ \App\Services\SchoolStorage::SETUP_REQUIRED }}</p>

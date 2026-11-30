@@ -3,6 +3,7 @@
 return [
     'pdf_max_kb' => 20480, 'image_max_kb' => 5120,
     'batch_max_files' => 20, 'import_max_items' => 500,
+    'image_batch_max_files' => 50,
     'material_max_pages' => 120,
     'material_max_pixels' => 8_000_000,
     'material_max_dimension' => 4096,

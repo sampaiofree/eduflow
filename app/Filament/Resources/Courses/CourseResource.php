@@ -24,6 +24,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
@@ -91,6 +92,13 @@ class CourseResource extends Resource
                 Select::make('default_certificate_variant')->label('Modelo de certificados')->options(Course::CERTIFICATE_VARIANTS)->placeholder('Usar padrão da escola'),
             ])->columns(3)->columnSpanFull(),
             FileUpload::make('cover_path')->label('Capa horizontal (opcional)')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
+                ->aboveContent([
+                    Image::make(
+                        url: fn (Course $record): string => route('preview.asset', [$record, 'cover', 0, 'largura' => 480, 'v' => hash('sha256', $record->cover_path)]),
+                        alt: 'Capa salva do curso',
+                    )->imageWidth('min(100%, 240px)')->imageHeight('auto')->tooltip('Capa salva')
+                        ->visible(fn (?Course $record): bool => filled($record?->cover_path)),
+                ])
                 ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->preventFilePathTampering()
                 ->uploadingMessage('Enviando capa…')
                 ->getUploadedFileUsing(fn (string $file, ?Course $record): ?array => $record?->cover_path === $file

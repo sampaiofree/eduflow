@@ -20,7 +20,7 @@ class PublicRegistrationController extends Controller
     public function store(Request $request, CourseAccess $access, CourseTracking $tracking, string $school, string $course): JsonResponse
     {
         $record = $access->resolve($school, $course);
-        abort_unless($record->capture_enabled && $record->school->privacy_url, 404);
+        abort_unless($record->capture_enabled, 404);
         $data = $request->validate(['name' => 'required|string|max:255', 'whatsapp' => 'required|string|max:40', 'commercial_contact_allowed' => 'sometimes|boolean']);
         $result = null;
         if (! $access->leadId($request, $record)) {

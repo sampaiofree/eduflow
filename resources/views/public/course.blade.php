@@ -59,7 +59,7 @@
     <div class="course-hero-frame" x-data="courseImage">
         <picture>
             @if($coverSources !== [])
-                <source type="image/webp" srcset="{{ implode(', ', $coverSources) }}" sizes="(min-width: 768px) 960px, 100vw" x-ref="webp">
+                <source type="image/webp" srcset="{{ implode(', ', $coverSources) }}" sizes="100vw" x-ref="webp">
             @endif
             <img src="{{ $asset('cover', imagePath: $course->cover_path) }}" alt="" class="course-hero-image"
                 fetchpriority="high" x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()" x-show="imageState !== 'failed'">
@@ -189,18 +189,14 @@
             @endif
         </section>
     @endif
-    @if(filled($school->legal_info) || filled($school->footer_notice) || $school->terms_url || $school->privacy_url)
-        <footer class="mt-10 grid gap-2 border-t border-slate-200 pt-5 text-xs leading-relaxed text-slate-500">
-            @if(filled($school->legal_info))<p class="whitespace-pre-line">{{ $school->legal_info }}</p>@endif
-            @if(filled($school->footer_notice))<p class="whitespace-pre-line">{{ $school->footer_notice }}</p>@endif
-            @if($school->terms_url || $school->privacy_url)
-                <div class="flex flex-wrap gap-4">
-                    @if($school->terms_url)<a class="underline underline-offset-4" href="{{ $school->terms_url }}" rel="noopener noreferrer">Termos</a>@endif
-                    @if($school->privacy_url)<a class="underline underline-offset-4" href="{{ $school->privacy_url }}" rel="noopener noreferrer">Privacidade</a>@endif
-                </div>
-            @endif
-        </footer>
-    @endif
+    <footer class="mt-10 grid gap-2 border-t border-slate-200 pt-5 text-xs leading-relaxed text-slate-500">
+        @if(filled($school->legal_info))<p class="whitespace-pre-line">{{ $school->legal_info }}</p>@endif
+        @if(filled($school->footer_notice))<p class="whitespace-pre-line">{{ $school->footer_notice }}</p>@endif
+        <div class="flex flex-wrap gap-4">
+            <a class="underline underline-offset-4" href="{{ $school->effectiveTermsUrl() }}" target="_blank" rel="noopener noreferrer">Termos</a>
+            <a class="underline underline-offset-4" href="{{ $school->effectivePrivacyUrl() }}" target="_blank" rel="noopener noreferrer">Privacidade</a>
+        </div>
+    </footer>
 </main>
 <div id="course-bar" class="site-footer">
     @include('public.course-bar')

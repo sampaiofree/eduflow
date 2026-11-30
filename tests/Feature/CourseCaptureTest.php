@@ -78,14 +78,13 @@ test('capture hides offers and protected ranges until registration and remembers
     $this->get($asset)->assertNotFound();
 });
 
-test('hybrid shows checkout with reserved materials and publication requires a privacy link', function (): void {
+test('hybrid shows checkout with reserved materials and publication accepts the internal privacy policy', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->update(['capture_enabled' => true, 'offers_visibility' => 'immediate']);
     $plan = Plan::factory()->for($course)->active()->create();
     expect(fn () => app(CoursePublishing::class)->publish($course))->toThrow(ValidationException::class);
 
-    $course->school->update(['privacy_url' => 'https://example.test/privacidade']);
     $pdf = Content::factory()->for($course)->freePdf()->create();
     $pdf->update(['access_level' => 'registered']);
     app(CoursePublishing::class)->publish($course);

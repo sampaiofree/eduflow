@@ -120,7 +120,7 @@ function navigationHarness(t, options = {}) {
         frame() { while (frames.length) frames.shift()(); },
         click(target, overrides = {}) {
             const event = {
-                button: 0, defaultPrevented: false,
+                button: 0, detail: 1, defaultPrevented: false,
                 target: { closest: () => target },
                 preventDefault() { this.defaultPrevented = true; },
                 ...overrides,
@@ -156,6 +156,32 @@ test('switching local tabs restores scroll and modules without duplicating secti
     assert.equal(page.tabs[0].getAttribute('aria-current'), 'page');
     assert.equal(page.events.filter(event => event === 'course:section-changed').length, 2);
     assert.equal(page.entries[0].state.unrelated, 'preserved');
+});
+
+test('pointer tab selections do not move focus to the section headings', t => {
+    const page = navigationHarness(t, { transitions: true });
+    initializeCourseNavigation();
+
+    page.click(page.tabs[1]);
+    page.transitions[0].commit();
+    page.click(page.tabs[0]);
+    page.transitions[1].commit();
+
+    assert.equal(page.sections[0].hidden, false);
+    assert.equal(page.location.pathname, '/school/course/apostilas');
+    assert.deepEqual(page.events.filter(event => event.startsWith('focus:')), []);
+});
+
+test('keyboard tab selections focus the selected section headings', t => {
+    const page = navigationHarness(t, { transitions: true });
+    initializeCourseNavigation();
+
+    page.click(page.tabs[1], { detail: 0 });
+    page.transitions[0].commit();
+    page.click(page.tabs[0], { detail: 0 });
+    page.transitions[1].commit();
+
+    assert.deepEqual(page.events.filter(event => event.startsWith('focus:')), ['focus:aulas', 'focus:apostilas']);
 });
 
 test('back and forward restore their own modules and leave scrolling to the browser', t => {

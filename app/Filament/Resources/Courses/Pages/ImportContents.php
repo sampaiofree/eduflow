@@ -17,6 +17,7 @@ use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 class ImportContents extends Page
@@ -94,6 +95,30 @@ class ImportContents extends Page
         }
         unset($this->uploads[$index]);
         $this->resetErrorBag('uploads');
+    }
+
+    public function downloadInstructions(): StreamedResponse
+    {
+        Gate::authorize('update', $this->getRecord());
+        $instructions = view('filament.resources.courses.pages.import-instructions', ['type' => $this->type])->render();
+        $filename = 'instrucoes-ia-'.($this->type === 'video' ? 'videoaulas' : 'apostilas').'.md';
+
+        return response()->streamDownload(function () use ($instructions): void {
+            echo $instructions;
+        }, $filename, ['Content-Type' => 'text/markdown; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
+    }
+
+    public function updatedRows(mixed $value, string $key): void
+    {
+        if ($this->type !== 'video' || ! preg_match('/^(\d+)\.video_url$/', $key, $matches)) {
+            return;
+        }
+        $index = (int) $matches[1];
+        if (trim((string) $value) === '') {
+            $this->rows[$index]['access_level'] = 'paid';
+        } elseif (($this->rows[$index]['access_level'] ?? 'paid') === 'paid') {
+            $this->rows[$index]['access_level'] = 'public';
+        }
     }
 
     public function analyse(): void
@@ -176,6 +201,7 @@ class ImportContents extends Page
             'rows' => 'required|array|min:1|max:'.config($this->source === 'files' ? 'eduflow.batch_max_files' : 'eduflow.import_max_items'),
             'rows.*.title' => 'required|string|max:255',
             'rows.*.module_title' => 'nullable|string|max:255',
+            'rows.*.description' => 'nullable|string|max:10000',
             'rows.*.file_index' => [Rule::requiredIf($this->source === 'files'), 'nullable', 'integer', 'distinct'],
             'source' => 'required|in:text,files',
         ]);

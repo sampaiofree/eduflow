@@ -1,4 +1,8 @@
 <x-filament-panels::page>
+    <div>
+        <x-filament::button color="gray" type="button" wire:click="downloadInstructions" wire:loading.attr="disabled" wire:target="downloadInstructions">Instruções para IA</x-filament::button>
+        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">Baixe um arquivo .md com instruções e exemplos para a IA organizar sua lista.</p>
+    </div>
     @if($type === 'pdf' && $source === 'files')
         <label class="block text-sm font-medium">Nível dos PDFs
             <select wire:model="accessLevel" class="block rounded-lg border-gray-400 dark:bg-gray-900">
@@ -50,7 +54,11 @@
                 @error('storage')<p role="alert" class="text-sm text-red-600">{{ $message }}</p>@enderror
                 @if($source === 'text')
                     <label class="block" for="import-text">Um título por linha. Use # para iniciar um módulo.</label>
-                    <textarea id="import-text" wire:model="text" rows="14" placeholder="Apresentação&#10;# Fundamentos&#10;Primeira aula&#10;Segunda aula" class="block w-full rounded-xl border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white"></textarea>
+                    <p class="text-sm text-gray-600 dark:text-gray-400">Para adicionar uma descrição opcional, escreva Descrição: na linha abaixo do título, seguida do texto.</p>
+                    @if($type === 'video')
+                        <p class="text-sm text-gray-600 dark:text-gray-400">Para incluir um vídeo, use Título | URL do YouTube ou Vimeo. Linhas sem URL serão títulos premium.</p>
+                    @endif
+                    <textarea id="import-text" wire:model="text" rows="14" placeholder="{{ $type === 'video' ? "Apresentação\n# Fundamentos\nPrimeira aula | https://youtu.be/dQw4w9WgXcQ\nDescrição: Conheça os conceitos básicos deste módulo.\nSegunda aula" : "Apresentação\n# Fundamentos\nPrimeira apostila\nDescrição: Material de apoio para revisar os conceitos.\nSegunda apostila" }}" class="block w-full rounded-xl border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white"></textarea>
                     @error('text')<p class="text-sm text-red-600" role="alert">{{ $message }}</p>@enderror
                 @else
                     <label class="block">Módulo de destino (opcional)
@@ -75,7 +83,7 @@
             </form>
         @else
             <h2 class="text-lg font-semibold">Revise {{ count($rows) }} conteúdos antes de confirmar</h2>
-            <p class="text-sm">{{ $source === 'files' ? 'Os PDFs serão gratuitos.' : 'Os títulos serão premium, sem arquivos ou vídeos.' }} Todos começam em rascunho. Módulos existentes de mesmo nome serão reutilizados.</p>
+            <p class="text-sm">{{ $source === 'files' ? 'Os PDFs serão gratuitos.' : ($type === 'video' ? 'Escolha o acesso de cada aula com URL: Público ou Após cadastro. Linhas sem URL serão títulos premium.' : 'Os títulos serão premium, sem arquivos.') }} Todos começam em rascunho. Módulos existentes de mesmo nome serão reutilizados.</p>
             @foreach($fileErrors as $message)<p class="rounded-lg bg-red-50 p-3 text-sm text-red-800" role="alert">{{ $message }}</p>@endforeach
             @foreach($warnings as $warning)<p class="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{{ $warning }}</p>@endforeach
             <form wire:submit="confirm" class="space-y-5">
@@ -83,6 +91,24 @@
                     <div wire:key="row-{{ $row['file_index'] ?? $index }}" class="grid gap-3 rounded-xl border border-gray-200 p-4 md:grid-cols-2 dark:border-gray-700">
                         <label class="text-sm">Título {{ $index + 1 }}<input wire:model="rows.{{ $index }}.title" required class="mt-1 block w-full rounded-lg border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white"></label>
                         <label class="text-sm">Módulo<input wire:model="rows.{{ $index }}.module_title" placeholder="Sem módulo" class="mt-1 block w-full rounded-lg border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white"></label>
+                        @if($type === 'video')
+                            <label class="text-sm">URL do YouTube ou Vimeo<input type="url" wire:model.live.blur="rows.{{ $index }}.video_url" placeholder="https://youtu.be/..." class="mt-1 block w-full rounded-lg border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white"></label>
+                            @if(trim($row['video_url'] ?? '') !== '')
+                                <label class="text-sm">Nível de acesso
+                                    <select wire:model="rows.{{ $index }}.access_level" class="mt-1 block w-full rounded-lg border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white">
+                                        <option value="public">Público</option>
+                                        <option value="registered">Após cadastro</option>
+                                    </select>
+                                </label>
+                            @else
+                                <p class="text-sm text-gray-600 dark:text-gray-400">Premium: título sem vídeo.</p>
+                            @endif
+                        @endif
+                        @if($source === 'text')
+                            <label class="text-sm md:col-span-2">Descrição (opcional)
+                                <textarea wire:model="rows.{{ $index }}.description" rows="3" maxlength="10000" class="mt-1 block w-full rounded-lg border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white"></textarea>
+                            </label>
+                        @endif
                         @if(isset($row['file_index'], $retryErrors[$row['file_index']]))
                             <div class="md:col-span-2">
                                 <p class="text-sm text-red-600" role="alert">{{ $retryErrors[$row['file_index']] }}</p>

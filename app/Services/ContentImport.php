@@ -22,12 +22,14 @@ class ContentImport
         $errors = [];
         $module = null;
         $pending = null;
+        $descriptionIndex = null;
         foreach (preg_split('/\R/u', $text) as $lineNumber => $line) {
             $line = trim($line);
             if ($line === '') {
                 continue;
             }
             if (str_starts_with($line, '#')) {
+                $descriptionIndex = null;
                 if ($pending !== null) {
                     $errors[] = 'Módulo sem conteúdo na linha '.$pending.'.';
                 }
@@ -39,13 +41,50 @@ class ContentImport
 
                 continue;
             }
+            if (preg_match('/^Descrição:\s*(.*)$/iu', $line, $matches)) {
+                if ($descriptionIndex === null) {
+                    $errors[] = 'Descrição sem conteúdo anterior na linha '.($lineNumber + 1).'.';
+
+                    continue;
+                }
+                $description = trim($matches[1]);
+                if ($description === '') {
+                    continue;
+                }
+                $previousDescription = $rows[$descriptionIndex]['description'] ?? '';
+                $description = $previousDescription === '' ? $description : $previousDescription."\n".$description;
+                if (Str::length($description) > 10000) {
+                    $errors[] = 'Descrição inválida na linha '.($lineNumber + 1).'. Use até 10000 caracteres.';
+
+                    continue;
+                }
+                $rows[$descriptionIndex]['description'] = $description;
+
+                continue;
+            }
+            $descriptionIndex = null;
             $title = trim(preg_replace('/^(?:[-•]\s*)+/u', '', $line));
+            $videoUrl = null;
+            if ($type === 'video' && ($separator = strrpos($title, '|')) !== false) {
+                $videoUrl = trim(substr($title, $separator + 1));
+                $title = trim(substr($title, 0, $separator));
+                if (Str::length($videoUrl) > 2048 || ! app(VideoUrl::class)->embed($videoUrl)) {
+                    $errors[] = 'URL de vídeo inválida na linha '.($lineNumber + 1).'. Use uma URL HTTPS do YouTube ou Vimeo após |.';
+
+                    continue;
+                }
+            }
             if ($title === '' || Str::length($title) > 255) {
                 $errors[] = 'Título inválido na linha '.($lineNumber + 1).'.';
 
                 continue;
             }
-            $rows[] = ['title' => $title, 'module_title' => $module ?: null];
+            $row = ['title' => $title, 'module_title' => $module ?: null, 'description' => null];
+            if ($type === 'video') {
+                $row += ['video_url' => $videoUrl, 'access_level' => $videoUrl ? 'public' : 'paid'];
+            }
+            $rows[] = $row;
+            $descriptionIndex = array_key_last($rows);
             $pending = null;
         }
         if ($pending !== null) {
@@ -92,8 +131,29 @@ class ContentImport
         Validator::make(['rows' => $rows, 'token' => $token], [
             'token' => 'required|uuid', 'rows' => 'required|array|min:1|max:'.config('eduflow.import_max_items'),
             'rows.*.title' => 'required|string|max:255', 'rows.*.module_title' => 'nullable|string|max:255',
+            'rows.*.description' => 'nullable|string|max:10000',
+            ...($type === 'video' ? ['rows.*.video_url' => 'nullable|string|max:2048', 'rows.*.access_level' => 'nullable|in:public,registered,paid'] : []),
         ])->validate();
-        $rows = array_map(fn (array $row): array => ['title' => $row['title'], 'module_title' => $row['module_title'] ?? null], $rows);
+        $rows = array_map(function (array $row, int $index) use ($type): array {
+            $normalized = ['title' => $row['title'], 'module_title' => $row['module_title'] ?? null];
+            $description = trim($row['description'] ?? '');
+            if ($description !== '') {
+                $normalized['description'] = $description;
+            }
+            $videoUrl = $type === 'video' ? trim($row['video_url'] ?? '') : '';
+            if ($videoUrl !== '') {
+                if (! app(VideoUrl::class)->embed($videoUrl)) {
+                    throw ValidationException::withMessages(['rows.'.$index.'.video_url' => 'Use uma URL HTTPS válida do YouTube ou Vimeo.']);
+                }
+                $accessLevel = $row['access_level'] ?? 'public';
+                if (! in_array($accessLevel, ['public', 'registered'], true)) {
+                    throw ValidationException::withMessages(['rows.'.$index.'.access_level' => 'Aulas com URL devem ser públicas ou disponíveis após cadastro.']);
+                }
+                $normalized += ['video_url' => $videoUrl, 'access_level' => $accessLevel];
+            }
+
+            return $normalized;
+        }, $rows, array_keys($rows));
         $hash = $this->hash($type, $rows);
 
         return app(SchoolStorage::class)->serialized($course->school_id, function () use ($course, $type, $rows, $token, $allowDuplicates, $hash): int {
@@ -178,7 +238,7 @@ class ContentImport
                 }
                 $moduleId = $module->id;
             }
-            $writer->save($course, Content::class, ['type' => $type, 'title' => trim($row['title']), 'module_id' => $moduleId, 'access_level' => empty($row['pdf_path']) ? 'paid' : $row['access_level'], 'pdf_path' => $row['pdf_path'] ?? null, 'status' => 'draft']);
+            $writer->save($course, Content::class, ['type' => $type, 'title' => trim($row['title']), 'description' => $row['description'] ?? null, 'module_id' => $moduleId, 'access_level' => empty($row['pdf_path']) && empty($row['video_url']) ? 'paid' : $row['access_level'], 'pdf_path' => $row['pdf_path'] ?? null, 'video_url' => $row['video_url'] ?? null, 'status' => 'draft']);
         }
     }
 }

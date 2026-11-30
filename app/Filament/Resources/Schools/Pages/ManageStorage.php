@@ -12,6 +12,7 @@ use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -67,8 +68,14 @@ class ManageStorage extends Page
                     TextInput::make('account_id')->label('Account ID')->required()->maxLength(32),
                     TextInput::make('bucket')->label('Bucket')->required()->maxLength(63),
                     TextInput::make('access_key_id')->label('Access Key ID')->password()->autocomplete('off')->maxLength(128)
+                        ->hint(fn (): string => $this->configurationVersion > 0 ? 'Chave salva' : 'Não preenchida')
+                        ->hintIcon(fn (): Heroicon => $this->configurationVersion > 0 ? Heroicon::CheckCircle : Heroicon::OutlinedKey)
+                        ->hintColor(fn (): string => $this->configurationVersion > 0 ? 'success' : 'gray')
                         ->helperText(fn (): ?string => $this->credentialHelp('access_key_id', $keep)),
                     TextInput::make('secret_access_key')->label('Secret Access Key')->password()->autocomplete('new-password')->maxLength(128)
+                        ->hint(fn (): string => $this->configurationVersion > 0 ? 'Chave salva' : 'Não preenchida')
+                        ->hintIcon(fn (): Heroicon => $this->configurationVersion > 0 ? Heroicon::CheckCircle : Heroicon::OutlinedKey)
+                        ->hintColor(fn (): string => $this->configurationVersion > 0 ? 'success' : 'gray')
                         ->helperText(fn (): ?string => $this->credentialHelp('secret_access_key', $keep)),
                 ]),
             Section::make('Atenção: alteração de armazenamento')

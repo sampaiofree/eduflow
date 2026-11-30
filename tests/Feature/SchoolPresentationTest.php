@@ -73,7 +73,9 @@ test('school administrators can add or clear both optional footer texts', functi
     Livewire::test(EditSchool::class, ['record' => $course->school_id])
         ->fillForm(['legal_info' => null, 'footer_notice' => null])->call('save')->assertHasNoFormErrors();
 
-    $this->get($url)->assertOk()->assertDontSee('<footer', false)->assertDontSee('Conteúdos gratuitos de livre acesso.');
+    $this->get($url)->assertOk()->assertSee('Termos')->assertSee('Privacidade')
+        ->assertDontSee('Aviso <legal> da escola.')->assertDontSee('Compra e entrega pela escola.')
+        ->assertDontSee('Conteúdos gratuitos de livre acesso.');
 });
 
 test('an authorized school administrator can save and clear the Meta Pixel ID', function (): void {
@@ -91,6 +93,27 @@ test('an authorized school administrator can save and clear the Meta Pixel ID', 
     $form->fillForm(['meta_pixel_id' => '  '])->call('save')->assertHasNoFormErrors();
     expect($school->fresh()->meta_pixel_id)->toBeNull();
     expect($otherSchool->fresh()->meta_pixel_id)->toBe('987654321');
+});
+
+test('the school editor discourages browser autofill and preserves saved Meta settings when the token is blank', function (): void {
+    $school = School::factory()->create(['meta_pixel_id' => '123456789', 'meta_access_token' => 'saved-meta-token']);
+    $admin = User::factory()->hasAttached($school)->create();
+    $this->actingAs($admin);
+    setAdminPanel();
+    $form = Livewire::test(EditSchool::class, ['record' => $school->id])
+        ->assertSchemaStateSet(['meta_pixel_id' => '123456789', 'meta_access_token' => null])
+        ->assertDontSee('saved-meta-token');
+    $document = new DOMDocument;
+    @$document->loadHTML('<?xml encoding="utf-8" ?>'.$form->html());
+    $inputs = new DOMXPath($document);
+
+    expect($inputs->query('//input[@id="form.meta_access_token"]')->item(0)?->getAttribute('autocomplete'))->toBe('new-password');
+    expect($inputs->query('//input[@id="form.meta_pixel_id"]')->item(0)?->getAttribute('autocomplete'))->toBe('off');
+
+    $form->fillForm(['legal_info' => 'Dados atualizados'])->call('save')->assertHasNoFormErrors();
+
+    expect($school->fresh()->meta_access_token)->toBe('saved-meta-token');
+    $this->assertDatabaseHas('schools', ['id' => $school->id, 'meta_pixel_id' => '123456789', 'legal_info' => 'Dados atualizados']);
 });
 
 test('the school form rejects an invalid Meta Pixel ID', function (string $pixelId): void {
