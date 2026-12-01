@@ -19,7 +19,7 @@
         "preference" => route("public.tracking.preference", [$school->slug, $course->slug]),
     ];
 @endphp
-<body data-course-key="{{ $preview ? 'preview' : 'public' }}:{{ $school->id }}:{{ $course->id }}" data-course-view="{{ $tab }}" @if($item) data-course-item @endif @unless($preview) data-course-tracking="{{ json_encode($trackingConfiguration) }}" @endunless @if($imageQueue) data-course-images="{{ json_encode($imageQueue) }}" @endif class="bg-slate-50 text-slate-900 antialiased">
+<body data-course-key="{{ $preview ? 'preview' : 'public' }}:{{ $school->id }}:{{ $course->id }}" data-course-view="{{ $tab }}" @if($item) data-course-item @endif @unless($preview) data-course-tracking="{{ json_encode($trackingConfiguration) }}" @endunless class="bg-slate-50 text-slate-900 antialiased">
 <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
 @php($isOfferTab = in_array($tab, ['planos', 'certificados'], true))
 @php($compactPlans = $planVariant === 'compactos')
@@ -62,6 +62,7 @@
                 <source type="image/webp" srcset="{{ implode(', ', $coverSources) }}" sizes="100vw" x-ref="webp">
             @endif
             <img src="{{ $asset('cover', imagePath: $course->cover_path) }}" alt="" class="course-hero-image"
+                @if($coverDimensions) width="{{ $coverDimensions['width'] }}" height="{{ $coverDimensions['height'] }}" @endif
                 fetchpriority="high" x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()" x-show="imageState !== 'failed'">
         </picture>
         @include('public.image-loader')
@@ -89,7 +90,7 @@
                 @if($course->description)
                     <div x-data="courseDescription({{ $hasCourseCover ? 'true' : 'false' }})" @class(['mt-3 text-sm leading-relaxed text-slate-600 md:text-base', 'relative' => $hasCourseCover, 'max-w-2xl' => !$hasCourseCover])>
                         @if($hasCourseCover)
-                            <p class="whitespace-pre-line"><span
+                            <p class="line-clamp-2 whitespace-pre-line" :class="{ 'line-clamp-2': !expanded }"><span
                                 id="course-description" x-ref="description"
                                 x-effect="if (fullText !== null) $el.textContent = expanded ? fullText : previewText"
                             >{{ $course->description }}</span><br x-cloak x-show="hasOverflow && !expanded && breakBeforeToggle"><span
@@ -133,7 +134,7 @@
                                 'md:hidden' => $certificateVariant === 'grade' && $loop->index % 2 !== 0,
                             ])>
                         @endunless
-                        @include('public.certificate-card', ['certificate' => $certificate])
+                        @include('public.certificate-card', ['certificate' => $certificate, 'prioritizeImage' => $loop->first])
                     @endforeach
                 </div>
             @endif
@@ -153,7 +154,7 @@
                 <h1 id="video-title" class="text-xl leading-tight font-semibold">{{ $item->title }}</h1>
                 @if($item->description)
                     <div x-data="courseDescription(true)" class="relative text-sm leading-5 text-slate-600">
-                        <p class="whitespace-pre-line"><span
+                        <p class="line-clamp-2 whitespace-pre-line" :class="{ 'line-clamp-2': !expanded }"><span
                             id="lesson-description" x-ref="description"
                             x-effect="if (fullText !== null) $el.textContent = expanded ? fullText : previewText"
                         >{{ $item->description }}</span><br x-cloak x-show="hasOverflow && !expanded && breakBeforeToggle"><span

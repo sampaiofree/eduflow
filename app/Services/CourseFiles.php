@@ -29,6 +29,11 @@ class CourseFiles
 
     public function publicImageVersion(string $path, SchoolStorageSetting $settings): string
     {
+        return hash('sha256', 'revalidate-v1|'.$this->imageSourceVersion($path, $settings));
+    }
+
+    public function imageSourceVersion(string $path, SchoolStorageSetting $settings): string
+    {
         return hash('sha256', $settings->id.'|'.$settings->version.'|'.$path);
     }
 
@@ -72,7 +77,7 @@ class CourseFiles
     /**
      * @param callable(
      *     callable(UploadedFile, string): string,
-     *     callable(UploadedFile|string, string): array{path: string, thumbnail: string, cover_variants: array{source: string, files: list<array{width: int, path: string}>}}
+     *     callable(UploadedFile|string, string): array{path: string, thumbnail: string, cover_variants: array{source: string, files: list<array{width: int, height: int, path: string}>}}
      * ): mixed $operation
      */
     public function withUploads(Course|School $owner, callable $operation): mixed
@@ -136,11 +141,11 @@ class CourseFiles
                             if (! $this->storage->perform(fn () => $disk->put($path, $encoded, ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
                                 throw new MediaUnavailable;
                             }
-                            $variants[] = ['width' => $width, 'path' => $path];
+                            $variants[] = ['width' => $width, 'height' => getimagesizefromstring($encoded)[1], 'path' => $path];
                         }
                         $path = $variants[array_key_last($variants)]['path'];
 
-                        return ['path' => $path, 'thumbnail' => $variants[0]['path'], 'cover_variants' => ['source' => $this->publicImageVersion($path, $settings), 'files' => $variants]];
+                        return ['path' => $path, 'thumbnail' => $variants[0]['path'], 'cover_variants' => ['source' => $this->imageSourceVersion($path, $settings), 'files' => $variants]];
                     } finally {
                         if ($source instanceof TemporaryUploadedFile) {
                             $source->delete();

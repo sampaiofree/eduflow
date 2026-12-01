@@ -326,7 +326,7 @@ test('a commercial course without a cover starts with its title and omits unconf
     expect($xpath->query('//main')->item(0)?->textContent)->not->toContain($course->school->name);
 });
 
-test('the public cover shares one versioned URL with seven days of browser cache', function (): void {
+test('the public cover shares one versioned URL with mandatory browser revalidation', function (): void {
     $this->freezeTime();
     fakeSchoolStorage();
     [$course] = managedCourse();
@@ -349,7 +349,7 @@ test('the public cover shares one versioned URL with seven days of browser cache
     expect($apostilas->query('//section[@data-list-tab="apostilas" and not(@hidden)]'))->toHaveCount(1)
         ->and($apostilas->query('//section[@data-list-tab="aulas" and @hidden]'))->toHaveCount(1);
     $response = $this->get($url)->assertOk()->assertHeaderMissing('Location')->assertHeader('Content-Type', 'image/png');
-    expect($response->headers->get('Cache-Control'))->toBe('immutable, max-age=604800, private');
+    expect($response->headers->get('Cache-Control'))->toBe('max-age=0, must-revalidate, no-cache, private');
     expect($response->getContent())->toBe($disk->get($path));
 
     $preview = route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0]);

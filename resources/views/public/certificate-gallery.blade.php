@@ -26,7 +26,7 @@
                             @click="openModel($refs.model, $refs.enlargedImage, $refs.image)"
                             class="relative block size-full cursor-zoom-in"
                             aria-label="Ampliar {{ $hasCarousel ? $slide['label'] : 'modelo de '.$certificate->title }}">
-                            <img src="{{ $slide['url'] }}" data-full="{{ $slide['full'] }}" alt="{{ $slide['alt'] }}" loading="lazy" class="size-full object-contain drop-shadow-sm"
+                            <img src="{{ $slide['url'] }}" data-full="{{ $slide['full'] }}" alt="{{ $slide['alt'] }}" loading="{{ $prioritizeImage && $loop->first ? 'eager' : 'lazy' }}" @if($prioritizeImage && $loop->first) fetchpriority="high" @endif class="size-full object-contain drop-shadow-sm"
                                 x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()">
                         </button>
                         @include('public.image-loader')

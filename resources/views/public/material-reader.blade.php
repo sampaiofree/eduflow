@@ -1,7 +1,7 @@
 @php($visual = $item->material_format === 'images')
 <section x-data="{{ $visual ? 'imageReader' : 'pdfReader' }}(@js($materialReader))"
     class="material-reader mx-auto max-w-4xl" x-ref="reader" aria-labelledby="material-title"
-    data-material-reader @unless($preview) data-bar-url="{{ $url('apostilas', $item->id, ['fragmento' => 'barra']) }}" @endunless>
+    data-material-reader="{{ $visual ? 'images' : 'pdf' }}" @unless($preview) data-bar-url="{{ $url('apostilas', $item->id, ['fragmento' => 'barra']) }}" @endunless>
     <header class="material-header">
         <a href="{{ $url('apostilas') }}" class="icon-button" aria-label="Voltar às apostilas" title="Voltar às apostilas"><i data-lucide="arrow-left"></i></a>
         <h1 id="material-title" class="min-w-0 flex-1 truncate text-sm leading-tight font-semibold md:text-lg md:font-bold" title="{{ $item->title }}">{{ $item->title }}</h1>

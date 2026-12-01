@@ -11,7 +11,7 @@
     </header>
 
     <div @class(['grid gap-4', 'sm:grid-cols-2 sm:gap-6' => $sideBySide])>
-        @include('public.certificate-gallery', ['certificate' => $certificate, 'sideBySide' => $sideBySide])
+        @include('public.certificate-gallery', ['certificate' => $certificate, 'sideBySide' => $sideBySide, 'prioritizeImage' => $prioritizeImage])
 
         @if(filled($certificate->description))
             <p class="min-w-0 text-sm leading-relaxed whitespace-pre-line text-slate-600">{{ $certificate->description }}</p>

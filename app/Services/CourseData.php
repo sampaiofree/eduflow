@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use App\Models\Certificate;
 use App\Models\Course;
+use Illuminate\Contracts\Database\Eloquent\Builder;
 
 class CourseData
 {
@@ -11,13 +11,18 @@ class CourseData
 
     public function get(Course $course, bool $preview = false, bool $offers = true): array
     {
-        $course->load(['school', 'modules' => fn ($q) => $q->orderBy('sort_order')->orderBy('id'), 'contents' => fn ($q) => $q->orderBy('sort_order')->orderBy('id'), 'plans' => fn ($q) => $q->orderBy('sort_order')->orderBy('id'), 'plans.certificates' => fn ($q) => $q->where('status', 'published')->orderBy('sort_order')->orderBy('id'), 'certificates' => fn ($q) => $q->orderBy('sort_order')->orderBy('id'), 'certificates.plans']);
-        $contents = $preview ? $course->contents : $course->contents->where('status', 'published');
-        $plans = $course->plans->where('status', 'active')->values();
-        $certificates = $course->certificates->filter(fn (Certificate $c): bool => ($preview || $c->status === 'published') && $c->plans->contains('status', 'active'))->values();
-        if (! $offers) {
-            $plans = $plans->take(0);
-        }
+        $course->loadMissing('school');
+        $course->load([
+            'modules' => fn (Builder $query): Builder => $query->orderBy('sort_order')->orderBy('id'),
+            'contents' => fn (Builder $query): Builder => $query->when(! $preview, fn (Builder $query): Builder => $query->where('status', 'published'))->orderBy('sort_order')->orderBy('id'),
+            'plans' => fn (Builder $query): Builder => $query->where('status', 'active')->orderBy('sort_order')->orderBy('id'),
+            'plans.certificates' => fn (Builder $query): Builder => $query->where('status', 'published')->orderBy('sort_order')->orderBy('id'),
+            'certificates' => fn (Builder $query): Builder => $query->when(! $preview, fn (Builder $query): Builder => $query->where('status', 'published'))
+                ->whereHas('plans', fn (Builder $query): Builder => $query->where('status', 'active'))->orderBy('sort_order')->orderBy('id'),
+        ]);
+        $contents = $course->contents;
+        $plans = $offers ? $course->plans : $course->plans->take(0);
+        $certificates = $course->certificates;
         $tabs = [];
         if ($contents->contains('type', 'pdf')) {
             $tabs['apostilas'] = self::TABS['apostilas'];

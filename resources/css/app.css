@@ -1,11 +1,11 @@
-@import 'tailwindcss';
+@import 'tailwindcss' source(none);
 @import '@fontsource/inter/latin-400.css';
 @import '@fontsource/inter/latin-600.css';
 @import '@fontsource/inter/latin-700.css';
 @import '@fontsource/inter/latin-800.css';
-@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
-@source '../../storage/framework/views/*.php';
-@source '../views/**/*.blade.php';
+@source '../views/public/**/*.blade.php';
+@source '../views/welcome.blade.php';
+@source '../js/**/*.js';
 @theme {
     --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
     --color-brand: var(--school-primary, #06498F);
@@ -14,6 +14,7 @@
     --color-cta: var(--school-cta, #087E30);
 }
 [x-cloak] { display: none !important; }
+@media (scripting: none) { .line-clamp-2 { display: block; } }
 html { scroll-behavior: smooth; scroll-padding-top: 24px; }
 body { padding-bottom: var(--footer-height, 160px); overflow-wrap: anywhere; }
 button, a, summary, select { -webkit-tap-highlight-color: transparent; }
@@ -91,7 +92,7 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     from { visibility: hidden; }
     to { visibility: visible; }
 }
-[data-youtube-lesson-player][data-player-ready] .plyr__video-wrapper iframe {
+[data-youtube-lesson-player] .plyr--full-ui .plyr__video-wrapper iframe {
     width: 1000% !important;
     margin-left: -450% !important;
     pointer-events: none;

@@ -142,10 +142,13 @@ test('the grade displays the complete gallery and the side-by-side layout uses o
 
     foreach (['public' => $publicParameters, 'preview' => $previewParameters] as $scope => $parameters) {
         $secondImageUrl = route($scope.'.asset', $parameters + ['kind' => 'certificate', 'id' => $certificate->id, 'imagem' => 2]);
-        $this->get(route($scope.'.course', $parameters + ['tab' => 'certificados']))->assertOk()
+        $response = $this->get(route($scope.'.course', $parameters + ['tab' => 'certificados']))->assertOk()
             ->assertSee(['aria-label="Exibir Frente"', 'aria-label="Exibir Verso"', $secondImageUrl], false)
             ->assertDontSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"', 'aria-label="Exibir imagem 1"'], false)
             ->assertSeeTextInOrder(['Frente', 'Verso', 'Imagem 3']);
+        $document = HTMLDocument::createFromString($response->getContent());
+        expect($document->querySelectorAll('img[data-full][loading="eager"][fetchpriority="high"]'))->toHaveCount(1);
+        expect($document->querySelectorAll('img[data-full][loading="lazy"]'))->toHaveCount(2);
     }
 
     $this->get(route('preview.course', $previewParameters + ['tab' => 'certificados', 'certificados' => 'lado-a-lado']))->assertOk()
@@ -236,7 +239,7 @@ test('a certificate only offer uses the same plans and link flow', function (): 
     $this->get(route('public.checkout', [$course->school->slug, $course->slug, $plan->id]))->assertRedirect($plan->checkout_url);
 });
 
-test('the public image queue uses the gallery addresses and excludes draft certificates', function (): void {
+test('certificate images stay in their gallery without a global image queue or draft certificates', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create();
@@ -260,13 +263,14 @@ test('the public image queue uses the gallery addresses and excludes draft certi
     $plans = $this->get(route('public.course', $params + ['tab' => 'planos']))->assertOk();
     $gallery = $this->get(route('public.course', $params + ['tab' => 'certificados']))->assertOk();
 
-    $queue = HTMLDocument::createFromString($plans->getContent())->querySelector('body')->getAttribute('data-course-images');
+    expect(HTMLDocument::createFromString($plans->getContent())->querySelector('body')->hasAttribute('data-course-images'))->toBeFalse();
     $slides = HTMLDocument::createFromString($gallery->getContent())->querySelector('img[data-full]');
     $thumbnail = $slides->getAttribute('src');
     $full = $slides->getAttribute('data-full');
-    expect(array_column(json_decode($queue, true), 'src'))->toBe([$thumbnail, $full]);
+    $plans->assertDontSee([$thumbnail, $full], false);
+    $gallery->assertDontSeeText($draft->title);
     expect($thumbnail)->toContain('/certificate/'.$public->id.'?tamanho=miniatura');
-    $this->get($thumbnail)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertHeader('Cache-Control', 'immutable, max-age=604800, private');
+    $this->get($thumbnail)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertHeader('Cache-Control', 'max-age=0, must-revalidate, no-cache, private');
     $this->get($full)->assertOk()->assertHeader('Content-Type', 'image/webp');
     $this->get(str_replace('/certificate/'.$public->id.'?', '/certificate/'.$draft->id.'?', $thumbnail))->assertNotFound();
     $public->update(['status' => 'draft']);

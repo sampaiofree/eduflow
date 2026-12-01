@@ -106,11 +106,16 @@ class CourseDuplication
                 $copy->cover_path = $copyFile($source->cover_path);
                 if ($copy->cover_path && $settings) {
                     $variants = [];
+                    $dimensions = array_column($source->cover_variants['files'] ?? [], null, 'path');
                     foreach (app(CoverVariants::class)->paths($source, $settings) as $width => $path) {
-                        $variants[] = ['width' => $width, 'path' => $path === $source->cover_path ? $copy->cover_path : $copyFile($path)];
+                        $variant = ['width' => $width, 'path' => $path === $source->cover_path ? $copy->cover_path : $copyFile($path)];
+                        if (isset($dimensions[$path]['height'])) {
+                            $variant['height'] = $dimensions[$path]['height'];
+                        }
+                        $variants[] = $variant;
                     }
                     if ($variants !== []) {
-                        $copy->cover_variants = ['source' => $files->publicImageVersion($copy->cover_path, $settings), 'files' => $variants];
+                        $copy->cover_variants = ['source' => $files->imageSourceVersion($copy->cover_path, $settings), 'files' => $variants];
                     }
                 }
                 $copy->bar_plan_id = $planIds[$source->bar_plan_id] ?? null;

@@ -1,83 +1,7 @@
-const coverSizes = '(min-width: 768px) 960px, 100vw';
-
-function backgroundImages() {
-    const queue = JSON.parse(document.body.dataset.courseImages || '[]');
-    let active;
-    let idle;
-    let paused = false;
-    const loaded = new Set();
-
-    function schedule() {
-        if (paused || active || idle || !queue.length || document.hidden || document.readyState !== 'complete') return;
-        if (window.requestIdleCallback) {
-            idle = window.requestIdleCallback(next, { timeout: 1500 });
-        } else {
-            idle = setTimeout(next, 100);
-        }
-    }
-
-    function next() {
-        idle = null;
-        if (paused || document.hidden || active || !queue.length) return;
-        const { src, srcset } = queue[0];
-        const visible = Array.from(document.images).some(image =>
-            image.complete && image.naturalWidth && (image.currentSrc === src || (srcset && image.src === src))
-        );
-        if (visible || loaded.has(src)) {
-            queue.shift();
-            schedule();
-            return;
-        }
-        const image = new Image();
-        active = image;
-        image.fetchPriority = 'low';
-        image.decoding = 'async';
-        image.onload = image.onerror = () => {
-            loaded.add(src);
-            queue.shift();
-            active = null;
-            schedule();
-        };
-        if (srcset) {
-            image.sizes = coverSizes;
-            image.srcset = srcset;
-        }
-        image.src = src;
-    }
-
-    function pause() {
-        paused = true;
-        if (idle) {
-            if (window.cancelIdleCallback) window.cancelIdleCallback(idle);
-            else clearTimeout(idle);
-            idle = null;
-        }
-        if (active) {
-            active.onload = active.onerror = null;
-            active.removeAttribute('srcset');
-            active.removeAttribute('src');
-            active = null;
-        }
-    }
-
-    function resume() {
-        paused = false;
-        schedule();
-    }
-
-    window.addEventListener('load', schedule, { once: true });
-    window.addEventListener('pagehide', pause);
-    window.addEventListener('pageshow', resume);
-    document.addEventListener('visibilitychange', () => document.hidden ? pause() : resume());
-    schedule();
-    return { pause, resume };
-}
-
 export function initializeCourseNavigation() {
     const scope = document.body.dataset.courseKey;
     if (!scope) return;
 
-    const images = backgroundImages();
     const tabs = [...document.querySelectorAll('a[data-course-tab]')];
     const sections = [...document.querySelectorAll('[data-list-tab]')];
     const status = document.getElementById('course-navigation-status');
@@ -175,7 +99,6 @@ export function initializeCourseNavigation() {
             committed = true;
             const url = new URL(link.href);
             if (url.href === currentUrl.href) {
-                images.resume();
                 return;
             }
             saveContext();
@@ -184,7 +107,6 @@ export function initializeCourseNavigation() {
             currentView = link.dataset.courseTab;
             showSection(link, focus);
             restoreContext(readContext());
-            images.resume();
         };
 
         if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -216,7 +138,6 @@ export function initializeCourseNavigation() {
             const entry = event.state?.courseNavigation;
             restoreContext(entry?.key === contextKey() && validContext(entry.context) ? entry.context : readContext(), false);
         }
-        images.resume();
     });
     window.addEventListener('pageshow', () => {
         cancelTransition();
@@ -249,7 +170,6 @@ export function initializeCourseNavigation() {
         const tab = tabs.find(tab => tab.href === link.href);
         if (link.pathname === location.pathname && link.search === location.search && !transition) return;
         reset();
-        images.pause();
         if (localTab(tab)) {
             event.preventDefault();
             navigate(tab, event.detail === 0);
@@ -260,6 +180,6 @@ export function initializeCourseNavigation() {
         pendingLink = link;
         link.setAttribute('aria-busy', 'true');
         showTimer = setTimeout(() => { if (status) status.hidden = false; }, 150);
-        resetTimer = setTimeout(() => { reset(); images.resume(); }, 15000);
+        resetTimer = setTimeout(reset, 15000);
     });
 }

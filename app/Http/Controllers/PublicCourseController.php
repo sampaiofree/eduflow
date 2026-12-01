@@ -139,8 +139,11 @@ class PublicCourseController extends Controller
         }
         $hasCourseCover = ! $item && ! in_array($tab, ['planos', 'certificados'], true) && $homeVariant === 'comercial' && filled($course->cover_path);
         $coverSources = [];
-        if ($homeVariant === 'comercial' && $course->cover_variants && ($settings = $imageSettings())) {
-            foreach (app(CoverVariants::class)->paths($course, $settings) as $width => $path) {
+        $coverDimensions = null;
+        if ($hasCourseCover && $course->cover_variants && ($settings = $imageSettings())) {
+            $coverVariants = app(CoverVariants::class);
+            $coverDimensions = $coverVariants->dimensions($course, $settings);
+            foreach ($coverVariants->paths($course, $settings) as $width => $path) {
                 $coverSources[] = $asset('cover', query: ['largura' => $width], imagePath: $path).' '.$width.'w';
             }
         }
@@ -154,30 +157,9 @@ class PublicCourseController extends Controller
 
             return ['url' => $small, 'full' => $full];
         };
-        $imageQueue = [];
-        if (! $preview && ! $item) {
-            if ($homeVariant === 'comercial' && $course->cover_path && (isset($data['tabs']['apostilas']) || isset($data['tabs']['aulas']))) {
-                $imageQueue[] = ['src' => $asset('cover', imagePath: $course->cover_path), 'srcset' => implode(', ', $coverSources)];
-            }
-            $enlargements = [];
-            foreach ($data['certificates'] as $certificate) {
-                foreach ($certificate->modelImages() as $index => $image) {
-                    $urls = $certificateUrls($certificate, $index, $image);
-                    $imageQueue[] = ['src' => $urls['url']];
-                    if ($urls['full'] !== $urls['url']) {
-                        $enlargements[] = ['src' => $urls['full']];
-                    }
-                }
-            }
-            $imageQueue = array_merge($imageQueue, $enlargements);
-            if ($course->school->logo_path) {
-                $imageQueue[] = ['src' => $asset('logo', imagePath: $course->school->logo_path)];
-            }
-        }
-
         $schoolPixelId = $course->meta_pixel_id ?? $data['school']->meta_pixel_id;
         $metaPixelId = $trackingAllowed && is_string($schoolPixelId) && preg_match(School::META_PIXEL_ID_PATTERN, $schoolPixelId) ? $schoolPixelId : null;
 
-        return view('public.course', $data + compact('tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'certificateUrls', 'imageQueue', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader'));
+        return view('public.course', $data + compact('tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader'));
     }
 }

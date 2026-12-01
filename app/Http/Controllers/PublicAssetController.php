@@ -38,7 +38,7 @@ class PublicAssetController extends Controller
         $record = $schoolModel?->courses()->where('slug', $course)->publiclyVisible()->first();
         abort_unless($record, 404, '', self::RESPONSE_HEADERS);
 
-        return $this->fileResponse($request, $record, $kind, (int) $id, false);
+        return $this->fileResponse($request, $record->setRelation('school', $schoolModel), $kind, (int) $id, false);
     }
 
     public function previewSchoolLogo(Request $request, School $school): Response
@@ -192,33 +192,12 @@ class PublicAssetController extends Controller
         $expiresAt = now()->utc()->addSeconds($ttl);
 
         try {
-            $disk = $this->storage->disk($settings);
             if ($version !== null) {
-                abort_unless(is_string($version) && hash_equals($this->files->publicImageVersion($path, $settings), $version), 404, '', self::RESPONSE_HEADERS);
-                try {
-                    $stream = $this->storage->perform(fn () => $disk->readStream($path));
-                } catch (MediaUnavailable $exception) {
-                    abort_unless($this->storage->perform(fn () => $disk->fileExists($path)), 404, '', self::RESPONSE_HEADERS);
-                    throw $exception;
-                }
-                abort_unless(is_resource($stream), 404, '', self::RESPONSE_HEADERS);
-                try {
-                    $limit = (int) config('eduflow.image_max_kb') * 1024;
-                    $bytes = stream_get_contents($stream, $limit + 1);
-                } finally {
-                    fclose($stream);
-                }
-                abort_unless(is_string($bytes) && strlen($bytes) <= $limit, 404, '', self::RESPONSE_HEADERS);
-                $mime = @getimagesizefromstring($bytes)['mime'] ?? null;
-                abort_unless(in_array($mime, CourseFiles::IMAGE_MIMES, true), 404, '', self::RESPONSE_HEADERS);
-                $seconds = (int) config('eduflow.public_image_cache_seconds');
-                unset($headers['Vary']);
-                $headers['Cache-Control'] = 'private, max-age='.$seconds.', immutable';
-                $headers['Content-Type'] = $mime;
-                $headers['Content-Length'] = (string) strlen($bytes);
+                abort_unless(is_string($version), 404, '', self::RESPONSE_HEADERS);
 
-                return response($bytes, 200, $headers);
+                return $this->image($request, $settings, $path, $version);
             }
+            $disk = $this->storage->disk($settings);
             abort_unless($this->storage->perform(fn () => $disk->fileExists($path)), 404, 'Arquivo indisponível.', self::RESPONSE_HEADERS);
 
             $url = $this->storage->perform(fn () => $disk->temporaryUrl($path, $expiresAt, $options));
@@ -228,6 +207,47 @@ class PublicAssetController extends Controller
         }
 
         return redirect()->away($url, 302, $headers);
+    }
+
+    private function image(Request $request, SchoolStorageSetting $settings, string $path, string $version): Response
+    {
+        abort_unless(hash_equals($this->files->publicImageVersion($path, $settings), $version), 404, '', self::RESPONSE_HEADERS);
+        $headers = self::RESPONSE_HEADERS;
+        unset($headers['Vary']);
+        $headers['Cache-Control'] = 'private, no-cache, max-age=0, must-revalidate';
+        $response = response('', 200, $headers)->setEtag($version);
+        $limit = (int) config('eduflow.image_max_kb') * 1024;
+
+        if ($request->headers->has('If-None-Match') || $request->isMethod('HEAD')) {
+            $metadata = $this->storage->metadata($settings, $path);
+            abort_unless($metadata && $metadata['size'] <= $limit && in_array($metadata['mime'], CourseFiles::IMAGE_MIMES, true), 404, '', self::RESPONSE_HEADERS);
+            $response->headers->set('Content-Type', $metadata['mime']);
+            $response->headers->set('Content-Length', (string) $metadata['size']);
+            if ($response->isNotModified($request) || $request->isMethod('HEAD')) {
+                return $response;
+            }
+        }
+
+        $disk = $this->storage->disk($settings);
+        try {
+            $stream = $this->storage->perform(fn () => $disk->readStream($path));
+        } catch (MediaUnavailable $exception) {
+            abort_unless($this->storage->perform(fn () => $disk->fileExists($path)), 404, '', self::RESPONSE_HEADERS);
+            throw $exception;
+        }
+        abort_unless(is_resource($stream), 404, '', self::RESPONSE_HEADERS);
+        try {
+            $bytes = stream_get_contents($stream, $limit + 1);
+        } finally {
+            fclose($stream);
+        }
+        abort_unless(is_string($bytes) && strlen($bytes) <= $limit, 404, '', self::RESPONSE_HEADERS);
+        $mime = @getimagesizefromstring($bytes)['mime'] ?? null;
+        abort_unless(in_array($mime, CourseFiles::IMAGE_MIMES, true), 404, '', self::RESPONSE_HEADERS);
+        $response->headers->set('Content-Type', $mime);
+        $response->headers->set('Content-Length', (string) strlen($bytes));
+
+        return $response->setContent($bytes);
     }
 
     private function pdf(Request $request, SchoolStorageSetting $settings, string $path, string $filename): Response

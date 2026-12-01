@@ -9,7 +9,6 @@ return [
     'material_max_dimension' => 4096,
     'material_stage_minutes' => 120,
     'signed_url_seconds' => 600,
-    'public_image_cache_seconds' => 604800,
 
     'reserved_slugs' => ['admin', 'up', 'storage', 'livewire', 'build', 'preview', 'api'],
 ];

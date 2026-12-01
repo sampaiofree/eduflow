@@ -267,7 +267,7 @@ test('format changes keep the same public address and premium previews withdraw 
     $visual = $writer->save($course, Content::class, $data + ['confirm_format_change' => true], $pdf);
 
     expect($visual->id)->toBe($pdf->id);
-    $this->get($reader)->assertOk()->assertSee('imageReader', false);
+    $this->get($reader)->assertOk()->assertSee('imageReader', false)->assertSee('data-material-reader="images"', false);
     expect(fn () => $writer->save($course, Content::class, ['material_format' => 'pdf', 'material_revision' => 2, 'confirm_format_change' => true], $visual))
         ->toThrow(ValidationException::class);
     $page = $visual->pages()->sole();
@@ -301,7 +301,7 @@ test('a private page uses school registration and an authorized preview without 
     $preview = route('preview.course', ['course' => $course, 'tab' => 'apostilas', 'content' => $material->id, 'acesso' => 'registrado']);
     $previewPage = route('preview.material.page', [$course, $material->id, $page->id, 'v' => $material->file_version, 'tamanho' => 'miniatura']);
 
-    $this->get($preview)->assertOk()->assertSee('imageReader', false)->assertDontSee('data-course-tracking', false);
+    $this->get($preview)->assertOk()->assertSee('imageReader', false)->assertSee('data-material-reader="images"', false)->assertDontSee('data-course-tracking', false);
     $this->get($previewPage)->assertOk()->assertHeader('Content-Type', 'image/webp');
     $otherCourse = Course::factory()->create(['status' => 'published']);
     $otherAdmin = User::factory()->create();

@@ -52,6 +52,7 @@ test('a free PDF opens in the reader without file actions and is served inline',
     foreach ([$publicReader, $previewReader] as $readerUrl) {
         $this->get($readerUrl)->assertOk()
             ->assertSee('pdfReader', false)
+            ->assertSee('data-material-reader="pdf"', false)
             ->assertSee('Tentar novamente')
             ->assertSee('Ative o JavaScript para usar o leitor.')
             ->assertDontSee([$pdf->pdf_path, '<nav class="bottom-navigation"', 'Baixar PDF', 'download=1'], false);
