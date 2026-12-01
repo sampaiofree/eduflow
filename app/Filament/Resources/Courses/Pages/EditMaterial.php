@@ -20,6 +20,7 @@ use Filament\Resources\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -189,6 +190,7 @@ class EditMaterial extends Page
     public function movePage(string $key, string $target): void
     {
         $this->authorizeVisual();
+        $this->resetErrorBag('pagePosition');
         $from = $this->pageIndex($key);
         $to = match ($target) {
             'up' => $from === null ? null : $from - 1,
@@ -200,6 +202,23 @@ class EditMaterial extends Page
             array_splice($this->pages, $to, 0, $row);
             $this->initialOrder = false;
         }
+    }
+
+    public function sortPage(string $key, int $position): void
+    {
+        $this->movePageToPosition($key, $position + 1);
+    }
+
+    public function movePageToPosition(string $key, mixed $position): void
+    {
+        $this->authorizeVisual();
+        $this->resetErrorBag('pagePosition');
+        $count = count($this->pages);
+        $validated = Validator::make(['pagePosition' => $position], [
+            'pagePosition' => 'required|integer|min:1|max:'.$count,
+        ], ['pagePosition.*' => 'Informe uma posição inteira entre 1 e '.$count.'.'])->validate();
+
+        $this->movePage($key, $this->pages[(int) $validated['pagePosition'] - 1]['key']);
     }
 
     public function save(): void

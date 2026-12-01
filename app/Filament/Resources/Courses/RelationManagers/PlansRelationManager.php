@@ -16,11 +16,13 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Support\Str;
 
 class PlansRelationManager extends RelationManager
 {
@@ -62,6 +64,17 @@ class PlansRelationManager extends RelationManager
             CreateAction::make()->using(fn (array $data): Plan => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Plan::class, $data)),
         ])->recordActions([
             EditAction::make()->mutateRecordDataUsing(fn (array $data, Plan $record): array => $data + ['certificate_ids' => $record->certificates()->pluck('certificates.id')->all()])->using(fn (Plan $record, array $data): Plan => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Plan::class, $data, $record)),
+            Action::make('duplicate')->label('Duplicar')->icon('heroicon-o-document-duplicate')
+                ->modalHeading('Duplicar plano')
+                ->modalDescription('A cópia será criada como inativa, com os mesmos certificados incluídos.')
+                ->modalSubmitActionLabel('Duplicar')
+                ->fillForm(fn (Plan $record): array => ['name' => Str::limit($record->name, 247, '').' (cópia)'])
+                ->schema([TextInput::make('name')->label('Nome da cópia')->required()->maxLength(255)])
+                ->action(function (Plan $record, array $data): void {
+                    app(CourseRecordWriter::class)->duplicate($this->getOwnerRecord(), $record, $data['name']);
+                    $this->flushCachedTableRecords();
+                    Notification::make()->title('Plano duplicado')->success()->send();
+                }),
             Action::make('recommend')->label('Recomendado')->icon('heroicon-o-star')->visible(fn (Plan $record): bool => $record->status === 'active')->action(fn (Plan $record) => app(CourseRecordWriter::class)->markPlan($this->getOwnerRecord(), $record, 'recommended_plan_id')),
             Action::make('bar')->label('CTA')->icon('heroicon-o-bars-2')->visible(fn (Plan $record): bool => $record->status === 'active')->action(fn (Plan $record) => app(CourseRecordWriter::class)->markPlan($this->getOwnerRecord(), $record, 'bar_plan_id')),
             Action::make('up')->label('Subir')->icon('heroicon-o-arrow-up')->iconButton()->action(fn (Plan $record) => app(CourseOrdering::class)->move($record, 'up')),

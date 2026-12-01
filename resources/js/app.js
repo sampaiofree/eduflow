@@ -10,6 +10,9 @@ import { certificateGallery } from './certificate-gallery';
 import { courseImage } from './course-image';
 import { initializeCourseRegistration, initializeCourseTracking } from './course-registration';
 import { initializeMetaPixel } from './meta-pixel';
+import { initializeFocusVisibility } from './focus-visibility';
+
+initializeFocusVisibility();
 
 Alpine.data('pdfReader', (config) => createPdfReader(config, pdfWorkerUrl));
 Alpine.data('imageReader', createImageReader);

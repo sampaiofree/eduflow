@@ -143,7 +143,8 @@ test('the grade displays the complete gallery and the side-by-side layout uses o
     foreach (['public' => $publicParameters, 'preview' => $previewParameters] as $scope => $parameters) {
         $secondImageUrl = route($scope.'.asset', $parameters + ['kind' => 'certificate', 'id' => $certificate->id, 'imagem' => 2]);
         $this->get(route($scope.'.course', $parameters + ['tab' => 'certificados']))->assertOk()
-            ->assertSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"', $secondImageUrl], false)
+            ->assertSee(['aria-label="Exibir Frente"', 'aria-label="Exibir Verso"', $secondImageUrl], false)
+            ->assertDontSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"', 'aria-label="Exibir imagem 1"'], false)
             ->assertSeeTextInOrder(['Frente', 'Verso', 'Imagem 3']);
     }
 

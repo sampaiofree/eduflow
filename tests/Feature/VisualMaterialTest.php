@@ -95,6 +95,105 @@ test('the material editor accepts fifty images in a batch and rejects a fifty-fi
     expect($course->contents()->sole()->pages()->count())->toBe(50);
 });
 
+test('the material editor saves and reopens pages moved by drag or position', function (string $method, int $source, int $position, array $expected): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $material = createVisualMaterial($course);
+    $form = Livewire::test(EditMaterial::class, ['record' => $course->id, 'material' => (string) $material->id]);
+    $pages = $form->get('pages');
+
+    $form->call($method, $pages[$source]['key'], $position)->assertHasNoErrors();
+
+    expect($form->get('pages'))->toBe(array_map(fn (int $index): array => $pages[$index], $expected));
+    expect($material->pages()->pluck('id')->all())->toBe(array_column($pages, 'id'));
+    $form->call('save')->assertHasNoErrors()->assertRedirect();
+    expect($material->pages()->pluck('id')->all())->toBe(array_map(fn (int $index): int => $pages[$index]['id'], $expected));
+    $reopened = Livewire::test(EditMaterial::class, ['record' => $course->id, 'material' => (string) $material->id]);
+    expect(array_column($reopened->get('pages'), 'id'))->toBe(array_map(fn (int $index): int => $pages[$index]['id'], $expected));
+})->with([
+    'drag to start' => ['sortPage', 2, 0, [2, 0, 1]],
+    'drag to middle' => ['sortPage', 0, 1, [1, 0, 2]],
+    'drag to end' => ['sortPage', 0, 2, [1, 2, 0]],
+    'move to first position' => ['movePageToPosition', 2, 1, [2, 0, 1]],
+    'move to middle position' => ['movePageToPosition', 0, 2, [1, 0, 2]],
+    'move to last position' => ['movePageToPosition', 0, 3, [1, 2, 0]],
+    'keep current position' => ['movePageToPosition', 1, 2, [0, 1, 2]],
+]);
+
+test('invalid page positions leave the sequence unchanged', function (mixed $position): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $material = createVisualMaterial($course);
+    $form = Livewire::test(EditMaterial::class, ['record' => $course->id, 'material' => (string) $material->id]);
+    $pages = $form->get('pages');
+
+    $form->call('movePageToPosition', $pages[0]['key'], $position)
+        ->assertHasErrors('pagePosition')
+        ->assertSee('Informe uma posição inteira entre 1 e 3.');
+
+    expect($form->get('pages'))->toBe($pages);
+    expect($material->pages()->pluck('id')->all())->toBe(array_column($pages, 'id'));
+    $form->call('movePageToPosition', $pages[0]['key'], '3')->assertHasNoErrors();
+})->with([
+    'empty' => [''],
+    'zero' => [0],
+    'negative' => [-1],
+    'past the last page' => [4],
+    'fractional' => ['1.5'],
+    'not numeric' => ['abc'],
+    'null' => [null],
+    'array' => [[]],
+]);
+
+test('manual ordering survives new batches replacements and the existing move buttons', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $form = Livewire::test(EditMaterial::class, ['record' => $course->id])
+        ->fillForm(['title' => 'Ordem manual', 'access_level' => 'public', 'material_format' => 'images']);
+    foreach (['10.png', '2.png', '1.png'] as $filename) {
+        $form->set('pendingImage', UploadedFile::fake()->image($filename, 32, 48))->call('stagePage', $filename);
+    }
+    $pages = $form->get('pages');
+
+    $form->call('movePageToPosition', $pages[2]['key'], 2)->call('finishBatch')
+        ->set('pendingImage', UploadedFile::fake()->image('substituta.png', 32, 48))
+        ->call('stagePage', 'substituta.png', $pages[2]['key'])
+        ->set('pendingImage', UploadedFile::fake()->image('0.png', 32, 48))
+        ->call('stagePage', '0.png')->call('finishBatch')->assertHasNoErrors();
+
+    expect(array_column($form->get('pages'), 'original_filename'))->toBe(['10.png', 'substituta.png', '2.png', '0.png']);
+    expect($form->get('pages')[1]['key'])->toBe($pages[2]['key']);
+    $form->call('movePage', $pages[2]['key'], 'up');
+    expect(array_column($form->get('pages'), 'original_filename'))->toBe(['substituta.png', '10.png', '2.png', '0.png']);
+    $form->call('movePage', $pages[2]['key'], 'down');
+    expect(array_column($form->get('pages'), 'original_filename'))->toBe(['10.png', 'substituta.png', '2.png', '0.png']);
+    $form->call('save')->assertHasNoErrors()->assertRedirect();
+    expect($course->contents()->sole()->pages()->pluck('original_filename')->all())->toBe(['10.png', 'substituta.png', '2.png', '0.png']);
+});
+
+test('page reordering cannot bypass revoked course access', function (string $method, int $position): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $user = User::factory()->create();
+    $user->schools()->attach($course->school_id);
+    $this->actingAs($user);
+    setAdminPanel();
+    $material = createVisualMaterial($course);
+    $form = Livewire::test(EditMaterial::class, ['record' => $course->id, 'material' => (string) $material->id]);
+    $pages = $form->get('pages');
+    $user->schools()->detach($course->school_id);
+
+    $form->call($method, $pages[0]['key'], $position)->assertNotFound();
+
+    expect($material->pages()->pluck('id')->all())->toBe(array_column($pages, 'id'));
+})->with([
+    'drag' => ['sortPage', 2],
+    'position' => ['movePageToPosition', 3],
+]);
+
 test('published image edits preserve identity, order and the previous revision on failure', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();

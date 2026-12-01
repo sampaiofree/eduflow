@@ -1,6 +1,6 @@
 @php($sideBySide = $certificateVariant === 'lado-a-lado')
-<article class="certificate-card" data-certificate-layout="{{ $certificateVariant }}">
-    <div @class(['grid gap-4', 'min-[380px]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:grid-cols-2 sm:gap-6' => $sideBySide])>
+<article class="min-w-0" data-certificate-layout="{{ $certificateVariant }}">
+    <div @class(['grid gap-4', 'sm:grid-cols-2 sm:gap-6' => $sideBySide])>
         @include('public.certificate-gallery', ['certificate' => $certificate, 'sideBySide' => $sideBySide])
 
         <div class="min-w-0">

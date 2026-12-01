@@ -19,11 +19,13 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 
 class CertificatesRelationManager extends RelationManager
 {
@@ -90,6 +92,17 @@ class CertificatesRelationManager extends RelationManager
                     'plan_ids' => $record->plans()->pluck('plans.id')->all(),
                 ]))
                 ->using(fn (Certificate $record, array $data): Certificate => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Certificate::class, $data, $record)),
+            Action::make('duplicate')->label('Duplicar')->icon('heroicon-o-document-duplicate')
+                ->modalHeading('Duplicar certificado')
+                ->modalDescription('A cópia será criada em rascunho, com as mesmas imagens e planos vinculados.')
+                ->modalSubmitActionLabel('Duplicar')
+                ->fillForm(fn (Certificate $record): array => ['title' => Str::limit($record->title, 247, '').' (cópia)'])
+                ->schema([TextInput::make('title')->label('Título da cópia')->required()->maxLength(255)])
+                ->action(function (Certificate $record, array $data): void {
+                    app(CourseRecordWriter::class)->duplicate($this->getOwnerRecord(), $record, $data['title']);
+                    $this->flushCachedTableRecords();
+                    Notification::make()->title('Certificado duplicado')->success()->send();
+                }),
             Action::make('up')->label('Subir')->icon('heroicon-o-arrow-up')->iconButton()->action(fn (Certificate $record) => app(CourseOrdering::class)->move($record, 'up')),
             Action::make('down')->label('Descer')->icon('heroicon-o-arrow-down')->iconButton()->action(fn (Certificate $record) => app(CourseOrdering::class)->move($record, 'down')),
             DeleteAction::make()->using(fn (Certificate $record) => app(CourseRecordWriter::class)->delete($this->getOwnerRecord(), $record)),

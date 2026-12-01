@@ -2,3 +2,8 @@
 
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
+
+.material-pages .sortable-ghost {
+    opacity: 0.35 !important;
+    outline: 2px dashed var(--color-primary-500);
+}

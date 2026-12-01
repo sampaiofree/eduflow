@@ -124,7 +124,7 @@
                 @if(filled($certificatePageIntroduction['description']))
                     <p class="mt-3 mb-6 text-sm leading-relaxed text-slate-600">{{ $certificatePageIntroduction['description'] }}</p>
                 @endif
-                <div @class(['grid items-start gap-5', 'md:grid-cols-2' => $certificateVariant === 'grade'])>
+                <div @class(['grid items-start gap-x-8 gap-y-12', 'md:grid-cols-2' => $certificateVariant === 'grade'])>
                     @foreach($certificates as $certificate)
                         @include('public.certificate-card', ['certificate' => $certificate])
                     @endforeach

@@ -20,6 +20,7 @@ button, a, summary, select { -webkit-tap-highlight-color: transparent; }
 button, summary { cursor: pointer; }
 button:disabled { cursor: default; opacity: .45; }
 :focus-visible { outline: 3px solid var(--school-primary-ink, #06498F); outline-offset: 4px; }
+html[data-focus-input="pointer"] :focus-visible:not(:is(input, textarea, select, [contenteditable])) { outline: none; }
 body[data-course-key] :is(.nav-item, .content-row, .button-primary, .button-secondary, .icon-button, .support-link) {
     transition-property: color, background-color, border-color, opacity, filter;
     transition-duration: 120ms;
@@ -49,7 +50,6 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .content-icon svg { @apply size-5; }
     .premium-icon { @apply bg-slate-100 text-slate-400; }
     .current-content { @apply bg-brand/5 ring-1 ring-brand/15 ring-inset; }
-    .certificate-card { @apply rounded-2xl border border-slate-200 bg-white p-5; }
     .plan-card { @apply relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm; scroll-margin-top: 24px; }
     .recommended-plan { @apply border-2 border-cta; }
     .recommendation-label { @apply flex items-center justify-center gap-2 bg-cta px-4 py-2 text-xs font-bold; color: var(--cta-foreground, #fff); }

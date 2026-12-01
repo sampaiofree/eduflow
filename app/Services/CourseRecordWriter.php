@@ -8,12 +8,15 @@ use App\Models\Course;
 use App\Models\CourseRecord;
 use App\Models\Module;
 use App\Models\Plan;
+use App\Models\SchoolStorageSetting;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class CourseRecordWriter
 {
@@ -221,6 +224,79 @@ class CourseRecordWriter
 
             return $record;
         });
+    }
+
+    public function duplicate(Course $course, Plan|Certificate $source, string $name): Plan|Certificate
+    {
+        Gate::authorize('update', $course);
+        $field = $source instanceof Plan ? 'name' : 'title';
+        $name = trim($name);
+        Validator::make([$field => $name], [$field => 'required|string|max:255'])->validate();
+        $created = [];
+        $settings = null;
+        $storage = app(SchoolStorage::class);
+        $files = app(CourseFiles::class);
+
+        try {
+            return $storage->serialized($course->school_id, function () use ($course, $source, $name, $field, $storage, $files, &$settings, &$created): Plan|Certificate {
+                $locked = Course::lockForUpdate()->findOrFail($course->id);
+                $source = $source::where('course_id', $locked->id)->where('school_id', $locked->school_id)->lockForUpdate()->findOrFail($source->id);
+                $copy = $source->replicate(['sort_order'])->unsetRelations();
+                $copy->$field = $name;
+                $copy->status = $source instanceof Plan ? 'inactive' : 'draft';
+                $copy->sort_order = (int) $source::where('course_id', $locked->id)->where('school_id', $locked->school_id)->max('sort_order') + 1;
+
+                if ($source instanceof Certificate) {
+                    $copyFile = function (string $path) use ($locked, $storage, $files, &$settings, &$created): string {
+                        $files->validatePath($path, $locked, 'image');
+                        $settings ??= $storage->requireSettings($locked->school_id);
+                        $disk = $storage->disk($settings);
+                        $new = $files->prefix($locked).'certificates/'.Str::uuid().'.'.pathinfo($path, PATHINFO_EXTENSION);
+                        $created[] = $new;
+                        if (! $storage->perform(fn () => $disk->copy($path, $new))) {
+                            throw new MediaUnavailable;
+                        }
+
+                        return $new;
+                    };
+                    $copy->model_images = array_map(function (array $image) use ($copyFile): array {
+                        $primary = $copyFile($image['path']);
+                        if (isset($image['thumbnail'])) {
+                            $image['thumbnail'] = $image['thumbnail'] === $image['path'] ? $primary : $copyFile($image['thumbnail']);
+                        }
+                        $image['path'] = $primary;
+
+                        return $image;
+                    }, $source->modelImages());
+                }
+
+                $copy->save();
+                if ($source instanceof Plan) {
+                    $this->sync($locked, $copy, 'certificates', Certificate::class, $source->certificates()->pluck('certificates.id')->all());
+                } else {
+                    $this->sync($locked, $copy, 'plans', Plan::class, $source->plans()->pluck('plans.id')->all());
+                }
+                if ($locked->status === 'published') {
+                    app(CoursePublishing::class)->assertPublishable($locked);
+                }
+                Log::info('Registro do curso duplicado', ['school_id' => $locked->school_id, 'course_id' => $locked->id, 'record_type' => $source::class, 'source_id' => $source->id, 'record_id' => $copy->id, 'user_id' => auth()->id()]);
+
+                return $copy;
+            });
+        } catch (Throwable $exception) {
+            if ($settings instanceof SchoolStorageSetting && $created !== []) {
+                try {
+                    $storage->deleteUncommitted($course->school_id, $settings->version, $created);
+                } catch (Throwable) {
+                    Log::warning('Falha ao limpar arquivos de uma cópia incompleta', ['school_id' => $course->school_id]);
+                }
+            }
+            if ($exception instanceof MediaUnavailable) {
+                throw ValidationException::withMessages(['file' => MediaUnavailable::MESSAGE]);
+            }
+
+            throw $exception;
+        }
     }
 
     private function saveContent(Course $course, Content $content, array $data, array $material): void

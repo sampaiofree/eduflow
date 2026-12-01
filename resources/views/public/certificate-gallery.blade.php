@@ -19,57 +19,40 @@
         <div class="rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-600">Modelo temporariamente indisponível</div>
     @else
         <div @if($hasCarousel) role="group" aria-label="Imagens de {{ $certificate->title }}" @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)" @endif>
-            <div @class(['relative overflow-hidden bg-slate-50', 'aspect-[1.414] rounded-xl' => $sideBySide, 'aspect-[16/10] rounded-2xl' => !$sideBySide])>
-                @foreach($slides as $index => $slide)
-                    <div class="absolute inset-0" @if(!$loop->first) x-cloak @endif x-show="activeImage === {{ $index }}" x-data="courseImage">
+            @foreach($slides as $index => $slide)
+                <div @if(!$loop->first) x-cloak @endif x-show="activeImage === {{ $index }}" x-data="courseImage">
+                    <div class="relative aspect-[1.414]">
                         <button type="button" x-show="imageState !== 'failed'" :disabled="imageState !== 'ready'"
                             @click="openModel($refs.model, $refs.enlargedImage, $refs.image)"
-                            @class(['relative block size-full cursor-zoom-in', 'p-2' => $sideBySide])
+                            class="relative block size-full cursor-zoom-in"
                             aria-label="Ampliar {{ $hasCarousel ? $slide['label'] : 'modelo de '.$certificate->title }}">
-                            <img src="{{ $slide['url'] }}" data-full="{{ $slide['full'] }}" alt="{{ $slide['alt'] }}" loading="lazy" class="size-full object-contain"
+                            <img src="{{ $slide['url'] }}" data-full="{{ $slide['full'] }}" alt="{{ $slide['alt'] }}" loading="lazy" class="size-full object-contain drop-shadow-sm"
                                 x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()">
-                            <span @class(['absolute right-2 rounded-lg bg-white p-2 shadow-sm', 'top-2' => $hasCarousel, 'bottom-2' => !$hasCarousel]) aria-hidden="true"><i data-lucide="maximize" class="size-4"></i></span>
                         </button>
                         @include('public.image-loader')
                         <div x-cloak x-show="imageState === 'failed'" class="grid size-full place-items-center p-4 text-center text-sm text-slate-600">
                             Modelo temporariamente indisponível
                         </div>
                     </div>
-                @endforeach
-
-                @if($hasCarousel)
-                    <button type="button" x-cloak @click="step(-1)" aria-label="Imagem anterior"
-                        class="icon-button absolute top-1/2 left-2 -translate-y-1/2 rounded-full bg-white shadow-sm sm:left-3">
-                        <i data-lucide="chevron-left" aria-hidden="true"></i>
+                    <button type="button" x-show="imageState !== 'failed'" :disabled="imageState !== 'ready'"
+                        @click="openModel($refs.model, $refs.enlargedImage, $refs.image)"
+                        class="mx-auto mt-2 flex min-h-11 w-fit items-center justify-center gap-2 text-xs font-semibold text-brand-ink sm:text-sm"
+                        aria-label="Ampliar {{ $hasCarousel ? $slide['label'] : 'modelo de '.$certificate->title }}">
+                        <i data-lucide="maximize" class="size-4" aria-hidden="true"></i>
+                        Ampliar certificado
                     </button>
-                    <button type="button" x-cloak @click="step(1)" aria-label="Próxima imagem"
-                        class="icon-button absolute top-1/2 right-2 -translate-y-1/2 rounded-full bg-white shadow-sm sm:right-3">
-                        <i data-lucide="chevron-right" aria-hidden="true"></i>
-                    </button>
-                    <div x-cloak class="absolute inset-x-0 bottom-2 flex justify-center">
-                        <div class="flex items-center rounded-full bg-slate-900/70 px-1">
-                            @foreach($slides as $index => $slide)
-                                <button type="button" class="grid size-8 place-items-center rounded-full focus-visible:outline-white"
-                                    @click="activeImage = {{ $index }}" :aria-pressed="activeImage === {{ $index }}"
-                                    aria-label="Exibir imagem {{ $index + 1 }}">
-                                    <span class="size-2.5 rounded-full" :class="activeImage === {{ $index }} ? 'bg-white' : 'bg-white/50'" aria-hidden="true"></span>
-                                </button>
-                            @endforeach
-                        </div>
-                    </div>
-                @endif
-            </div>
+                </div>
+            @endforeach
 
             @if($hasCarousel)
-                <div @class(['mt-3 grid gap-2 sm:gap-3', 'grid-cols-2' => count($slides) === 2, 'grid-cols-3' => count($slides) > 2])>
+                <div class="mt-2 flex gap-3 overflow-x-auto py-1">
                     @foreach($slides as $index => $slide)
                         <button type="button" @click="activeImage = {{ $index }}" :aria-pressed="activeImage === {{ $index }}"
                             aria-label="Exibir {{ $slide['label'] }}"
-                            class="flex min-w-0 flex-col gap-1 text-center text-xs font-semibold sm:text-sm">
-                            <span class="block overflow-hidden rounded-xl border-2 bg-slate-50" :class="activeImage === {{ $index }} ? 'border-brand' : 'border-slate-200'">
-                                <img src="{{ $slide['url'] }}" alt="" loading="lazy" class="aspect-[2/1] w-full object-contain">
-                            </span>
+                            class="flex w-24 shrink-0 flex-col items-center gap-2 text-center text-xs font-semibold sm:w-28 sm:text-sm">
+                            <img src="{{ $slide['url'] }}" alt="" loading="lazy" class="aspect-[1.414] w-full object-contain">
                             <span class="w-full break-words leading-tight">{{ $slide['label'] }}</span>
+                            <span class="h-0.5 w-6 rounded-full" :class="activeImage === {{ $index }} ? 'bg-brand' : 'bg-transparent'" aria-hidden="true"></span>
                         </button>
                     @endforeach
                 </div>
