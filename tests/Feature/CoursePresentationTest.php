@@ -98,6 +98,28 @@ test('the course editor rejects an unsupported public model', function (): void 
     $this->assertDatabaseHas('courses', ['id' => $course->id, 'default_home_variant' => null]);
 });
 
+test('the course editor discourages browser autofill and preserves Meta settings when the token is blank', function (?string $pixelId, ?string $accessToken): void {
+    [$course] = managedCourse();
+    $course->update(['meta_pixel_id' => $pixelId, 'meta_access_token' => $accessToken]);
+    setAdminPanel();
+
+    $form = Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->assertSchemaStateSet(['meta_pixel_id' => $pixelId, 'meta_access_token' => null])
+        ->assertDontSee('saved-course-token');
+    $inputs = presentationDocument($form->html());
+
+    expect($inputs->query('//input[contains(@id, "meta_pixel_id")]')->item(0)?->getAttribute('autocomplete'))->toBe('off');
+    expect($inputs->query('//input[contains(@id, "meta_access_token")]')->item(0)?->getAttribute('autocomplete'))->toBe('new-password');
+
+    $form->fillForm(['description' => 'Dados atualizados'])->call('save')->assertHasNoFormErrors();
+
+    expect($course->fresh()->meta_access_token)->toBe($accessToken);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'meta_pixel_id' => $pixelId, 'description' => 'Dados atualizados']);
+})->with([
+    'unconfigured tracking' => [null, null],
+    'saved tracking settings' => ['123456789', 'saved-course-token'],
+]);
+
 test('the course editor can override the school plans and later inherit them again', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();

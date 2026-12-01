@@ -82,8 +82,10 @@ class CourseResource extends Resource
                 TextInput::make('conversion_texts.certificate')->label('Botão do certificado')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['certificate']),
             ])->columns(2)->columnSpanFull()->visibleOn('edit'),
             Section::make('Rastreamento')->schema([
-                TextInput::make('meta_pixel_id')->label('Pixel Meta do curso')->regex('/^[0-9]{5,25}$/')->maxLength(25),
+                TextInput::make('meta_pixel_id')->label('Pixel Meta do curso')->autocomplete('off')->regex('/^[0-9]{5,25}$/')->maxLength(25),
                 TextInput::make('meta_access_token')->label('Token da API de Conversões do curso')->password()->maxLength(1024)
+                    ->autocomplete('new-password')
+                    ->helperText('Preencha apenas para cadastrar ou substituir o token. Deixe em branco para manter o token salvo.')
                     ->formatStateUsing(fn (): ?string => null)->dehydrated(fn (?string $state): bool => filled($state)),
             ])->columns(2)->columnSpanFull()->visibleOn('edit'),
             Section::make('Apresentação')->schema([
