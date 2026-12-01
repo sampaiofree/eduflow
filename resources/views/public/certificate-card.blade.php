@@ -1,22 +1,21 @@
 @php($sideBySide = $certificateVariant === 'lado-a-lado')
 <article class="min-w-0" data-certificate-layout="{{ $certificateVariant }}">
+    <header class="mb-4 flex items-start gap-3">
+        @unless($sideBySide)
+            <div class="content-icon" aria-hidden="true"><i data-lucide="award"></i></div>
+        @endunless
+        <div class="min-w-0">
+            <h2 class="text-lg leading-tight font-bold">{{ $certificate->title }}</h2>
+            <p class="mt-2 text-sm font-semibold text-brand-ink {{ $sideBySide ? 'inline-block rounded-md bg-brand/10 px-2 py-1' : '' }}">{{ $certificate->hours }} horas</p>
+        </div>
+    </header>
+
     <div @class(['grid gap-4', 'sm:grid-cols-2 sm:gap-6' => $sideBySide])>
         @include('public.certificate-gallery', ['certificate' => $certificate, 'sideBySide' => $sideBySide])
 
-        <div class="min-w-0">
-            <div class="flex items-start gap-3">
-                @unless($sideBySide)
-                    <div class="content-icon" aria-hidden="true"><i data-lucide="award"></i></div>
-                @endunless
-                <div class="min-w-0">
-                    <h2 class="text-lg leading-tight font-bold">{{ $certificate->title }}</h2>
-                    <p class="mt-2 text-sm font-semibold text-brand-ink {{ $sideBySide ? 'inline-block rounded-md bg-brand/10 px-2 py-1' : '' }}">{{ $certificate->hours }} horas</p>
-                </div>
-            </div>
-            @if(filled($certificate->description))
-                <p class="mt-3 text-sm leading-relaxed whitespace-pre-line text-slate-600">{{ $certificate->description }}</p>
-            @endif
-        </div>
+        @if(filled($certificate->description))
+            <p class="min-w-0 text-sm leading-relaxed whitespace-pre-line text-slate-600">{{ $certificate->description }}</p>
+        @endif
     </div>
 
     @php($certificatePlanUrl = $url('planos', null, ['certificado' => $certificate->id]))
