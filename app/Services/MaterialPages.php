@@ -56,22 +56,30 @@ class MaterialPages
 
         $settings = null;
         $base = $this->files->prefix($course).'material-pages/'.Str::uuid();
-        $paths = ['image_path' => $base.'.webp', 'thumbnail_path' => $base.'-thumb.webp'];
+        $paths = [
+            'image_path' => $base.'.webp',
+            'thumbnail_path' => $base.'-thumb.webp',
+            'reading_path' => $encoded['reading'] === null ? null : $base.'-reading.webp',
+        ];
+        $files = array_filter($paths);
+        $variants = ['image_path' => 'image', 'thumbnail_path' => 'thumbnail', 'reading_path' => 'reading'];
         try {
-            $this->storage->serialized($course->school_id, function () use ($course, $encoded, $paths, &$settings): void {
+            $this->storage->serialized($course->school_id, function () use ($course, $encoded, $files, $variants, &$settings): void {
                 $settings = $this->storage->requireSettings($course->school_id);
                 $disk = $this->storage->disk($settings);
-                foreach (['image_path' => 'image', 'thumbnail_path' => 'thumbnail'] as $path => $variant) {
-                    if (! $this->storage->perform(fn () => $disk->put($paths[$path], $encoded[$variant], ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
+                foreach ($files as $variant => $path) {
+                    if (! $this->storage->perform(fn () => $disk->put($path, $encoded[$variants[$variant]], ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
                         throw new MediaUnavailable;
                     }
                 }
             });
         } catch (MediaUnavailable) {
-            try {
-                $this->storage->deleteUncommitted($course->school_id, $settings->version, array_values($paths));
-            } catch (Throwable $exception) {
-                report($exception);
+            if ($settings !== null) {
+                try {
+                    $this->storage->deleteUncommitted($course->school_id, $settings->version, array_values($files));
+                } catch (Throwable $exception) {
+                    report($exception);
+                }
             }
             throw $this->invalid(MediaUnavailable::MESSAGE);
         }
@@ -88,6 +96,58 @@ class MaterialPages
     public function previewPath(Course $course, string $token): ?string
     {
         return $this->ticket($course, $token, $this->storage->settings($course->school_id))['thumbnail_path'] ?? null;
+    }
+
+    public function optimizeReadingPage(ContentPage $page): bool
+    {
+        $course = $page->content?->course;
+        if (! $course || $page->reading_path !== null) {
+            return false;
+        }
+
+        $prefix = $this->files->prefix($course);
+        if ($page->school_id !== $course->school_id || ! $this->storage->authorizedPath($page->image_path, $prefix)) {
+            throw new MediaUnavailable;
+        }
+
+        $settings = $this->storage->requireSettings($course->school_id);
+        $disk = $this->storage->disk($settings);
+        $stream = $this->storage->perform(fn () => $disk->readStream($page->image_path));
+        if (! is_resource($stream)) {
+            throw new MediaUnavailable;
+        }
+        try {
+            $limit = (int) config('eduflow.image_max_kb') * 1024;
+            $bytes = stream_get_contents($stream, $limit + 1);
+        } finally {
+            fclose($stream);
+        }
+        if (! is_string($bytes) || strlen($bytes) > $limit) {
+            throw new MediaUnavailable;
+        }
+
+        $reading = $this->encoder->encodeReadingPage($bytes);
+        if ($reading === null) {
+            return false;
+        }
+
+        return $this->storage->serialized($course->school_id, function () use ($page, $course, $settings, $disk, $prefix, $reading): bool {
+            $current = ContentPage::whereKey($page->id)->where('image_path', $page->image_path)->whereNull('reading_path')
+                ->whereRelation('content', 'status', 'published');
+            if (! $current->exists()) {
+                return false;
+            }
+            if ($this->storage->settings($course->school_id)?->version !== $settings->version) {
+                throw new MediaUnavailable;
+            }
+
+            $path = $prefix.'material-pages/'.Str::uuid().'-reading.webp';
+            if (! $this->storage->perform(fn () => $disk->put($path, $reading, ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
+                throw new MediaUnavailable;
+            }
+
+            return $current->update(['reading_path' => $path]) === 1;
+        });
     }
 
     /** @param list<array{id?: int, token?: string}> $rows */
@@ -119,7 +179,7 @@ class MaterialPages
                     throw $this->invalid('Uma das imagens expirou ou já foi usada. Reenvie a página para continuar.');
                 }
                 $staged[$ticket['image_path']] = true;
-                $page->fill(array_intersect_key($ticket, array_flip(['image_path', 'thumbnail_path', 'original_filename', 'width', 'height'])));
+                $page->fill(array_intersect_key($ticket, array_flip(['image_path', 'thumbnail_path', 'reading_path', 'original_filename', 'width', 'height'])) + ['reading_path' => null]);
             }
             $page->sort_order = $index + 1;
             $changed = $changed || ! $page->exists || $page->isDirty();
@@ -149,7 +209,8 @@ class MaterialPages
 
         $prefix = $this->files->prefix($course).'material-pages/';
         if (! $this->storage->authorizedPath($ticket['image_path'] ?? null, $prefix)
-            || ! $this->storage->authorizedPath($ticket['thumbnail_path'] ?? null, $prefix)) {
+            || ! $this->storage->authorizedPath($ticket['thumbnail_path'] ?? null, $prefix)
+            || (isset($ticket['reading_path']) && ! $this->storage->authorizedPath($ticket['reading_path'], $prefix))) {
             return null;
         }
 

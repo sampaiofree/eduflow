@@ -2,6 +2,9 @@ import { readerFullscreen, restorePage, savePage } from './material-reader.js';
 
 const minZoom = 1;
 const maxZoom = 3;
+const detailZoom = 1.5;
+const readingTimeout = 12_000;
+const originalTimeout = 25_000;
 
 async function fetchPage(url, signal, priority) {
     const response = await fetch(url, { signal, priority, cache: 'no-store', credentials: 'same-origin' });
@@ -22,6 +25,23 @@ async function decodeImage(url, signal) {
     }
 }
 
+async function withDeadline(controller, timeout, operation) {
+    const { signal } = controller;
+    signal.throwIfAborted();
+    let abort;
+    const cancelled = new Promise((_, reject) => {
+        abort = () => reject(signal.reason);
+        signal.addEventListener('abort', abort, { once: true });
+    });
+    const timer = setTimeout(() => controller.abort(), timeout);
+    try {
+        return await Promise.race([cancelled, operation(signal)]);
+    } finally {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', abort);
+    }
+}
+
 function centerOf(first, second) {
     return { x: (first.clientX + second.clientX) / 2, y: (first.clientY + second.clientY) / 2 };
 }
@@ -37,6 +57,7 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
     let generation = 0;
     let gesture;
     let pinch;
+    let detail;
 
     function evict(page) {
         const entry = entries.get(page);
@@ -52,13 +73,21 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
         }
     }
 
+    function discardDetail() {
+        if (!detail) return;
+        detail.controller.abort();
+        if (detail.url) URL.revokeObjectURL(detail.url);
+        detail = undefined;
+    }
+
     function prepare(page, priority) {
         const cached = entries.get(page);
-        if (cached && (priority !== 'high' || cached.priority === 'high' || cached.url)) return cached;
-        if (cached) evict(page);
+        if (cached) return cached;
+
+        const { url, detailUrl } = config.pages[page - 1];
         const controller = new AbortController();
-        const entry = { controller, priority, url: null };
-        entry.loaded = load(config.pages[page - 1], controller.signal, priority).then(blob => {
+        const entry = { controller, timeout: detailUrl ? readingTimeout : originalTimeout, url: null };
+        entry.loaded = withDeadline(controller, entry.timeout, signal => load(url, signal, priority)).then(blob => {
             controller.signal.throwIfAborted();
             entry.url = URL.createObjectURL(blob);
             return entry.url;
@@ -68,6 +97,24 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
         });
         entries.set(page, entry);
         return entry;
+    }
+
+    async function loadDetail(page, image) {
+        const { detailUrl } = config.pages[page - 1];
+        if (!detailUrl || detail) return;
+
+        const entry = detail = { controller: new AbortController(), url: null };
+        try {
+            await withDeadline(entry.controller, originalTimeout, async signal => {
+                const blob = await load(detailUrl, signal, 'high');
+                signal.throwIfAborted();
+                entry.url = URL.createObjectURL(blob);
+                await decode(entry.url, signal);
+            });
+            if (detail === entry) image.src = entry.url;
+        } catch {
+            if (detail === entry) discardDetail();
+        }
     }
 
     return {
@@ -88,14 +135,17 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
             this.error = false;
             this.loading = true;
             image.removeAttribute('src');
+            discardDetail();
             retainWindow(page, this.total);
 
             try {
                 if (!this.total) throw new Error('Apostila sem páginas.');
                 const entry = prepare(page, 'high');
-                const url = await entry.loaded;
-                if (current !== generation) return;
-                await decode(url, entry.controller.signal);
+                const url = await withDeadline(entry.controller, entry.timeout, async signal => {
+                    const url = await entry.loaded;
+                    if (current === generation) await decode(url, signal);
+                    return url;
+                });
                 if (current !== generation) return;
                 image.src = url;
                 this.pageReady = true;
@@ -135,11 +185,15 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
             const destination = target ?? anchor;
             const x = (anchor.x - bounds.left) / bounds.width;
             const y = (anchor.y - bounds.top) / bounds.height;
+            const previousZoom = this.zoom;
             this.zoom = Math.min(maxZoom, Math.max(minZoom, value));
             sheet.style.width = (this.zoom * 100) + '%';
             const resized = sheet.getBoundingClientRect();
             stage.scrollLeft += resized.left + x * resized.width - destination.x;
             stage.scrollTop += resized.top + y * resized.height - destination.y;
+            if (previousZoom < detailZoom && this.zoom >= detailZoom) {
+                void loadDetail(this.page, this.$refs.image);
+            }
         },
         listenForGestures(signal) {
             const stage = this.$refs.stage;
@@ -193,6 +247,7 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
             generation++;
             events?.abort();
             fullscreen?.destroy();
+            discardDetail();
             for (const page of entries.keys()) evict(page);
         },
     };

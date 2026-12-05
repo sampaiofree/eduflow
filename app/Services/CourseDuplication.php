@@ -31,7 +31,7 @@ class CourseDuplication
                 $copy->cover_path = null;
                 $copy->requires_commercial_review = true;
                 $copy->save();
-                $copyFile = function (?string $path) use ($source, $copy, $files, $storage, &$settings, &$created): ?string {
+                $copyFile = function (?string $path, bool $optional = false) use ($source, $copy, $files, $storage, &$settings, &$created): ?string {
                     if (! $path) {
                         return null;
                     }
@@ -41,6 +41,9 @@ class CourseDuplication
 
                     $settings ??= $storage->requireSettings($source->school_id);
                     $disk = $storage->disk($settings);
+                    if ($optional && ! $storage->perform(fn () => $disk->fileExists($path))) {
+                        return null;
+                    }
                     $new = $files->prefix($copy).'copies/'.Str::uuid().'.'.pathinfo($path, PATHINFO_EXTENSION);
                     $created[] = $new;
                     if (! $storage->perform(fn () => $disk->copy($path, $new))) {
@@ -71,6 +74,7 @@ class CourseDuplication
                         $pageCopy = $page->replicate();
                         $pageCopy->image_path = $copyFile($page->image_path);
                         $pageCopy->thumbnail_path = $page->thumbnail_path === $page->image_path ? $pageCopy->image_path : $copyFile($page->thumbnail_path);
+                        $pageCopy->reading_path = $copyFile($page->reading_path, optional: true);
                         $item->pages()->save($pageCopy);
                     }
                     if ($item->status !== $content->status) {

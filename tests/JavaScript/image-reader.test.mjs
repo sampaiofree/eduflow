@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createImageReader } from '../../resources/js/image-reader.js';
 
-function readerHarness({ saved, blocked = false, load, decode } = {}) {
+function readerHarness({ saved, blocked = false, pages = Array.from({ length: 24 }, (_, i) => ({ url: '/' + (i + 1) })), load, decode } = {}) {
     const requests = [];
     const gestures = new Map();
     const classes = new Set();
@@ -16,7 +16,7 @@ function readerHarness({ saved, blocked = false, load, decode } = {}) {
         addEventListener() {},
         removeEventListener() {},
     } };
-    const reader = createImageReader({ key: 'reading:2', pages: Array.from({ length: 24 }, (_, i) => '/' + (i + 1)) }, (url, signal, priority) => {
+    const reader = createImageReader({ key: 'reading:2', pages }, (url, signal, priority) => {
         requests.push({ url, signal, priority });
         return load?.(url, signal, priority) ?? Promise.resolve(new Blob([url], { type: 'image/webp' }));
     }, decode ?? (async () => {}));
@@ -94,6 +94,114 @@ test('a failed page preserves the last successful position and can be retried', 
     await h.reader.retry();
     assert.equal(h.reader.error, false);
     assert.equal(h.storage.get('reading:2'), '2');
+    h.reader.destroy();
+});
+
+test('turning to a page already downloading reuses the in-flight request', async () => {
+    const nextPage = Promise.withResolvers();
+    const h = readerHarness({
+        pages: [{ url: '/1' }, { url: '/2' }],
+        load: url => url === '/2' ? nextPage.promise : undefined,
+    });
+    await h.reader.init();
+
+    const turn = h.reader.go(2);
+    assert.equal(h.requests.filter(request => request.url === '/2').length, 1);
+    assert.equal(h.requests.find(request => request.url === '/2').signal.aborted, false);
+    nextPage.resolve(new Blob(['page 2']));
+    await turn;
+
+    assert.equal(h.reader.pageReady, true);
+    assert.equal(h.storage.get('reading:2'), '2');
+    h.reader.destroy();
+});
+
+test('a stalled reading image times out and can be retried', async context => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const stalled = Promise.withResolvers();
+    let fail = true;
+    const h = readerHarness({
+        pages: [{ url: '/reading', detailUrl: '/original' }],
+        load: () => fail ? stalled.promise : undefined,
+    });
+
+    const loading = h.reader.init();
+    context.mock.timers.tick(12_000);
+    await loading;
+
+    assert.equal(h.requests[0].signal.aborted, true);
+    assert.equal(h.reader.loading, false);
+    assert.equal(h.reader.error, true);
+    fail = false;
+    await h.reader.retry();
+    stalled.resolve(new Blob(['too late']));
+    assert.equal(h.reader.error, false);
+    assert.equal(h.reader.pageReady, true);
+    h.reader.destroy();
+});
+
+test('zoom requests the original once and keeps the light image visible until the original is decoded', async () => {
+    const decoding = Promise.withResolvers();
+    const decodeStarted = Promise.withResolvers();
+    let detailUrl;
+    let decodeCount = 0;
+    const h = readerHarness({
+        pages: [{ url: '/reading', detailUrl: '/original' }],
+        decode: imageUrl => {
+            if (++decodeCount === 2) {
+                detailUrl = imageUrl;
+                decodeStarted.resolve();
+                return decoding.promise;
+            }
+        },
+    });
+    await h.reader.init();
+    const readingUrl = h.image.src;
+
+    h.reader.setZoom(1.4);
+    assert.deepEqual(h.requests.map(request => request.url), ['/reading']);
+    h.reader.setZoom(1.5);
+    h.reader.setZoom(2.5);
+    await decodeStarted.promise;
+
+    assert.deepEqual(h.requests.map(request => request.url), ['/reading', '/original']);
+    assert.equal(h.image.src, readingUrl);
+    assert.equal(h.reader.loading, false);
+    decoding.resolve();
+    await new Promise(setImmediate);
+    assert.equal(h.image.src, detailUrl);
+    h.reader.destroy();
+});
+
+test('a stalled original leaves the light image readable and a late original cannot replace another page', async context => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const originals = [Promise.withResolvers(), Promise.withResolvers()];
+    let attempts = 0;
+    const h = readerHarness({
+        pages: [{ url: '/reading', detailUrl: '/original' }, { url: '/next' }],
+        load: url => url === '/original' ? originals[attempts++].promise : undefined,
+    });
+    await h.reader.init();
+    const readingUrl = h.image.src;
+
+    h.reader.setZoom(2);
+    context.mock.timers.tick(25_000);
+    await new Promise(setImmediate);
+
+    assert.equal(h.image.src, readingUrl);
+    assert.equal(h.reader.error, false);
+    assert.equal(h.requests.find(request => request.url === '/original').signal.aborted, true);
+    h.reader.setZoom(1);
+    h.reader.setZoom(2);
+    await h.reader.go(2);
+    const nextUrl = h.image.src;
+    originals[0].resolve(new Blob(['timed out']));
+    originals[1].resolve(new Blob(['old page']));
+    await new Promise(setImmediate);
+
+    assert.equal(attempts, 2);
+    assert.equal(h.image.src, nextUrl);
+    assert.equal(h.reader.pageReady, true);
     h.reader.destroy();
 });
 

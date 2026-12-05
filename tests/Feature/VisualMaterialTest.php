@@ -38,6 +38,18 @@ function createVisualMaterial(Course $course, array $attributes = []): Content
     ] + stageVisualPages($course, ['1.png', '2.jpg', '10.png']));
 }
 
+function createDetailedVisualMaterial(Course $course): Content
+{
+    $edition = (string) Str::uuid();
+    $file = UploadedFile::fake()->createWithContent('detalhes.png', file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
+    $staged = app(MaterialPages::class)->stage($course, null, $edition, $file);
+
+    return app(CourseRecordWriter::class)->save($course, Content::class, [
+        'type' => 'pdf', 'material_format' => 'images', 'access_level' => 'public', 'title' => 'Apostila detalhada', 'status' => 'published',
+        'material_pages' => [['token' => $staged['token']]], 'material_edition' => $edition,
+    ]);
+}
+
 test('the course administration previews individual failures and saves a naturally ordered visual booklet', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
@@ -312,41 +324,110 @@ test('a private page uses school registration and an authorized preview without 
     $publicBase = [$course->school->slug, $course->slug];
     $reader = route('public.course', [...$publicBase, 'apostilas', $material->id]);
     $pageUrl = visualPageUrl($course, $material, $page);
+    $readingUrl = visualPageUrl($course, $material, $page, ['tamanho' => 'leitura']);
     $this->get(route('public.course', [...$publicBase, 'apostilas']))->assertSeeInOrder(['Fundamentos', $pdf->title, $material->title]);
     $this->get($reader)->assertOk()->assertDontSee(['imageReader', $pageUrl, $page->image_path], false);
     $this->get($pageUrl)->assertNotFound();
+    $this->get($readingUrl)->assertNotFound();
     $this->get($reader.'?fragmento=barra')->assertNotFound();
 
-    $this->get(visualPageUrl($otherCourse, $material, $page))->assertNotFound();
+    $this->get(visualPageUrl($otherCourse, $material, $page, ['tamanho' => 'leitura']))->assertNotFound();
     $registration = $this->postJson(route('public.registration.store', $publicBase), ['name' => 'Visitante', 'whatsapp' => '(62) 9577-2922']);
     $registration->assertOk()->assertJsonPath('unlocked.pdf', 1);
     $name = 'eduflow_access_'.$course->school_id;
     $this->withCookie($name, $registration->getCookie($name)->getValue());
     $this->get($reader)->assertOk()->assertSee('imageReader', false)->assertDontSee([$page->image_path, '<nav class="bottom-navigation"'], false);
     $this->get($pageUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertStreamedContent(schoolMediaDisk($course)->get($page->image_path));
+    $this->get($readingUrl)->assertOk()->assertStreamedContent(schoolMediaDisk($course)->get($page->reading_path ?? $page->image_path));
     $this->get($reader.'?fragmento=barra')->assertOk()->assertDontSee(['imageReader', 'data-register'], false);
     $course->refresh()->update(['status' => 'draft']);
     $this->get($pageUrl)->assertNotFound();
+});
+
+test('the reader serves a smaller WebP and falls back to the original when the reading image is missing', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $material = createDetailedVisualMaterial($course);
+    $course->update(['status' => 'published']);
+    $page = $material->pages()->sole();
+    $disk = schoolMediaDisk($course);
+    expect($page->reading_path)->not->toBeNull();
+    $reading = $disk->get($page->reading_path);
+    $original = $disk->get($page->image_path);
+    $detailUrl = visualPageUrl($course, $material, $page);
+    $readingUrl = visualPageUrl($course, $material, $page, ['v' => $material->file_version, 'tamanho' => 'leitura']);
+
+    expect(strlen($reading))->toBeLessThan(strlen($original));
+    expect(getimagesizefromstring($reading))->toMatchArray([0 => 1672, 1 => 941, 'mime' => 'image/webp']);
+    $response = $this->get(route('public.course', [$course->school->slug, $course->slug, 'apostilas', $material->id]))
+        ->assertOk()->assertDontSee($page->reading_path, false);
+    expect($response->viewData('materialReader')['pages'])->toBe([['url' => $readingUrl, 'detailUrl' => $detailUrl]]);
+    $this->get($readingUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertHeader('Cache-Control', 'no-store, private')->assertStreamedContent($reading);
+    $this->get($detailUrl)->assertOk()->assertStreamedContent($original);
+    $this->get(visualPageUrl($course, $material, $page, ['v' => $material->file_version + 1, 'tamanho' => 'leitura']))->assertNotFound();
+
+    $disk->delete($page->reading_path);
+    $this->get($readingUrl)->assertOk()->assertStreamedContent($original);
+});
+
+test('backfilling a booklet is scoped, resumes after a failed page and preserves its revision', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $material = createDetailedVisualMaterial($course);
+    $successful = $material->pages()->sole();
+    $successful->update(['reading_path' => null]);
+    $failing = ContentPage::factory()->for($material)->create(['sort_order' => 2]);
+    $unrelated = ContentPage::factory()->for(createVisualMaterial($course))->create();
+    $disk = schoolMediaDisk($course);
+    $disk->delete($failing->image_path);
+    $options = ['--material' => $material->id];
+
+    $this->artisan('eduflow:optimize-material-pages', $options + ['--dry-run' => true])
+        ->expectsOutput('2 páginas elegíveis.')->assertSuccessful();
+    expect($successful->fresh()->reading_path)->toBeNull();
+
+    $this->artisan('eduflow:optimize-material-pages', $options)->assertFailed();
+    $readingPath = $successful->fresh()->reading_path;
+    expect($readingPath)->not->toBeNull();
+    $disk->assertExists($readingPath);
+    expect($failing->fresh()->reading_path)->toBeNull();
+
+    $disk->copy($successful->image_path, $failing->image_path);
+    $this->artisan('eduflow:optimize-material-pages', $options)->assertSuccessful();
+    expect($failing->fresh()->reading_path)->not->toBeNull();
+    expect($successful->fresh()->reading_path)->toBe($readingPath);
+    expect($unrelated->fresh()->reading_path)->toBeNull();
+    expect($material->fresh()->file_version)->toBe($material->file_version);
+    expect($material->pages()->pluck('id')->all())->toBe([$successful->id, $failing->id]);
 });
 
 test('duplication copies pages in order and pruning preserves referenced variants', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $original = createVisualMaterial($course);
-    $copy = app(CourseDuplication::class)->duplicate($course)->contents()->sole();
     $originalPages = $original->pages()->get();
+    $disk = schoolMediaDisk($course);
+    $reading = $originalPages->first()->image_path.'-reading.webp';
+    $disk->copy($originalPages->first()->image_path, $reading);
+    $originalPages->first()->update(['reading_path' => $reading]);
+    $originalPages->last()->update(['reading_path' => $originalPages->last()->image_path.'-missing.webp']);
+    $copy = app(CourseDuplication::class)->duplicate($course)->contents()->sole();
     $copyPages = $copy->pages()->get();
 
     expect($copyPages->pluck('original_filename')->all())->toBe(['1.png', '2.jpg', '10.png']);
     expect($copyPages->first()->id)->not->toBe($originalPages->first()->id);
     expect($copyPages->first()->image_path)->not->toBe($originalPages->first()->image_path);
-    $disk = schoolMediaDisk($course);
+    expect($copyPages->first()->reading_path)->not->toBe($reading);
+    expect($disk->get($copyPages->first()->reading_path))->toBe($disk->get($reading));
+    expect($copyPages->last()->reading_path)->toBeNull();
     $orphan = app(CourseFiles::class)->prefix($course).'material-pages/orphan.webp';
     $disk->copy($originalPages->first()->image_path, $orphan);
     touch($disk->path($orphan), now()->subDays(2)->timestamp);
     touch($disk->path($copyPages->first()->thumbnail_path), now()->subDays(2)->timestamp);
+    touch($disk->path($copyPages->first()->reading_path), now()->subDays(2)->timestamp);
     $this->artisan('eduflow:prune-files')->assertSuccessful();
     $disk->assertMissing($orphan);
     $disk->assertExists($copyPages->first()->thumbnail_path);
+    $disk->assertExists($copyPages->first()->reading_path);
     $disk->assertExists($originalPages->first()->image_path);
 });

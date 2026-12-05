@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 class PublicAssetController extends Controller
 {
@@ -82,7 +83,16 @@ class PublicAssetController extends Controller
     {
         $material = $this->material($request, $course, $content, 'images', $preview);
         $record = $material->pages()->whereKey($page)->where('school_id', $course->school_id)->first();
-        $path = $preview && $request->query('tamanho') === 'miniatura' ? $record?->thumbnail_path : $record?->image_path;
+        $size = $request->query('tamanho');
+        if ($size === 'leitura' && $record?->reading_path !== null) {
+            try {
+                return $this->webp($request, $course, $record->reading_path);
+            } catch (NotFoundHttpException) {
+                return $this->webp($request, $course, $record->image_path);
+            }
+        }
+
+        $path = $preview && $size === 'miniatura' ? $record?->thumbnail_path : $record?->image_path;
 
         return $this->webp($request, $course, $path);
     }

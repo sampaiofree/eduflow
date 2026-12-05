@@ -20,7 +20,7 @@ class CourseImageEncoder
         return $versions;
     }
 
-    /** @return array{image: string, thumbnail: string, width: int, height: int} */
+    /** @return array{image: string, thumbnail: string, reading: ?string, width: int, height: int} */
     public function encodePage(string $bytes): array
     {
         [$image, $type] = $this->decode($bytes, (int) config('eduflow.material_max_pixels'), (int) config('eduflow.material_max_dimension'));
@@ -36,7 +36,32 @@ class CourseImageEncoder
             throw ValidationException::withMessages(['file' => 'A página otimizada ainda excede o tamanho permitido.']);
         }
 
-        return ['image' => $encoded, 'thumbnail' => $this->webp($this->resize($image, 320), 82), 'width' => imagesx($image), 'height' => imagesy($image)];
+        return [
+            'image' => $encoded,
+            'thumbnail' => $this->webp($this->resize($image, 320), 82),
+            'reading' => $this->readingVariant($image, strlen($encoded)),
+            'width' => imagesx($image),
+            'height' => imagesy($image),
+        ];
+    }
+
+    public function encodeReadingPage(string $bytes): ?string
+    {
+        [$image] = $this->decode($bytes, (int) config('eduflow.material_max_pixels'), (int) config('eduflow.material_max_dimension'));
+
+        return $this->readingVariant($image, strlen($bytes));
+    }
+
+    private function readingVariant(GdImage $image, int $originalSize): ?string
+    {
+        $limit = 1920;
+        if (max(imagesx($image), imagesy($image)) > $limit) {
+            $image = $this->resize($image, $limit);
+        }
+
+        $bytes = $this->webp($image, 87);
+
+        return strlen($bytes) < $originalSize ? $bytes : null;
     }
 
     /** @return array{GdImage, int} */

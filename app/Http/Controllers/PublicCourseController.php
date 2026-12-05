@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Certificate;
+use App\Models\ContentPage;
 use App\Models\Course;
 use App\Models\School;
 use App\Services\CourseAccess;
@@ -127,11 +128,17 @@ class PublicCourseController extends Controller
             $version = ['v' => $item->file_version];
             $materialReader = ['key' => 'reading:v1:'.$course->school_id.':'.$course->id.':'.$item->id.':'.$item->file_version];
             if ($item->material_format === 'images') {
-                $materialReader['pages'] = $item->pages()->pluck('id')->map(function (int $page) use ($course, $item, $preview, $version): string {
-                    $parameters = ['content' => $item->id, 'page' => $page] + $version;
+                $route = $preview ? 'preview.material.page' : 'public.material.page';
+                $parameters = ($preview ? ['course' => $course] : ['school' => $course->school->slug, 'course' => $course->slug])
+                    + ['content' => $item->id] + $version;
+                $materialReader['pages'] = $item->pages()->get(['id', 'reading_path'])->map(function (ContentPage $page) use ($route, $parameters): array {
+                    $pageParameters = ['page' => $page->id] + $parameters;
+                    $original = route($route, $pageParameters);
 
-                    return $preview ? route('preview.material.page', ['course' => $course] + $parameters)
-                        : route('public.material.page', ['school' => $course->school->slug, 'course' => $course->slug] + $parameters);
+                    return $page->reading_path === null ? ['url' => $original] : [
+                        'url' => route($route, $pageParameters + ['tamanho' => 'leitura']),
+                        'detailUrl' => $original,
+                    ];
                 })->all();
             } else {
                 $materialReader['url'] = $asset('pdf', $item->id, $version);
