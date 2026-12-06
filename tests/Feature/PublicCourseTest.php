@@ -30,7 +30,7 @@ test('a plan only course opens the first eligible section without a visitor logi
     $plan = Plan::factory()->for($course)->active()->create();
     app(CoursePublishing::class)->publish($course);
     $this->get(courseUrl($course))->assertRedirect(courseUrl($course, 'planos'));
-    $this->get(courseUrl($course, 'planos'))->assertOk()->assertSee($plan->name)->assertSee(route('public.checkout', [$course->school->slug, $course->slug, $plan->id]))->assertDontSee('site-login')->assertDontSee('commercial-bar', false);
+    $this->get(courseUrl($course, 'planos'))->assertOk()->assertSee($plan->name)->assertSee(route('public.checkout', [$course->school->slug, $course->slug, $plan->id]))->assertDontSee('site-login')->assertDontSee('commercial-bar', false)->assertDontSee('data-course-tab="apresentacao"', false);
     $this->get(courseUrl($course, 'aulas'))->assertRedirect(courseUrl($course, 'planos'));
 });
 test('school branding is rendered from the course owner and user text is escaped', function (): void {

@@ -45,10 +45,6 @@ class CourseAccess
 
     public function material(Content $content, Course $course, bool $registered): bool
     {
-        if ($course->requiresStudyRegistration() && ! $registered) {
-            return false;
-        }
-
         return $content->access_level === 'public'
             || ($content->access_level === 'registered' && (! $course->acceptsRegistration() || $registered));
     }

@@ -21,9 +21,9 @@ class CoursePublishing
         if (! $course->presentation_enabled && $course->capture_enabled && ! $published->contains('access_level', 'registered')) {
             $errors['capture_enabled'] = 'Para ativar a captação, publique um material após cadastro.';
         }
-        if ($course->presentation_enabled && ! $course->registration_required && $published->isEmpty()
+        if ($course->presentation_enabled && $published->isEmpty()
             && $active->isNotEmpty() && ! app(CourseAccess::class)->offers($course, false)) {
-            $errors['offers_visibility'] = 'Mostre as ofertas imediatamente ou exija cadastro para entrar no curso.';
+            $errors['offers_visibility'] = 'Mostre as ofertas imediatamente para disponibilizar os planos.';
         }
         foreach ($active as $plan) {
             app(CourseRecordWriter::class)->validateRecord($plan);

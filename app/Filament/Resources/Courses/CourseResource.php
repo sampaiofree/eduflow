@@ -91,12 +91,6 @@ class CourseResource extends Resource
             ])->columns(2)->columnSpanFull()->visibleOn('edit'),
             Section::make('Apresentação')->schema([
                 Toggle::make('presentation_enabled')->label('Ativar apresentação')->default(false)->live(),
-                Select::make('registration_display')->label('Formulário')->options(['inline' => 'Aparente', 'button' => 'Pelo botão'])->default('button')->required()
-                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled') && (bool) $get('registration_required')),
-                Toggle::make('registration_required')->label('Exigir cadastro para estudar')->default(false)->live()
-                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
-                Toggle::make('presentation_show_plans')->label('Exibir guia Planos')->default(false)
-                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
                 Textarea::make('presentation_description')->label('Descrição comercial')->maxLength(3000)->columnSpanFull()
                     ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
                 TextInput::make('presentation_video_url')->label('Vídeo de apresentação')->url()->maxLength(2048)

@@ -125,7 +125,7 @@ class CourseAnalytics extends TableWidget
 
     private static function presentationOptions(): array
     {
-        $options = ['off' => 'Desativada'];
+        $options = ['off' => 'Desativada', 'vitrine.shared' => 'Vitrine · barras do curso'];
         foreach (['B', 'C', 'vitrine'] as $style) {
             foreach (['inline' => 'aparente', 'button' => 'por botão'] as $display => $displayLabel) {
                 foreach (['required' => 'obrigatório', 'optional' => 'opcional'] as $required => $requiredLabel) {

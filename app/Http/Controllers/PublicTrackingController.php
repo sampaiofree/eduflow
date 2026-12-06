@@ -46,12 +46,9 @@ class PublicTrackingController extends Controller
         $subject = $data['subject'] ?? null;
         $registered = $access->leadId($request, $record) !== null;
         $presentation = ($data['surface'] ?? 'study') === 'presentation';
-        $studyAllowed = ! $record->requiresStudyRegistration() || $registered;
-        $offers = $presentation
-            ? $record->showsPresentationPlans()
-            : ($studyAllowed && $access->offers($record, $registered));
+        $offers = $access->offers($record, $registered);
         $valid = match ($data['event_type']) {
-            'pdf_open', 'video_open', 'premium_click' => ($data['event_type'] === 'premium_click' && $presentation || $studyAllowed && ! $presentation) && (function () use ($record, $data, $subject, $access, $registered): bool {
+            'pdf_open', 'video_open', 'premium_click' => ($data['event_type'] === 'premium_click' && $presentation || ! $presentation) && (function () use ($record, $data, $subject, $access, $registered): bool {
                 $content = $record->contents()->where('status', 'published')->find($subject);
                 if ($data['event_type'] === 'premium_click') {
                     return $content?->access_level === 'paid';
@@ -59,12 +56,12 @@ class PublicTrackingController extends Controller
 
                 return $content?->type === ($data['event_type'] === 'pdf_open' ? 'pdf' : 'video') && $access->material($content, $record, $registered);
             })(),
-            'certificate_click' => ($presentation ? $offers : $studyAllowed) && $record->certificates()->where('status', 'published')->whereHas('plans', fn ($plans) => $plans->where('status', 'active')->where('plans.course_id', $record->id))->whereKey($subject)->exists(),
+            'certificate_click' => ($presentation ? $offers : true) && $record->certificates()->where('status', 'published')->whereHas('plans', fn ($plans) => $plans->where('status', 'active')->where('plans.course_id', $record->id))->whereKey($subject)->exists(),
             'checkout_click' => $offers && $record->plans()->where('status', 'active')->whereNotNull('checkout_url')->whereKey($subject)->exists(),
             'plans_view' => $offers && $record->plans()->where('status', 'active')->exists(),
             'registration_open' => $record->acceptsRegistration() && ! $registered,
             'presentation_view' => $presentation && $record->presentation_enabled,
-            'study_enter' => ! $presentation && $record->presentation_enabled && $studyAllowed,
+            'study_enter' => ! $presentation && $record->presentation_enabled,
             default => true,
         };
         abort_unless($valid, 422);
@@ -77,9 +74,7 @@ class PublicTrackingController extends Controller
     {
         $record = $access->resolve($school, $course);
         $registered = $access->leadId($request, $record) !== null;
-        $available = $request->routeIs('public.presentation.checkout')
-            ? $record->showsPresentationPlans()
-            : ((! $record->requiresStudyRegistration() || $registered) && $access->offers($record, $registered));
+        $available = $access->offers($record, $registered);
         abort_unless($available, 404, '', ['Cache-Control' => 'private, no-store']);
         $offer = $record->plans()->where('status', 'active')->whereKey($plan)->firstOrFail();
         $destination = $offer->checkout_url;

@@ -208,12 +208,21 @@
     @endif
     @include('public.course-legal-footer')
 </main>
+@endif
+@php($navigationTabs = $tabs)
 <div id="course-bar" class="site-footer">
     @include('public.course-bar')
-    @if(!$item && $tabs)
-        <nav class="bottom-navigation" aria-label="Seções do curso"><div class="page-width grid" style="grid-template-columns: repeat({{ count($tabs) }}, minmax(0,1fr));">
-            @foreach($tabs as $key => $label)<a data-course-tab="{{ $key }}" href="{{ $url($key) }}" @if($tab === $key) aria-current="page" @endif class="nav-item {{ $tab === $key ? 'is-active' : '' }}"><i data-lucide="{{ ['apostilas'=>'book-open','aulas'=>'circle-play','certificados'=>'award','planos'=>'layers'][$key] }}"></i><span>{{ $label }}</span></a>@endforeach
-        </div></nav>
+    @if(!$presentation && !$item && $navigationTabs)
+        @php($navigationIcons = ['apostilas' => 'book-open', 'aulas' => 'circle-play', 'certificados' => 'award', 'planos' => 'layers'])
+        <nav class="bottom-navigation" aria-label="Seções do curso">
+            <div class="page-width grid" style="grid-template-columns: repeat({{ count($navigationTabs) }}, minmax(0,1fr));">
+                @foreach($navigationTabs as $key => $label)
+                    <a data-course-tab="{{ $key }}" href="{{ $url($key) }}" @if($tab === $key) aria-current="page" @endif @class(['nav-item', 'is-active' => $tab === $key])>
+                        <i data-lucide="{{ $navigationIcons[$key] }}" aria-hidden="true"></i><span>{{ $label }}</span>
+                    </a>
+                @endforeach
+            </div>
+        </nav>
     @endif
 </div>
 <div id="course-navigation-status" role="status" class="pointer-events-none fixed inset-x-0 bottom-(--footer-height) z-50 mx-auto w-fit rounded-lg bg-slate-900 px-4 py-2 text-sm text-white" hidden>
@@ -222,8 +231,7 @@
         Carregando…
     </span>
 </div>
-@endif
-@if($showRegistration && (!$presentation || ($course->requiresStudyRegistration() && $course->registration_display !== 'inline')))
+@if($showRegistration)
     @include('public.registration-sheet')
 @endif
 @if($trackingNotice)

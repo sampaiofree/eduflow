@@ -2,12 +2,14 @@
 
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Schools\Pages\EditSchool;
+use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Lead;
 use App\Models\Plan;
 use App\Models\School;
 use App\Services\CourseAccess;
+use App\Services\CourseFiles;
 use App\Services\CourseRecordWriter;
 use App\Services\FaqImport;
 use Filament\Forms\Components\Repeater;
@@ -22,7 +24,8 @@ function showcaseUrl(Course $course, array $parameters = [], string $route = 'pu
     return route($route, ['school' => $course->school->slug, 'course' => $course->slug] + $parameters);
 }
 
-test('the showcase renders both styles and registration displays using published content', function (string $style, string $display): void {
+test('the showcase ignores legacy registration displays while rendering published course data', function (string $style, string $display): void {
+    fakeSchoolStorage();
     $course = Course::factory()->create([
         'status' => 'published', 'presentation_enabled' => true, 'presentation_style' => $style,
         'registration_display' => $display, 'presentation_show_plans' => true, 'registration_required' => true,
@@ -31,19 +34,95 @@ test('the showcase renders both styles and registration displays using published
     $video = Content::factory()->for($course)->freeVideo()->create(['title' => 'Aula publicada']);
     Content::factory()->for($course)->create(['type' => 'video', 'title' => 'Aula rascunho']);
     $plan = Plan::factory()->for($course)->active()->create();
+    $image = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
+    $certificate = Certificate::factory()->for($course)->create([
+        'status' => 'published', 'title' => 'Certificado especial', 'model_image_path' => $image,
+        'requirements' => 'Concluir o curso.',
+    ]);
+    $plan->certificates()->attach($certificate->id, ['school_id' => $course->school_id, 'course_id' => $course->id]);
 
     $response = $this->get(showcaseUrl($course))->assertOk()
         ->assertSee('data-presentation="vitrine"', false)
-        ->assertSee('data-inline="'.($display === 'inline' ? 'yes' : 'no').'"', false)
+        ->assertSee('data-inline="no"', false)
         ->assertDontSee('Continuar sem cadastro')->assertSee('Organize documentos profissionais')
-        ->assertSee($video->title)->assertDontSee('Aula rascunho')->assertDontSee('bottom-navigation');
+        ->assertDontSee($video->title)->assertDontSee($certificate->title)->assertDontSee('Aula rascunho')->assertDontSee('bottom-navigation')
+        ->assertSee('aria-label="Oferta do curso"', false)
+        ->assertDontSee(['id="conteudo"', 'id="certificacoes"', 'id="planos"', 'data-presentation-nav'], false);
     $checkout = showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout');
-    $response->assertSee($checkout);
+    $response->assertDontSee($checkout);
     $this->get($checkout)->assertRedirect($plan->checkout_url);
     $this->get(showcaseUrl($course, ['tab' => 'estudar']))->assertRedirect();
 })->with([['B', 'inline'], ['B', 'button'], ['C', 'inline'], ['C', 'button']]);
 
-test('mandatory study access checks the exact course and keeps the showcase checkout public', function (): void {
+test('the showcase retains its commercial bar without bottom navigation', function (): void {
+    $course = Course::factory()->create(['status' => 'published', 'presentation_enabled' => true]);
+    Content::factory()->for($course)->freeVideo()->create();
+    Plan::factory()->for($course)->active()->create();
+
+    $this->get(showcaseUrl($course))->assertOk()
+        ->assertSee('aria-label="Oferta do curso"', false)
+        ->assertSee(showcaseUrl($course, ['tab' => 'planos']))
+        ->assertDontSee('bottom-navigation', false);
+});
+
+test('the lessons navigation excludes home and retains a link to the showcase', function (): void {
+    $course = Course::factory()->create(['status' => 'published', 'presentation_enabled' => true]);
+    Content::factory()->for($course)->freeVideo()->create();
+
+    $this->get(showcaseUrl($course, ['tab' => 'aulas']))->assertOk()
+        ->assertSee('data-course-tab="aulas"', false)
+        ->assertDontSee('data-course-tab="apresentacao"', false)
+        ->assertSee(showcaseUrl($course, ['tab' => 'apresentacao']));
+});
+
+test('the showcase without other sections has no bottom navigation', function (): void {
+    $course = Course::factory()->create(['status' => 'published', 'presentation_enabled' => true]);
+
+    $this->get(showcaseUrl($course))->assertOk()->assertDontSee('bottom-navigation', false);
+});
+
+test('the showcase omits a plan link when study offers are unavailable', function (): void {
+    $course = Course::factory()->create([
+        'status' => 'published', 'presentation_enabled' => true, 'presentation_show_plans' => true,
+        'registration_required' => false, 'capture_enabled' => true, 'offers_visibility' => 'after_register',
+    ]);
+    Content::factory()->for($course)->freeVideo()->create();
+    Plan::factory()->for($course)->active()->create();
+
+    $this->get(showcaseUrl($course))->assertOk()
+        ->assertDontSee('bottom-navigation', false)
+        ->assertDontSee('data-course-tab="planos"', false);
+});
+
+test('the showcase uses the same registration and commercial bars as study pages', function (): void {
+    $course = Course::factory()->create([
+        'status' => 'published', 'presentation_enabled' => true, 'capture_enabled' => true,
+        'offers_visibility' => 'after_register', 'registration_required' => true,
+        'presentation_show_plans' => false,
+    ]);
+    Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
+    $plan = Plan::factory()->for($course)->active()->create();
+
+    foreach ([showcaseUrl($course), showcaseUrl($course, ['tab' => 'aulas'])] as $url) {
+        $this->get($url)->assertOk()->assertSee('aria-label="Cadastro para liberar materiais"', false)
+            ->assertDontSee('aria-label="Oferta do curso"', false);
+    }
+    $checkout = showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout');
+    $this->get($checkout)->assertNotFound();
+    $registration = $this->postJson(showcaseUrl($course, route: 'public.registration.store'), [
+        'name' => 'Visitante', 'whatsapp' => '11999999999',
+    ])->assertOk();
+    $cookie = app(CourseAccess::class)->cookieName($course);
+    $this->withCookie($cookie, $registration->getCookie($cookie)->getValue());
+
+    foreach ([showcaseUrl($course), showcaseUrl($course, ['tab' => 'aulas'])] as $url) {
+        $this->get($url)->assertOk()->assertSee('aria-label="Oferta do curso"', false)
+            ->assertDontSee('aria-label="Cadastro para liberar materiais"', false);
+    }
+    $this->get($checkout)->assertRedirect($plan->checkout_url);
+});
+
+test('legacy mandatory registration does not block public lessons or bypass offer visibility', function (): void {
     $course = Course::factory()->create([
         'status' => 'published', 'presentation_enabled' => true, 'registration_required' => true,
         'presentation_show_plans' => true, 'capture_enabled' => true,
@@ -51,19 +130,17 @@ test('mandatory study access checks the exact course and keeps the showcase chec
     $lesson = Content::factory()->for($course)->freeVideo()->create();
     $plan = Plan::factory()->for($course)->active()->create();
     $destination = ['tab' => 'aulas', 'content' => $lesson->id];
-    $this->get(showcaseUrl($course, $destination))->assertRedirect(showcaseUrl($course, [
-        'tab' => 'apresentacao', 'destino' => 'aulas', 'material' => $lesson->id,
-    ]));
+    $this->get(showcaseUrl($course, $destination))->assertOk();
     $this->get(showcaseUrl($course))->assertOk()->assertDontSee('Continuar sem cadastro');
     $this->get(showcaseUrl($course, ['plan' => $plan->id], 'public.checkout'))->assertNotFound();
-    $this->get(showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout'))->assertRedirect($plan->checkout_url);
+    $this->get(showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout'))->assertNotFound();
 
     $registration = showcaseUrl($course, route: 'public.registration.store');
     $form = ['name' => 'Visitante', 'whatsapp' => '11999999999', 'session' => (string) Str::uuid()];
     $response = $this->postJson($registration, $form)->assertOk();
     $this->postJson($registration, $form + ['commercial_contact_allowed' => true])->assertOk();
     $this->assertDatabaseCount('leads', 1);
-    $this->assertDatabaseHas('analytics_events', ['event_type' => 'registration_success', 'presentation_configuration' => 'vitrine.button.required.plans']);
+    $this->assertDatabaseHas('analytics_events', ['event_type' => 'registration_success', 'presentation_configuration' => 'vitrine.shared']);
     $this->assertDatabaseHas('analytics_events', ['event_type' => 'registration_reused']);
     expect(Lead::sole()->commercial_contact_allowed)->toBeFalse();
 
@@ -71,15 +148,16 @@ test('mandatory study access checks the exact course and keeps the showcase chec
     $token = $response->getCookie($cookie);
     expect($token->isHttpOnly())->toBeTrue();
     $this->withCookie($cookie, $token->getValue())->get(showcaseUrl($course, $destination))->assertOk();
-    $this->get(showcaseUrl($course))->assertSee('Continuar estudando');
+    $this->get(showcaseUrl($course))->assertOk();
 
     $other = Course::factory()->for($course->school)->create([
         'status' => 'published', 'presentation_enabled' => true, 'registration_required' => true,
     ]);
+    $otherLesson = Content::factory()->for($other)->freeVideo()->create(['access_level' => 'registered']);
     $this->withCookie(app(CourseAccess::class)->cookieName($other), $token->getValue())
-        ->get(showcaseUrl($other, ['tab' => 'aulas']))->assertRedirect();
+        ->get(showcaseUrl($other, ['tab' => 'aulas', 'content' => $otherLesson->id]))->assertOk()->assertDontSee('youtube-nocookie.com/embed', false);
     DB::table('lead_access_tokens')->where('course_id', $course->id)->update(['revoked_at' => now()]);
-    $this->get(showcaseUrl($course, $destination))->assertRedirect();
+    $this->get(showcaseUrl($course, $destination))->assertOk();
 });
 
 test('an optional showcase leaves public videos open and requests registration for conditioned lessons', function (): void {
@@ -100,31 +178,37 @@ test('the editor preserves showcase fields and the preview simulates registratio
     Repeater::fake();
     $editor = Livewire::test(EditCourse::class, ['record' => $course->id]);
     $editor->fillForm([
-        'presentation_enabled' => true, 'presentation_style' => 'C', 'registration_display' => 'inline',
-        'registration_required' => true, 'presentation_show_plans' => true,
+        'presentation_enabled' => true, 'presentation_style' => 'C',
         'presentation_benefits' => [['benefit' => 'Formação prática']],
         'presentation_video_url' => 'https://youtu.be/dQw4w9WgXcQ',
     ])->call('save')->assertHasNoFormErrors();
     $this->get(route('preview.course', $course))->assertOk()->assertSee('Formação prática')
-        ->assertSee('name="whatsapp"', false)->assertSee('disabled', false)->assertDontSee('data-course-tracking', false);
+        ->assertSee('name="whatsapp"', false)->assertSee('disabled', false)->assertDontSee('data-course-tracking', false)
+        ->assertDontSee(['id="conteudo"', 'id="certificacoes"', 'id="planos"', 'data-presentation-nav'], false)
+        ->assertDontSee('bottom-navigation', false)->assertSee('aria-label="Oferta do curso"', false);
+    $course->update(['capture_enabled' => true, 'offers_visibility' => 'after_register']);
+    Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
+    $this->get(route('preview.course', ['course' => $course, 'acesso' => 'visitante']))->assertOk()
+        ->assertSee('aria-label="Cadastro para liberar materiais"', false)->assertDontSee('bottom-navigation', false);
+    $this->get(route('preview.course', ['course' => $course, 'acesso' => 'registrado']))->assertOk()
+        ->assertSee('aria-label="Oferta do curso"', false)->assertDontSee('bottom-navigation', false);
     $editor->fillForm(['presentation_style' => 'B'])->call('save')->assertHasNoFormErrors();
-    expect($course->fresh()->presentation_show_plans)->toBeTrue()
-        ->and($course->fresh()->presentation_video_url)->toBe('https://youtu.be/dQw4w9WgXcQ');
+    expect($course->fresh()->presentation_video_url)->toBe('https://youtu.be/dQw4w9WgXcQ');
     $this->assertDatabaseCount('leads', 0);
     $this->assertDatabaseCount('analytics_events', 0);
 });
 
-test('mandatory study access protects the reader and page endpoint while retaining the public media implementation', function (): void {
+test('registered materials protect the reader and page endpoint while retaining the public media implementation', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->update(['status' => 'published', 'presentation_enabled' => true, 'registration_required' => true]);
     $course->school->storageSetting()->update(['public_url' => 'https://media.example.test']);
-    $booklet = Content::factory()->for($course)->freeVisual()->create();
+    $booklet = Content::factory()->for($course)->freeVisual()->create(['access_level' => 'registered']);
     $page = $booklet->pages()->sole();
     $reader = showcaseUrl($course, ['tab' => 'apostilas', 'content' => $booklet->id]);
     $pageUrl = visualPageUrl($course, $booklet, $page);
 
-    $this->get($reader)->assertRedirect();
+    $this->get($reader)->assertOk()->assertSee('data-register', false);
     $this->get($pageUrl)->assertNotFound();
     $this->get(showcaseUrl($course))->assertOk()->assertDontSee($page->image_path, false);
     $registration = $this->postJson(showcaseUrl($course, route: 'public.registration.store'), [
@@ -152,7 +236,7 @@ test('events retain the configuration shown before an administrator changes it',
     $this->postJson($endpoint, $event)->assertNoContent();
     $this->postJson($endpoint, $event)->assertNoContent();
     $this->assertDatabaseCount('analytics_events', 1);
-    $this->assertDatabaseHas('analytics_events', ['event_type' => 'presentation_view', 'presentation_configuration' => 'vitrine.button.optional.hidden']);
+    $this->assertDatabaseHas('analytics_events', ['event_type' => 'presentation_view', 'presentation_configuration' => 'vitrine.shared']);
 });
 
 test('the showcase only publishes authorized testimonials and their files', function (): void {
@@ -177,15 +261,16 @@ test('the showcase only publishes authorized testimonials and their files', func
     $this->get($asset)->assertNotFound();
 });
 
-test('the optional showcase reuses the study links and hides its registration form', function (): void {
+test('the showcase reuses study links and the registration dialog', function (): void {
     $course = Course::factory()->create(['status' => 'published', 'presentation_enabled' => true, 'capture_enabled' => true]);
     $public = Content::factory()->for($course)->freeVideo()->create();
     $reserved = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
     $response = $this->get(showcaseUrl($course))->assertOk()
-        ->assertDontSee('id="course-registration"', false)
+        ->assertSee('id="course-registration"', false)
         ->assertDontSee('Continuar sem cadastro')
-        ->assertSee(showcaseUrl($course, ['tab' => 'aulas', 'content' => $public->id]))
-        ->assertSee(showcaseUrl($course, ['tab' => 'aulas', 'content' => $reserved->id]));
+        ->assertSee(showcaseUrl($course, ['tab' => 'aulas']))
+        ->assertDontSee(showcaseUrl($course, ['tab' => 'aulas', 'content' => $public->id]))
+        ->assertDontSee(showcaseUrl($course, ['tab' => 'aulas', 'content' => $reserved->id]));
     $this->get(showcaseUrl($course, ['tab' => 'aulas', 'content' => $reserved->id]))
         ->assertOk()->assertSee('data-register', false);
 });

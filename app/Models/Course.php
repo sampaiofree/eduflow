@@ -151,31 +151,9 @@ class Course extends Model
         return $this->capture_enabled || $this->presentation_enabled;
     }
 
-    public function requiresStudyRegistration(): bool
-    {
-        return $this->presentation_enabled && $this->registration_required;
-    }
-
-    public function showsPresentationPlans(): bool
-    {
-        return $this->presentation_enabled && $this->presentation_show_plans;
-    }
-
     public function presentationConfiguration(): string
     {
-        if (! $this->presentation_enabled) {
-            return 'off';
-        }
-
-        $plansVisible = $this->showsPresentationPlans() && ($this->relationLoaded('plans')
-            ? $this->plans->isNotEmpty()
-            : $this->plans()->where('status', 'active')->exists());
-
-        return implode('.', [
-            'vitrine', $this->registration_display,
-            $this->registration_required ? 'required' : 'optional',
-            $plansVisible ? 'plans' : 'hidden',
-        ]);
+        return $this->presentation_enabled ? 'vitrine.shared' : 'off';
     }
 
     /** @return array{title: string, description: string} */

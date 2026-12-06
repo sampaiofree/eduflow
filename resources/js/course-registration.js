@@ -98,15 +98,6 @@ export function initializeCourseTracking() {
         if (config.tab === 'apresentacao') {
             save(studyKey, 'presentation');
             record('presentation_view');
-            const plans = document.getElementById('planos');
-            if (plans && 'IntersectionObserver' in window) {
-                const observer = new IntersectionObserver(entries => {
-                    if (!entries.some(entry => entry.isIntersecting)) return;
-                    record('plans_view');
-                    observer.disconnect();
-                });
-                observer.observe(plans);
-            }
         } else if (config.presentationEnabled && read(studyKey) !== 'study') {
             save(studyKey, 'study');
             record('study_enter');
