@@ -2,7 +2,6 @@
 
 use App\Models\Course;
 use App\Models\School;
-use App\Models\SchoolStorageSetting;
 use App\Models\User;
 use App\Services\SchoolStorage;
 use Filament\Facades\Filament;
@@ -82,8 +81,11 @@ function fakeSchoolStorage(bool $configure = true, bool $fakePurge = true): Scho
             'eduflow.media_url' => 'https://assets.example.test',
             'eduflow.media_zone_id' => str_repeat('a', 32),
             'eduflow.media_purge_token' => 'fake-purge-token',
+            'filesystems.disks.r2_media.bucket' => 'public-media',
+            'filesystems.disks.r2_media.endpoint' => 'https://central.r2.cloudflarestorage.com',
+            'filesystems.disks.r2_media.key' => 'fake-key',
+            'filesystems.disks.r2_media.secret' => 'fake-secret',
         ]);
-        School::created(fn (School $school) => SchoolStorageSetting::factory()->for($school)->create());
         if ($fakePurge) {
             Http::fake([mediaPurgeEndpoint() => Http::response(['success' => true])]);
         }
@@ -101,9 +103,7 @@ function mediaPurgeEndpoint(): string
 
 function schoolMediaDisk(Course|School $owner): FilesystemAdapter
 {
-    $storage = app(SchoolStorage::class);
-
-    return $storage->disk($storage->requireSettings($owner instanceof Course ? $owner->school_id : $owner->id));
+    return app(SchoolStorage::class)->disk();
 }
 
 function cdnUrl(string $path): string

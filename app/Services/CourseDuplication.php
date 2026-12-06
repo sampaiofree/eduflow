@@ -15,11 +15,10 @@ class CourseDuplication
     {
         Gate::authorize('update', $source);
         $created = [];
-        $settings = null;
         $storage = app(SchoolStorage::class);
         $files = app(CourseFiles::class);
         try {
-            return $storage->serialized($source->school_id, function () use ($source, $storage, $files, &$settings, &$created): Course {
+            return $storage->serialized($source->school_id, function () use ($source, $storage, $files, &$created): Course {
                 $source = Course::lockForUpdate()->findOrFail($source->id);
                 $source->load(['modules', 'contents.pages', 'certificates', 'plans.certificates']);
                 $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token']);
@@ -30,7 +29,7 @@ class CourseDuplication
                 $copy->cover_path = null;
                 $copy->requires_commercial_review = true;
                 $copy->save();
-                $copyFile = function (?string $path, bool $optional = false) use ($source, $copy, $files, $storage, &$settings, &$created): ?string {
+                $copyFile = function (?string $path, bool $optional = false) use ($source, $copy, $files, $storage, &$created): ?string {
                     if (! $path) {
                         return null;
                     }
@@ -38,8 +37,7 @@ class CourseDuplication
                         throw ValidationException::withMessages(['file' => 'O arquivo não pertence ao curso de origem.']);
                     }
 
-                    $settings ??= $storage->requireSettings($source->school_id);
-                    $disk = $storage->disk($settings);
+                    $disk = $storage->disk();
                     if ($optional && ! $storage->perform(fn () => $disk->fileExists($path))) {
                         return null;
                     }
@@ -129,9 +127,9 @@ class CourseDuplication
                 return $copy->unsetRelations();
             });
         } catch (Throwable $exception) {
-            if ($settings !== null && $created !== []) {
+            if ($created !== []) {
                 try {
-                    $storage->deleteUncommitted($settings, $created);
+                    $storage->deleteUncommitted($source->school_id, $created);
                 } catch (Throwable) {
                     Log::warning('Falha ao limpar arquivos de uma cópia incompleta', ['school_id' => $source->school_id]);
                 }

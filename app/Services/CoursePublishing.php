@@ -65,7 +65,7 @@ class CoursePublishing
     {
         Gate::authorize('update', $course);
         app(SchoolStorage::class)->serialized($course->school_id, function () use ($course): void {
-            app(SchoolStorage::class)->requireSettings($course->school_id);
+            app(SchoolStorage::class)->requireReady();
             $locked = Course::lockForUpdate()->findOrFail($course->id);
             $this->assertPublishable($locked, true);
             $locked->update(['status' => 'published']);

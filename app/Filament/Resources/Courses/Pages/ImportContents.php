@@ -69,7 +69,7 @@ class ImportContents extends Page
     protected function getViewData(): array
     {
         return [
-            'storageReady' => app(SchoolStorage::class)->settings($this->getRecord()->school_id) !== null,
+            'storageReady' => app(SchoolStorage::class)->ready(),
             'availableModules' => $this->getRecord()->modules()->where('type', $this->type)->orderBy('title')->get(),
             'uploadedNames' => array_map(fn ($file): string => $file instanceof TemporaryUploadedFile ? $file->getClientOriginalName() : 'Arquivo inválido', $this->uploads),
             'nextUploadIndex' => $this->uploads ? max(array_map(intval(...), array_keys($this->uploads))) + 1 : 0,
@@ -140,7 +140,7 @@ class ImportContents extends Page
             $this->warnings = $result['warnings'];
         } else {
             abort_unless($this->type === 'pdf', 422);
-            app(SchoolStorage::class)->requireSettings($this->getRecord()->school_id);
+            app(SchoolStorage::class)->requireReady();
             $this->validate(['uploads' => 'required|array|min:1|max:'.config('eduflow.batch_max_files')]);
             $this->rows = [];
             foreach ($this->uploads as $index => $file) {
@@ -209,8 +209,7 @@ class ImportContents extends Page
         $import = app(ContentImport::class);
         if ($this->source === 'files' || $this->itemTokens !== []) {
             abort_unless($this->type === 'pdf' && $this->source === 'files', 422);
-            $storage = app(SchoolStorage::class);
-            $version = $storage->version($storage->requireSettings($course->school_id));
+            $version = app(SchoolStorage::class)->version();
             $count = 0;
             $remaining = [];
             foreach ($this->rows as $row) {

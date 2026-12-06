@@ -9,7 +9,7 @@ O painel único fica em `/admin`, em português, com valores em reais. Use uma c
 | Área | Operação |
 |---|---|
 | Dashboard | Situação dos cursos e indicadores de conversão da escola selecionada. |
-| Escolas | Marca, contatos, avisos, rastreamento, armazenamento R2 e padrões de apresentação. |
+| Escolas | Marca, contatos, avisos, rastreamento e padrões de apresentação. |
 | Cursos / Produtos | Conteúdos, certificados, planos, apresentação, captação e publicação. |
 | Leads | Consulta, filtros, WhatsApp autorizado e exportação CSV. |
 | Administradores | Contas, tipo, status e vínculos; gestão restrita ao superadministrador. |
@@ -20,9 +20,9 @@ Evidências: [painel](../../app/Providers/Filament/AdminPanelProvider.php), [con
 
 ## 2. Configurar uma escola
 
-Cadastre nome, slug, cores, suporte, dados legais, termos e privacidade. Em **Escolas → Armazenamento**, informe e valide o bucket R2 e as credenciais da escola. O slug aceita letras minúsculas, números e hífen; nomes reservados em [configuração](../../config/eduflow.php) não podem ser usados.
+Cadastre nome, slug, cores, suporte, dados legais, termos e privacidade. O armazenamento central é configurado pelo responsável pelo ambiente. O slug aceita letras minúsculas, números e hífen; nomes reservados em [configuração](../../config/eduflow.php) não podem ser usados.
 
-A URL direta de um arquivo servido pelo CDN é pública, inclusive em rascunho. Use somente imagens e PDFs destinados à divulgação. O cadastro continua controlando a abertura do leitor no site. A escrita e a exclusão seguem as permissões administrativas da escola. O responsável pelo ambiente configura o CDN conforme o [guia de deploy](../operacao/deploy.md).
+A URL direta de um arquivo enviado e validado é pública, inclusive em rascunho. Use somente imagens e PDFs destinados à divulgação. O cadastro continua controlando a abertura do leitor no site. A escrita e a exclusão seguem as permissões administrativas da escola. O responsável pelo ambiente configura o R2 e o CDN conforme o [guia de deploy](../operacao/deploy.md).
 
 ### Apresentação e textos
 

@@ -43,7 +43,7 @@ class ContentPageFactory extends Factory
                 imagewebp($image, $stream, 90);
                 rewind($stream);
                 $storage = app(SchoolStorage::class);
-                $disk = $storage->disk($storage->requireSettings($page->school_id));
+                $disk = $storage->disk();
                 $disk->writeStream($page->image_path, $stream, ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']);
             } finally {
                 fclose($stream);

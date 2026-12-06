@@ -8,6 +8,6 @@ class SchoolStorageSettingSeeder extends Seeder
 {
     public function run(): void
     {
-        $this->command?->info('Configure o bucket R2 de cada escola na seção Armazenamento do painel.');
+        $this->command?->info('Configure o bucket privado de cada escola na seção Armazenamento do painel.');
     }
 }

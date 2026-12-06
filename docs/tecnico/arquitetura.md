@@ -122,7 +122,7 @@ As páginas públicas e endpoints de acesso usam `private, no-store`. Os GETs de
 
 ## 4. Arquivos, cache e acesso
 
-Nas operações autenticadas, o EduFlow usa o bucket e as credenciais R2 salvos para cada escola, com prefixos `schools/{id}/brand/` e `schools/{id}/courses/`. As páginas e prévias apontam diretamente para `EDUFLOW_MEDIA_URL` com a chave do objeto. A aplicação valida pertencimento e tipo nas operações administrativas de mídia.
+O EduFlow usa um bucket R2 público por ambiente, com prefixos `schools/{id}/brand/` e `schools/{id}/courses/`. O disco `r2_media` acessa o endpoint S3 autenticado. As páginas e prévias apontam diretamente para `EDUFLOW_MEDIA_URL` com a chave do objeto. A aplicação valida pertencimento e tipo nas operações administrativas de mídia.
 
 Uploads validados recebem chaves imutáveis. Capas, modelos de certificados e páginas visuais têm variantes WebP geradas no upload. PDFs são servidos inline pelo R2/CDN e lidos pelo PDF.js com CORS e requisições Range. A publicação controla a página e o cadastro controla a oferta do leitor dentro do site. Arquivos em rascunho também têm leitura pública por URL.
 

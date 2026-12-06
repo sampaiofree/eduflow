@@ -45,7 +45,7 @@ test('rendering a PDF with the public CDN URL requires no access to the storage 
     [$course] = managedCourse();
     $pdf = Content::factory()->for($course)->freePdf()->create();
     app(CoursePublishing::class)->publish($course);
-    $storage->replaceDisk($storage->requireSettings($course->school_id), Mockery::mock(FilesystemAdapter::class));
+    $storage->replaceDisk(Mockery::mock(FilesystemAdapter::class));
 
     $response = $this->get(route('public.course', [$course->school->slug, $course->slug, 'apostilas', $pdf->id]))->assertOk();
     expect($response->viewData('materialReader')['url'])->toBe(cdnUrl($pdf->pdf_path));

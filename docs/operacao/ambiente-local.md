@@ -17,7 +17,7 @@ php artisan key:generate --no-interaction
 
 Não sobrescreva um `.env` existente nem regenere a chave ao reutilizar um banco com credenciais criptografadas. Crie um banco vazio e ajuste conexão, usuário, senha e permissões. No `.env`, revise `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` e, se necessário, `DB_SOCKET`. Configure `APP_URL` para o endereço efetivo do Herd ou servidor local.
 
-O exemplo usa locale pt-BR, MySQL e banco para sessão, cache e fila. `FILESYSTEM_DISK=local` atende necessidades locais e temporárias. As operações de mídia usam o R2 configurado na escola. Redis é opcional.
+O exemplo usa locale pt-BR, MySQL e banco para sessão, cache e fila. `FILESYSTEM_DISK=local` atende necessidades locais/temporárias; mídias de escolas usam o R2 central configurado no ambiente. Redis não é obrigatório.
 
 ```sh
 php artisan migrate --no-interaction
@@ -39,8 +39,8 @@ Esse comando solicita a senha em prompt oculto; por isso o exemplo não usa `--n
 
 Com Herd atendendo PHP, execute `npm run dev` para assets. Como alternativa, use `composer run dev`, que chama o ambiente de desenvolvimento do projeto. Para gerar os assets estáticos, use `npm run build`. Se uma tela mostrar erro de manifesto Vite ou não refletir assets, confira se o servidor de desenvolvimento está ativo ou gere o build.
 
-1. Configure um bucket de desenvolvimento e as variáveis `EDUFLOW_MEDIA_*` do ambiente. Siga o [guia de deploy](deploy.md) para domínio, credenciais e CORS.
-2. Entre no painel, crie ou selecione a escola e valide as credenciais em **Escolas → Armazenamento**.
+1. Configure um bucket de desenvolvimento e as variáveis `EDUFLOW_R2_*` e `EDUFLOW_MEDIA_*` do ambiente. Siga o [guia de deploy](deploy.md) para domínio, credenciais e CORS.
+2. Entre no painel e crie ou selecione a escola.
 3. Cadastre marca e conteúdo. Se ativar captação, informe privacidade e publique ao menos um material após cadastro.
 4. Complete os planos com checkout HTTPS e entrega reais; confira os valores na plataforma externa.
 5. Use a prévia antes/depois do cadastro e publique. A publicação exige armazenamento validado, mesmo em um curso sem mídias próprias.
