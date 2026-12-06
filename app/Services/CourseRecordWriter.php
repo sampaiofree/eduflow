@@ -47,14 +47,14 @@ class CourseRecordWriter
             }
             if ($record->type === 'pdf') {
                 $record->video_url = null;
-                $record->material_format = $record->is_free ? ($record->material_format ?? 'pdf') : null;
-                $rules['material_format'] = $record->is_free ? 'required|in:pdf,images' : 'nullable';
+                $record->material_format = $record->is_free ? ($record->material_format ?? 'images') : null;
+                $rules['material_format'] = $record->is_free ? 'required|in:images' : 'nullable';
             } else {
                 $record->pdf_path = null;
                 $record->material_format = null;
             }
             if ($record->material_format === 'images') {
-                $record->pdf_path = null;
+                $record->pdf_path = $record->exists ? $record->getOriginal('pdf_path') : null;
                 $pages = $record->exists ? $record->pages()->get() : collect();
                 if ($pages->isEmpty() && $record->status === 'published') {
                     throw ValidationException::withMessages(['pages' => 'Adicione pelo menos uma imagem válida para publicar a apostila.']);
@@ -167,11 +167,7 @@ class CourseRecordWriter
                 $record->course_id = $locked->id;
             }
             if ($record instanceof Content && ($data['pdf_path'] ?? null) instanceof UploadedFile) {
-                if (($data['type'] ?? $record->type) !== 'pdf' || ($data['material_format'] ?? $record->material_format ?? 'pdf') !== 'pdf'
-                    || ($data['access_level'] ?? (isset($data['is_free']) ? ($data['is_free'] ? 'public' : 'paid') : $record->access_level)) === 'paid') {
-                    throw ValidationException::withMessages(['pdf_path' => 'Apostilas pagas são prévias e não recebem arquivo.']);
-                }
-                $data['pdf_path'] = $store($data['pdf_path'], 'pdfs');
+                throw ValidationException::withMessages(['pdf_path' => 'Envie as páginas como imagens.']);
             }
             if ($record instanceof Certificate && isset($data['model_images'])) {
                 Validator::make($data, [

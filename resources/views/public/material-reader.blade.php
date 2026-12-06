@@ -11,7 +11,7 @@
     </div>
     <div id="material-stage" class="material-stage {{ $visual ? 'image-stage' : 'pdf-stage' }}" x-ref="stage" :aria-busy="loading" @if($visual) :class="zoom > 1 && 'is-zoomed'" @endif
         tabindex="0" role="region" aria-label="Área de leitura da apostila">
-        <p x-show="loading && !error" class="p-8 text-center text-sm text-slate-600" role="status">Preparando a leitura…</p>
+        <div x-show="loading && !error" class="flex flex-col items-center gap-4 p-8 text-center text-sm text-slate-600" role="status"><span aria-hidden="true" class="size-12 rounded-full border-4 border-slate-200 border-t-brand motion-safe:animate-spin"></span><span x-text="loadingStage === 'decode' ? 'Preparando a página…' : 'Preparando a leitura…'"></span></div>
         <div x-show="error" x-cloak class="empty-state">
             <i data-lucide="file-text"></i>
             <h2>Apostila temporariamente indisponível</h2>

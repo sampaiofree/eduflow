@@ -144,7 +144,11 @@
     @elseif($tabs === [] && $preview)
         <div class="empty-state"><i data-lucide="book-open"></i><h2>Seu curso começa aqui</h2><p>Cadastre conteúdos ou ative um plano para conferir a página.</p></div>
     @elseif($item && $item->type === 'pdf')
-        @include('public.material-reader')
+        @if($item->material_format === 'images')
+            @include('public.material-reader')
+        @else
+            <div class="empty-state"><h2>Apostila temporariamente indisponível</h2><a class="button-secondary" href="{{ $url('apostilas') }}">Voltar às apostilas</a></div>
+        @endif
     @elseif($item && $item->type === 'video')
         <section aria-labelledby="video-title">
             @if($embed)

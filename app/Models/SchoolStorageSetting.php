@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
-#[Fillable(['account_id', 'bucket', 'access_key_id', 'secret_access_key', 'verified_at', 'version'])]
+#[Fillable(['account_id', 'bucket', 'public_url', 'access_key_id', 'secret_access_key', 'verified_at', 'version'])]
 #[Hidden(['access_key_id', 'secret_access_key'])]
 class SchoolStorageSetting extends Model
 {

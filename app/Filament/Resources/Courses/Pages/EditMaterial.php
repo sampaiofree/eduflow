@@ -5,12 +5,11 @@ namespace App\Filament\Resources\Courses\Pages;
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Models\Content;
-use App\Services\CourseFiles;
 use App\Services\CourseRecordWriter;
 use App\Services\MaterialPages;
 use App\Services\SchoolStorage;
 use Filament\Forms\Components\Checkbox;
-use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -78,7 +77,7 @@ class EditMaterial extends Page
             ]),
         ])->all() ?? [];
         $this->initialOrder = $this->pages === [];
-        $this->form->fill($content?->only(['title', 'access_level', 'description', 'status', 'module_id', 'material_format', 'pdf_path']));
+        $this->form->fill($content ? $content->only(['title', 'access_level', 'description', 'status', 'module_id']) + ['material_format' => 'images'] : null);
     }
 
     public function form(Schema $schema): Schema
@@ -89,22 +88,7 @@ class EditMaterial extends Page
                 ->options(fn (): array => $this->getRecord()->modules()->where('type', 'pdf')->orderBy('sort_order')->pluck('title', 'id')->all())->searchable(),
             Select::make('access_level')->label('Nível de acesso')->options(Content::LEVELS)->default('paid')->required()->live(),
             Select::make('status')->label('Status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
-            Select::make('material_format')->label('Formato')->options(Content::MATERIAL_FORMATS)->default('pdf')->live()
-                ->visible(fn (Get $get): bool => $get('access_level') !== 'paid')->required(),
-            FileUpload::make('pdf_path')->label('Arquivo PDF')->storeFiles(false)->fetchFileInformation(false)
-                ->acceptedFileTypes(['application/pdf'])->maxSize(config('eduflow.pdf_max_kb'))->previewable(false)
-                ->preventFilePathTampering(allowFilePathUsing: fn (string $file): bool => $file === $this->material()?->pdf_path)
-                ->getUploadedFileUsing(function (string $file): ?array {
-                    $material = $this->material();
-
-                    return $material?->pdf_path === $file
-                        ? app(CourseFiles::class)->previewFile($file, route('preview.asset', ['course' => $this->getRecord(), 'kind' => 'pdf', 'id' => $material->id, 'v' => $this->revision]))
-                        : null;
-                })
-                ->helperText(fn (): ?string => $this->storageReady() ? null : SchoolStorage::SETUP_REQUIRED)
-                ->disabled(fn (): bool => ! $this->storageReady())
-                ->visible(fn (Get $get): bool => $get('access_level') !== 'paid' && $get('material_format') === 'pdf')
-                ->required(fn (Get $get): bool => $get('status') === 'published' || $this->originalFormat === 'images'),
+            Hidden::make('material_format')->default('images'),
             Checkbox::make('confirmFormatChange')->label('Confirmo a substituição do conteúdo atual da apostila.')
                 ->visible(fn (Get $get): bool => $get('access_level') !== 'paid' && $this->originalFormat !== null && $get('material_format') !== $this->originalFormat)
                 ->accepted(),

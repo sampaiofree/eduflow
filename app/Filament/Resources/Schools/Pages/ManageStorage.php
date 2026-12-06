@@ -54,7 +54,7 @@ class ManageStorage extends Page
         $this->configurationVersion = $settings?->version ?? 0;
         $this->lastVerified = $settings?->verified_at?->format('d/m/Y H:i');
         $this->keysToReenter = [];
-        $this->form->fill($settings?->only(['account_id', 'bucket']) ?? []);
+        $this->form->fill($settings?->only(['account_id', 'bucket', 'public_url']) ?? []);
     }
 
     public function form(Schema $schema): Schema
@@ -63,10 +63,11 @@ class ManageStorage extends Page
 
         return $schema->statePath('data')->components([
             Section::make('Cloudflare R2')
-                ->description('Crie um bucket privado na conta da escola e um token R2 com permissão de leitura e escrita apenas nesse bucket. Use as chaves S3 do token.')
+                ->description('Informe o bucket da escola e um token R2 com permissão de leitura e escrita apenas nesse bucket. Use as chaves S3 do token.')
                 ->schema([
                     TextInput::make('account_id')->label('Account ID')->required()->maxLength(32),
                     TextInput::make('bucket')->label('Bucket')->required()->maxLength(63),
+                    TextInput::make('public_url')->label('Domínio público do R2')->url()->maxLength(255),
                     TextInput::make('access_key_id')->label('Access Key ID')->password()->autocomplete('off')->maxLength(128)
                         ->hint(fn (): string => $this->configurationVersion > 0 ? 'Chave salva' : 'Não preenchida')
                         ->hintIcon(fn (): Heroicon => $this->configurationVersion > 0 ? Heroicon::CheckCircle : Heroicon::OutlinedKey)
@@ -123,7 +124,7 @@ class ManageStorage extends Page
                 return;
             }
 
-            $configuration = Arr::only($data, ['account_id', 'bucket', ...self::CREDENTIAL_FIELDS]);
+            $configuration = Arr::only($data, ['account_id', 'bucket', 'public_url', ...self::CREDENTIAL_FIELDS]);
             $settings = app(SchoolStorageSettings::class);
             if ($save) {
                 $settings->save($school, $configuration, $this->configurationVersion, ($data['confirmation'] ?? false) === true);

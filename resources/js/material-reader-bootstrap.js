@@ -1,12 +1,11 @@
 const loaders = {
-    pdf: async () => (await import('./pdf-reader-component.js')).pdfReader,
     images: async () => (await import('./image-reader.js')).createImageReader,
 };
 
 export async function registerMaterialReader(Alpine, format, load = loaders) {
     if (!Object.hasOwn(loaders, format)) return;
 
-    const name = format === 'images' ? 'imageReader' : 'pdfReader';
+    const name = 'imageReader';
     try {
         Alpine.data(name, await load[format]());
     } catch {

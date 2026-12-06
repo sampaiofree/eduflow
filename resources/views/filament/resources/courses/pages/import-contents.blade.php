@@ -45,7 +45,7 @@
             }">
                 @if($type === 'pdf')
                     <label class="block">Como deseja importar?
-                        <select wire:model.live="source" class="mt-2 block w-full rounded-lg border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white"><option value="text">Lista de títulos premium</option><option value="files" @disabled(!$storageReady)>Arquivos PDF gratuitos</option></select>
+                        <select wire:model.live="source" class="mt-2 block w-full rounded-lg border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white"><option value="text">Lista de títulos premium</option></select>
                     </label>
                 @endif
                 @if($type === 'pdf' && !$storageReady)

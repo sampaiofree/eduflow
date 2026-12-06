@@ -50,6 +50,25 @@ function createDetailedVisualMaterial(Course $course): Content
     ]);
 }
 
+test('a registered reader uses direct public image URLs when a domain is configured', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $material = createVisualMaterial($course, ['access_level' => 'registered']);
+    $course->school->storageSetting()->update(['public_url' => 'https://media.example.test']);
+    $course->update(['capture_enabled' => true, 'status' => 'published']);
+    $page = $material->pages()->firstOrFail();
+    $url = route('public.course', [$course->school->slug, $course->slug, 'apostilas', $material->id]);
+
+    $this->get($url)->assertOk()->assertDontSee($page->image_path, false);
+    $registration = $this->postJson(route('public.registration.store', [$course->school->slug, $course->slug]), ['name' => 'Visitante', 'whatsapp' => '(62) 9577-2922']);
+    $registration->assertOk();
+    $cookie = 'eduflow_access_'.$course->school_id;
+    $this->withCookie($cookie, $registration->getCookie($cookie)->getValue());
+    $response = $this->get($url)->assertOk();
+
+    expect($response->viewData('materialReader')['pages'][0]['url'])->toBe('https://media.example.test/'.($page->reading_path ?? $page->image_path));
+});
+
 test('the course administration previews individual failures and saves a naturally ordered visual booklet', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();

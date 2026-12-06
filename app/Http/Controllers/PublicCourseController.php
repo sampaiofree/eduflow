@@ -16,6 +16,7 @@ use App\Services\VideoUrl;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Log;
 use Illuminate\View\View;
 
 class PublicCourseController extends Controller
@@ -46,7 +47,7 @@ class PublicCourseController extends Controller
         $offers = $access->offers($course, $registered);
         $showRegistration = $course->capture_enabled && ! $registered;
         $data = app(CourseData::class)->get($course, $preview, $offers);
-        $registrationBar = $showRegistration && $data['contents']->contains('access_level', 'registered') && ! $data['barPlan'];
+        $registrationBar = $showRegistration && $data['contents']->contains(fn ($content) => $content->access_level === 'registered' && ($content->type !== 'pdf' || $content->material_format === 'images')) && ! $data['barPlan'];
         $materialAvailable = fn ($content): bool => $access->material($content, $course, $registered);
         $tracking = app(CourseTracking::class);
         $trackingAllowed = ! $preview && $tracking->allowed($request, $course);
@@ -101,7 +102,9 @@ class PublicCourseController extends Controller
             abort_unless(in_array($tab, ['apostilas', 'aulas'], true), 404);
             $item = $data['contents']->firstWhere('id', (int) $content);
             abort_unless($item && $item->type === ($tab === 'apostilas' ? 'pdf' : 'video'), 404);
-            if (! $materialAvailable($item)) {
+            if ($item->type === 'pdf' && $item->access_level !== 'paid' && $item->material_format !== 'images') {
+                Log::notice('Apostila indisponível', ['school_id' => $course->school_id, 'course_id' => $course->id, 'content_id' => $item->id, 'reason' => 'pdf_desativado']);
+            } elseif (! $materialAvailable($item)) {
                 if ($item->access_level === 'paid' && $offers) {
                     return redirect()->to($url('planos'));
                 }
@@ -128,10 +131,23 @@ class PublicCourseController extends Controller
             $version = ['v' => $item->file_version];
             $materialReader = ['key' => 'reading:v1:'.$course->school_id.':'.$course->id.':'.$item->id.':'.$item->file_version];
             if ($item->material_format === 'images') {
+                $materialReader['failureUrl'] = $preview
+                    ? route('preview.material.failure', ['course' => $course, 'content' => $item->id])
+                    : route('public.material.failure', ['school' => $course->school->slug, 'course' => $course->slug, 'content' => $item->id]);
+                $materialReader['version'] = $item->file_version;
                 $route = $preview ? 'preview.material.page' : 'public.material.page';
                 $parameters = ($preview ? ['course' => $course] : ['school' => $course->school->slug, 'course' => $course->slug])
                     + ['content' => $item->id] + $version;
-                $materialReader['pages'] = $item->pages()->get(['id', 'reading_path'])->map(function (ContentPage $page) use ($route, $parameters): array {
+                $publicUrl = ! $preview ? $imageSettings()?->public_url : null;
+                $materialReader['pages'] = $item->pages()->get(['id', 'image_path', 'reading_path'])->map(function (ContentPage $page) use ($route, $parameters, $publicUrl): array {
+                    if ($publicUrl) {
+                        $original = $publicUrl.'/'.$page->image_path;
+
+                        return $page->reading_path === null ? ['url' => $original] : [
+                            'url' => $publicUrl.'/'.$page->reading_path,
+                            'detailUrl' => $original,
+                        ];
+                    }
                     $pageParameters = ['page' => $page->id] + $parameters;
                     $original = route($route, $pageParameters);
 
@@ -140,8 +156,6 @@ class PublicCourseController extends Controller
                         'detailUrl' => $original,
                     ];
                 })->all();
-            } else {
-                $materialReader['url'] = $asset('pdf', $item->id, $version);
             }
         }
         $hasCourseCover = ! $item && ! in_array($tab, ['planos', 'certificados'], true) && $homeVariant === 'comercial' && filled($course->cover_path);

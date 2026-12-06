@@ -129,7 +129,7 @@ class ImportContents extends Page
         $this->warnings = [];
         $this->retryErrors = [];
         $this->itemTokens = [];
-        $this->validate(['source' => 'required|in:text,files',
+        $this->validate(['source' => 'required|in:text',
             'accessLevel' => 'required|in:public,registered', 'text' => 'nullable|string|max:100000', 'moduleTitle' => 'nullable|string|max:255']);
         if ($this->source === 'text') {
             $result = app(ContentImport::class)->preview($this->getRecord(), $this->type, $this->text);
@@ -197,6 +197,7 @@ class ImportContents extends Page
     {
         Gate::authorize('update', $this->getRecord());
         abort_unless($this->analysed, 422);
+        abort_unless($this->source === 'text' && $this->itemTokens === [], 422);
         $this->validate([
             'rows' => 'required|array|min:1|max:'.config($this->source === 'files' ? 'eduflow.batch_max_files' : 'eduflow.import_max_items'),
             'rows.*.title' => 'required|string|max:255',

@@ -29,6 +29,7 @@ class PublicRegistrationController extends Controller
         }
 
         $unlocked = $record->contents()->where('status', 'published')->where('access_level', 'registered')
+            ->where(fn ($query) => $query->where('type', '!=', 'pdf')->orWhere('material_format', 'images'))
             ->selectRaw('type, count(*) as total')->groupBy('type')->pluck('total', 'type');
         $response = response()->json([
             'message' => $record->conversionText('success'),

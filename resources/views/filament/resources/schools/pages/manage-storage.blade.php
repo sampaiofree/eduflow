@@ -16,6 +16,6 @@
     </form>
 
     <x-filament::section heading="Acesso pelo leitor de apostilas">
-        <p class="text-sm text-gray-600 dark:text-gray-400">Em CORS no R2, autorize a origem deste EduFlow ({{ request()->getSchemeAndHttpHost() }}) para GET e HEAD. Permita o cabeçalho Range e exponha Accept-Ranges, Content-Range, Content-Length, Content-Encoding e Content-Disposition. Mantenha o acesso público do bucket desativado.</p>
+        <p class="text-sm text-gray-600 dark:text-gray-400">Informe o domínio público do R2 para carregar diretamente as páginas das apostilas em imagens.</p>
     </x-filament::section>
 </x-filament-panels::page>

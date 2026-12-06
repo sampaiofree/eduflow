@@ -53,7 +53,7 @@ class SchoolStorageSettings
                     $current = $this->storage->settings($school->id);
                     $this->assertVersion($current, $version);
                     $setting = $current ?? $school->storageSetting()->make();
-                    $setting->fill($candidate->only(['account_id', 'bucket']));
+                    $setting->fill($candidate->only(['account_id', 'bucket', 'public_url']));
                     $setting->access_key_id = $candidate->access_key_id;
                     $setting->secret_access_key = $candidate->secret_access_key;
                     $setting->verified_at = now();
@@ -96,6 +96,7 @@ class SchoolStorageSettings
         $fields = Validator::make($input, [
             'account_id' => ['required', 'string', 'regex:/\A[a-f0-9]{32}\z/i'],
             'bucket' => ['required', 'string', 'regex:/\A[a-z0-9][a-z0-9-]{1,61}[a-z0-9]\z/'],
+            'public_url' => ['nullable', 'string', 'max:255', 'url:https', 'regex:~\Ahttps://[^/?#@]+/?\z~i'],
             'access_key_id' => ['nullable', 'string', 'max:128', 'regex:/\A[a-zA-Z0-9_-]+\z/'],
             'secret_access_key' => ['nullable', 'string', 'max:128', 'regex:/\A[a-zA-Z0-9_+\/=-]+\z/'],
         ], attributes: [
@@ -106,6 +107,12 @@ class SchoolStorageSettings
         ])->validate();
 
         $fields['account_id'] = strtolower($fields['account_id']);
+        $fields['public_url'] = array_key_exists('public_url', $fields)
+            ? (isset($fields['public_url']) ? rtrim($fields['public_url'], '/') : null)
+            : $current?->public_url;
+        if ($current && ($current->account_id !== $fields['account_id'] || $current->bucket !== $fields['bucket'])) {
+            $fields['public_url'] = null;
+        }
         if ($current?->account_id === $fields['account_id'] && $current->bucket === $fields['bucket']) {
             $fields['access_key_id'] = ($fields['access_key_id'] ?? null) ?: $current->access_key_id;
             $fields['secret_access_key'] = ($fields['secret_access_key'] ?? null) ?: $current->secret_access_key;

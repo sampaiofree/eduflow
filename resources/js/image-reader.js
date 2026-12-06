@@ -7,9 +7,18 @@ const readingTimeout = 12_000;
 const originalTimeout = 25_000;
 
 async function fetchPage(url, signal, priority) {
-    const response = await fetch(url, { signal, priority, cache: 'no-store', credentials: 'same-origin' });
-    if (!response.ok || response.headers.get('Content-Type') !== 'image/webp') throw new Error('Imagem indisponível.');
-    return response.blob();
+    const image = new Image();
+    image.fetchPriority = priority;
+    const abort = () => image.removeAttribute('src');
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+        image.src = url;
+        await image.decode();
+        signal.throwIfAborted();
+        return image;
+    } finally {
+        signal.removeEventListener('abort', abort);
+    }
 }
 
 async function decodeImage(url, signal) {
@@ -58,12 +67,24 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
     let gesture;
     let pinch;
     let detail;
+    let displayedImage;
+
+    function displayImage(image, loaded, page) {
+        if (typeof loaded === 'string') {
+            image.src = loaded;
+            return image;
+        }
+        loaded.alt = `Página ${page} da apostila`;
+        loaded.draggable = false;
+        image.replaceWith(loaded);
+        return loaded;
+    }
 
     function evict(page) {
         const entry = entries.get(page);
         if (!entry) return;
         entry.controller.abort();
-        if (entry.url) URL.revokeObjectURL(entry.url);
+        if (typeof entry.url === 'string' && entry.url.startsWith('blob:')) URL.revokeObjectURL(entry.url);
         entries.delete(page);
     }
 
@@ -76,7 +97,7 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
     function discardDetail() {
         if (!detail) return;
         detail.controller.abort();
-        if (detail.url) URL.revokeObjectURL(detail.url);
+        if (typeof detail.url === 'string' && detail.url.startsWith('blob:')) URL.revokeObjectURL(detail.url);
         detail = undefined;
     }
 
@@ -87,9 +108,16 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
         const { url, detailUrl } = config.pages[page - 1];
         const controller = new AbortController();
         const entry = { controller, timeout: detailUrl ? readingTimeout : originalTimeout, url: null };
-        entry.loaded = withDeadline(controller, entry.timeout, signal => load(url, signal, priority)).then(blob => {
+        entry.loaded = withDeadline(controller, entry.timeout, async signal => {
+            try {
+                return await load(url, signal, priority);
+            } catch (error) {
+                if (!detailUrl || signal.aborted) throw error;
+                return load(detailUrl, signal, priority);
+            }
+        }).then(blob => {
             controller.signal.throwIfAborted();
-            entry.url = URL.createObjectURL(blob);
+            entry.url = blob instanceof Blob ? URL.createObjectURL(blob) : blob;
             return entry.url;
         }).catch(error => {
             if (entries.get(page) === entry) evict(page);
@@ -108,10 +136,10 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
             await withDeadline(entry.controller, originalTimeout, async signal => {
                 const blob = await load(detailUrl, signal, 'high');
                 signal.throwIfAborted();
-                entry.url = URL.createObjectURL(blob);
-                await decode(entry.url, signal);
+                entry.url = blob instanceof Blob ? URL.createObjectURL(blob) : blob;
+                if (typeof entry.url === 'string') await decode(entry.url, signal);
             });
-            if (detail === entry) image.src = entry.url;
+            if (detail === entry) displayedImage = displayImage(image, entry.url, page);
         } catch {
             if (detail === entry) discardDetail();
         }
@@ -119,7 +147,7 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
 
     return {
         page: 1, total: config.pages.length, zoom: 1, minZoom, maxZoom,
-        loading: true, pageReady: false, fullscreen: false, error: false,
+        loading: true, loadingStage: 'download', pageReady: false, fullscreen: false, error: false,
         init() {
             fullscreen = readerFullscreen(this);
             events = new AbortController();
@@ -130,11 +158,12 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
         async showPage() {
             const current = ++generation;
             const page = this.page;
-            const image = this.$refs.image;
+            const image = displayedImage ?? this.$refs.image;
             this.pageReady = false;
             this.error = false;
             this.loading = true;
-            image.removeAttribute('src');
+            this.loadingStage = 'download';
+            if (typeof Image === 'undefined' || !(image instanceof Image)) image.removeAttribute('src');
             discardDetail();
             retainWindow(page, this.total);
 
@@ -143,20 +172,23 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
                 const entry = prepare(page, 'high');
                 const url = await withDeadline(entry.controller, entry.timeout, async signal => {
                     const url = await entry.loaded;
-                    if (current === generation) await decode(url, signal);
+                    if (current === generation) this.loadingStage = 'decode';
+                    if (current === generation && typeof url === 'string') await decode(url, signal);
                     return url;
                 });
                 if (current !== generation) return;
-                image.src = url;
+                displayedImage = displayImage(image, url, page);
                 this.pageReady = true;
                 savePage(config.key, page);
                 for (const adjacent of [page - 1, page + 1]) {
                     if (adjacent >= 1 && adjacent <= this.total) prepare(adjacent, 'low').loaded.catch(() => {});
                 }
-            } catch {
+            } catch (error) {
                 if (current !== generation) return;
                 evict(page);
                 this.error = true;
+                const reason = !this.total ? 'empty' : error?.name === 'AbortError' ? 'timeout' : 'network';
+                if (config.failureUrl) fetch(config.failureUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ reason, page, version: config.version }), keepalive: true }).catch(() => {});
             } finally {
                 if (current === generation) this.loading = false;
             }
@@ -192,7 +224,7 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
             stage.scrollLeft += resized.left + x * resized.width - destination.x;
             stage.scrollTop += resized.top + y * resized.height - destination.y;
             if (previousZoom < detailZoom && this.zoom >= detailZoom) {
-                void loadDetail(this.page, this.$refs.image);
+                void loadDetail(this.page, displayedImage ?? this.$refs.image);
             }
         },
         listenForGestures(signal) {

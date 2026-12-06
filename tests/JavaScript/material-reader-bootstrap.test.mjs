@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { registerMaterialReader } from '../../resources/js/material-reader-bootstrap.js';
 
-for (const [format, name] of [['pdf', 'pdfReader'], ['images', 'imageReader']]) {
+for (const [format, name] of [['images', 'imageReader']]) {
     test(`${format} registers only its own reader after the module resolves`, async () => {
         const registrations = [];
         const requested = [];
         const factory = () => ({ page: 1 });
         let complete;
-        const loaders = Object.fromEntries(['pdf', 'images'].map(type => [type, () => {
+        const loaders = Object.fromEntries(['images'].map(type => [type, () => {
             requested.push(type);
             return new Promise(resolve => { complete = resolve; });
         }]));
@@ -41,8 +41,8 @@ test('a failed reader chunk exposes retry without preventing Alpine from startin
         else globalThis.window = originalWindow;
     });
 
-    await registerMaterialReader({ data: (_, value) => { factory = value; } }, 'pdf', {
-        pdf: () => Promise.reject(new Error('Network unavailable')),
+    await registerMaterialReader({ data: (_, value) => { factory = value; } }, 'images', {
+        images: () => Promise.reject(new Error('Network unavailable')),
     });
     const reader = factory();
 

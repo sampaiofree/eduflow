@@ -43,6 +43,20 @@ function r2Candidate(array $overrides = []): array
     ];
 }
 
+test('the public domain is saved and cleared when switching buckets', function (): void {
+    fakeSchoolStorage(false);
+    $school = School::factory()->create();
+    $admin = User::factory()->hasAttached($school)->create();
+    $this->actingAs($admin);
+    $settings = app(SchoolStorageSettings::class);
+
+    $settings->save($school, r2Candidate(['public_url' => 'https://media.example.test/']), 0, false);
+    expect($school->storageSetting()->sole()->public_url)->toBe('https://media.example.test');
+
+    $settings->save($school, r2Candidate(['bucket' => 'another-bucket', 'public_url' => 'https://media.example.test']), 1, true);
+    expect($school->storageSetting()->sole()->public_url)->toBeNull();
+});
+
 test('a school administrator can test and save a private bucket with encrypted credentials', function (): void {
     $storage = fakeSchoolStorage(false);
     $school = School::factory()->create();
