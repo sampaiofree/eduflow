@@ -75,6 +75,18 @@ class CoverVariants
                     }
                 }
                 unset($file);
+                $primary = array_column($variants['files'], null, 'path')[$record->cover_path];
+                $size = max($primary['width'], $primary['height']);
+                $intermediateSize = CourseImageEncoder::INTERMEDIATE_COVER_SIZE;
+                $hasIntermediate = array_any($variants['files'], fn (array $file): bool => max($file['width'], $file['height']) === $intermediateSize);
+                if ($size > $intermediateSize && ! $hasIntermediate) {
+                    $width = max(1, (int) round($primary['width'] * ($intermediateSize / $size)));
+                    if (! in_array($width, array_column($variants['files'], 'width'), true)) {
+                        $intermediate = $optimize($record->cover_path, 'covers', true);
+                        $variants['files'] = array_merge($variants['files'], $intermediate['cover_variants']['files']);
+                        usort($variants['files'], fn (array $first, array $second): int => $first['width'] <=> $second['width']);
+                    }
+                }
                 $variants['source'] = $source;
                 if ($variants !== $record->cover_variants) {
                     $record->cover_variants = $variants;

@@ -1,11 +1,14 @@
 @import 'tailwindcss' source(none);
-@import '@fontsource/inter/latin-400.css';
-@import '@fontsource/inter/latin-600.css';
-@import '@fontsource/inter/latin-700.css';
-@import '@fontsource/inter/latin-800.css';
 @source '../views/public/**/*.blade.php';
 @source '../views/welcome.blade.php';
 @source '../js/**/*.js';
+@font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('../fonts/inter/inter-latin-wght-normal.woff2') format('woff2');
+}
 @theme {
     --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
     --color-brand: var(--school-primary, #06498F);

@@ -27,13 +27,15 @@ test('new course covers reserve their actual dimensions before the image loads',
     $response->assertDontSee(['data-course-images', '<iframe', 'data-material-reader', '/css/filament/', '/livewire/livewire.js'], false);
 });
 
-test('already optimized legacy covers gain dimensions without replacing or reencoding their files', function (): void {
+test('already optimized legacy covers gain dimensions and an intermediate variant while retaining their files', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $writer = app(CourseRecordWriter::class);
     $writer->updateCourse($course, ['cover_path' => UploadedFile::fake()->image('capa.png', 1200, 800)]);
     $variants = $course->fresh()->cover_variants;
     $disk = schoolMediaDisk($course);
+    $intermediate = array_splice($variants['files'], 1, 1)[0];
+    $disk->delete($intermediate['path']);
     $bytes = [];
     foreach ($variants['files'] as &$file) {
         $bytes[$file['path']] = $disk->get($file['path']);
@@ -46,11 +48,13 @@ test('already optimized legacy covers gain dimensions without replacing or reenc
     $this->artisan('eduflow:optimize-covers', ['--course' => $course->id])->assertSuccessful();
 
     $updated = $course->fresh()->cover_variants;
-    expect(array_column($updated['files'], 'height'))->toBe([320, 640]);
+    expect(array_column($updated['files'], 'width'))->toBe([480, 720, 960]);
+    expect(array_column($updated['files'], 'height'))->toBe([320, 480, 640]);
+    expect($course->fresh()->cover_path)->toBe($variants['files'][1]['path']);
     foreach ($bytes as $path => $original) {
         expect($disk->get($path))->toBe($original);
     }
-    expect($disk->allFiles('schools/'.$course->school_id.'/courses/'.$course->id.'/covers'))->toHaveCount(2);
+    expect($disk->allFiles('schools/'.$course->school_id.'/courses/'.$course->id.'/covers'))->toHaveCount(3);
     $this->artisan('eduflow:optimize-covers', ['--course' => $course->id])->assertSuccessful();
     expect($course->fresh()->cover_variants)->toBe($updated);
 });
@@ -63,7 +67,7 @@ test('duplicating a course preserves the cover dimensions and copies its variant
 
     $copy = app(CourseDuplication::class)->duplicate($course);
 
-    expect(array_column($copy->cover_variants['files'], 'height'))->toBe([320, 640]);
+    expect(array_column($copy->cover_variants['files'], 'height'))->toBe([320, 480, 640]);
     expect(array_column($copy->cover_variants['files'], 'path'))->not->toBe(array_column($original['files'], 'path'));
     $disk = schoolMediaDisk($course);
     foreach ($copy->cover_variants['files'] as $index => $variant) {

@@ -495,10 +495,10 @@ test('the course editor replaces and removes the cover', function (): void {
     $firstPath = $course->fresh()->cover_path;
     schoolMediaDisk($course)->assertExists($firstPath);
     $firstVariants = $course->fresh()->cover_variants['files'];
-    expect(array_column($firstVariants, 'width'))->toBe([480, 960]);
+    expect(array_column($firstVariants, 'width'))->toBe([480, 720, 960]);
     schoolMediaDisk($course)->assertExists(array_column($firstVariants, 'path'));
-    expect($firstPath)->toBe($firstVariants[1]['path']);
-    expect(schoolMediaDisk($course)->allFiles('schools/'.$course->school_id.'/courses/'.$course->id.'/covers'))->toHaveCount(2);
+    expect($firstPath)->toBe($firstVariants[2]['path']);
+    expect(schoolMediaDisk($course)->allFiles('schools/'.$course->school_id.'/courses/'.$course->id.'/covers'))->toHaveCount(3);
 
     Livewire::test(EditCourse::class, ['record' => $course->id])
         ->fillForm(['cover_path' => null])
@@ -533,7 +533,7 @@ test('existing covers are optimized once and served through the appropriate asse
 
     $this->artisan('eduflow:optimize-covers', ['--course' => $course->id])->assertSuccessful();
     $variants = $course->fresh()->cover_variants['files'];
-    expect(array_column($variants, 'width'))->toBe([480, 960]);
+    expect(array_column($variants, 'width'))->toBe([480, 720, 960]);
     foreach ($variants as $variant) {
         $image = getimagesizefromstring($disk->get($variant['path']));
         expect($image[0])->toBe($variant['width'])->and($image['mime'])->toBe('image/webp');
@@ -545,10 +545,13 @@ test('existing covers are optimized once and served through the appropriate asse
     $html = $this->get(presentationUrl($course).'?inicio=comercial')->assertOk()->getContent();
     $document = presentationDocument($html);
     $sources = explode(', ', $document->evaluate('string(//picture/source/@srcset)'));
-    expect($sources)->toHaveCount(2);
+    expect($sources)->toHaveCount(3);
     [$smallUrl, $descriptor] = explode(' ', $sources[0]);
     expect($descriptor)->toBe('480w');
     expect($this->get($smallUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')->getContent())->toBe($disk->get($variants[0]['path']));
+    [$intermediateUrl, $descriptor] = explode(' ', $sources[1]);
+    expect($descriptor)->toBe('720w');
+    expect($this->get($intermediateUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')->getContent())->toBe($disk->get($variants[1]['path']));
     $fallback = $document->evaluate('string(//picture/img/@src)');
     expect($this->get($fallback)->assertOk()->assertHeader('Content-Type', 'image/webp')->getContent())->toBe($disk->get($course->fresh()->cover_path));
 

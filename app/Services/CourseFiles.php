@@ -77,7 +77,7 @@ class CourseFiles
     /**
      * @param callable(
      *     callable(UploadedFile, string): string,
-     *     callable(UploadedFile|string, string): array{path: string, thumbnail: string, cover_variants: array{source: string, files: list<array{width: int, height: int, path: string}>}}
+     *     callable(UploadedFile|string, string, bool=): array{path: string, thumbnail: string, cover_variants: array{source: string, files: list<array{width: int, height: int, path: string}>}}
      * ): mixed $operation
      */
     public function withUploads(Course|School $owner, callable $operation): mixed
@@ -111,7 +111,7 @@ class CourseFiles
                         }
                     }
                 };
-                $optimize = function (UploadedFile|string $source, string $folder) use ($schoolId, $owner, &$settings, &$paths): array {
+                $optimize = function (UploadedFile|string $source, string $folder, bool $intermediateCoverOnly = false) use ($schoolId, $owner, &$settings, &$paths): array {
                     $settings ??= $this->storage->requireSettings($schoolId);
                     $disk = $this->storage->disk($settings);
                     try {
@@ -135,7 +135,7 @@ class CourseFiles
                             fclose($stream);
                         }
                         $variants = [];
-                        foreach (app(CourseImageEncoder::class)->encode($bytes, $folder === 'certificates') as $width => $encoded) {
+                        foreach (app(CourseImageEncoder::class)->encode($bytes, $folder === 'certificates', $intermediateCoverOnly) as $width => $encoded) {
                             $path = $this->prefix($owner).$folder.'/'.Str::uuid().'.webp';
                             $paths[] = $path;
                             if (! $this->storage->perform(fn () => $disk->put($path, $encoded, ['ContentType' => 'image/webp', 'CacheControl' => SchoolStorage::PUBLIC_CACHE_CONTROL]))) {
@@ -143,6 +143,10 @@ class CourseFiles
                             }
                             $variants[] = ['width' => $width, 'height' => getimagesizefromstring($encoded)[1], 'path' => $path];
                         }
+                        if ($variants === []) {
+                            throw ValidationException::withMessages(['file' => 'As dimensões da imagem não permitem gerar a variante solicitada.']);
+                        }
+
                         $path = $variants[array_key_last($variants)]['path'];
 
                         return ['path' => $path, 'thumbnail' => $variants[0]['path'], 'cover_variants' => ['source' => $this->imageSourceVersion($path, $settings), 'files' => $variants]];

@@ -105,7 +105,7 @@ test('orphan cleanup retains the current responsive covers and removes replaced 
     $old = array_column($course->fresh()->cover_variants['files'], 'path');
     $writer->updateCourse($course, ['cover_path' => UploadedFile::fake()->createWithContent('replacement.png', $original)]);
     $current = array_column($course->fresh()->cover_variants['files'], 'path');
-    expect($old)->toHaveCount(2)->and($current)->toHaveCount(2);
+    expect($old)->toHaveCount(3)->and($current)->toHaveCount(3);
     foreach ([...$old, ...$current] as $path) {
         touch($disk->path($path), now()->subDays(2)->timestamp);
     }
