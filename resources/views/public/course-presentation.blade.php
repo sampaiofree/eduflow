@@ -65,17 +65,15 @@
                     @php($items = $contents->where('type', $type))
                     @if($items->isNotEmpty())
                         <div class="flex min-w-0 flex-col items-center gap-1 px-1 text-center">
-                            <span class="grid size-10 place-items-center rounded-full bg-brand/10 text-brand-ink"><i data-lucide="{{ $icon }}" class="size-6" aria-hidden="true"></i></span>
-                            <dd class="text-xl leading-none font-extrabold">{{ $items->count() }}</dd>
-                            <dt class="text-xs font-semibold">{{ $label }}</dt>
+                            <dt class="contents"><span aria-hidden="true" class="grid size-10 place-items-center rounded-full bg-brand/10 text-brand-ink"><i data-lucide="{{ $icon }}" class="size-6" aria-hidden="true"></i></span><span class="sr-only">{{ $label }}</span></dt>
+                            <dd class="contents"><span class="text-xl leading-none font-extrabold">{{ $items->count() }}</span><span aria-hidden="true" class="text-xs font-semibold">{{ $label }}</span></dd>
                         </div>
                     @endif
                 @endforeach
                 @if($certificates->isNotEmpty())
                     <div class="flex min-w-0 flex-col items-center gap-1 px-1 text-center">
-                        <span class="grid size-10 place-items-center rounded-full bg-brand/10 text-brand-ink"><i data-lucide="award" class="size-6" aria-hidden="true"></i></span>
-                        <dd class="text-xl leading-none font-extrabold">{{ $certificates->count() }}</dd>
-                        <dt class="text-xs font-semibold">Certificações</dt>
+                        <dt class="contents"><span aria-hidden="true" class="grid size-10 place-items-center rounded-full bg-brand/10 text-brand-ink"><i data-lucide="award" class="size-6" aria-hidden="true"></i></span><span class="sr-only">Certificações</span></dt>
+                        <dd class="contents"><span class="text-xl leading-none font-extrabold">{{ $certificates->count() }}</span><span aria-hidden="true" class="text-xs font-semibold">Certificações</span></dd>
                     </div>
                 @endif
             </dl>

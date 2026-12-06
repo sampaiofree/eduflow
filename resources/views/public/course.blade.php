@@ -12,6 +12,9 @@
     @if($mediaOrigin)
         <link rel="preconnect" href="{{ $mediaOrigin }}">
     @endif
+    @if($presentation && !$course->presentation_video_url && $hasCourseCover && $coverSources !== [])
+        <link rel="preload" as="image" type="image/webp" imagesrcset="{{ implode(', ', $coverSources) }}" imagesizes="100vw" fetchpriority="high">
+    @endif
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 @php
