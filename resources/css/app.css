@@ -163,10 +163,12 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
 
 .presentation-hero {
     position: relative;
+    left: 50%;
     display: flex;
+    width: 100vw;
     min-height: 300px;
     overflow: hidden;
-    border-radius: 1rem;
+    transform: translateX(-50%);
     background: color-mix(in srgb, var(--school-primary) 30%, #0f172a);
 }
 .presentation-hero-shade {

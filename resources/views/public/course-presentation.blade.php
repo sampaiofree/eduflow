@@ -10,7 +10,7 @@
     if ($certificates->isNotEmpty()) $sections['certificacoes'] = 'Certificados';
     if ($plans->isNotEmpty()) $sections['planos'] = 'Planos';
 @endphp
-<main id="main-content" data-presentation="vitrine" class="page-width grid gap-6 py-6 sm:py-10">
+<main id="main-content" data-presentation="vitrine" @class(['page-width grid gap-6 pb-6 sm:pb-10', 'pt-6 sm:pt-10' => $video])>
     <section @if(!$hasLearningSection) id="sobre" @endif class="scroll-mt-6">
         @if($video)
             <div class="aspect-video overflow-hidden rounded-2xl bg-slate-950">
