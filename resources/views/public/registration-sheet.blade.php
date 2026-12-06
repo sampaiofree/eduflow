@@ -8,7 +8,7 @@
     data-challenge="{{ route('public.registration.challenge', [$school->slug, $course->slug]) }}"
     @class(['scroll-mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm' => $inline, 'fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] backdrop:bg-slate-900/60 sm:inset-y-0 sm:my-auto sm:rounded-3xl' => !$inline])>
     <div class="flex items-start justify-between gap-3">
-        <h2 class="text-xl font-bold" id="registration-title" tabindex="-1" autofocus>{{ ($presentation ?? false) ? 'Inscreva-se gratuitamente' : $course->conversionText('title') }}</h2>
+        <h2 class="text-xl font-bold" id="registration-title" tabindex="-1" @unless($inline) autofocus @endunless>{{ ($presentation ?? false) ? 'Inscreva-se gratuitamente' : $course->conversionText('title') }}</h2>
         @unless($inline)<button type="button" data-close-registration aria-label="Fechar cadastro" class="grid size-11 shrink-0 place-items-center rounded-lg focus-visible:outline-2"><i data-lucide="x" class="size-5"></i></button>@endunless
     </div>
     <p data-registration-description class="mb-4 text-sm text-slate-600">{{ ($presentation ?? false) ? 'Cadastre-se para ter acesso ao ambiente de estudos e aos materiais gratuitos disponíveis.' : $course->conversionText('description') }}</p>
