@@ -22,7 +22,7 @@ use Illuminate\Validation\ValidationException;
     'default_plan_variant', 'default_certificate_variant', 'plan_page_title', 'plan_page_description',
     'certificate_page_title', 'certificate_page_description', 'presentation_enabled', 'presentation_style',
     'registration_display', 'registration_required', 'presentation_show_plans', 'presentation_description',
-    'presentation_video_url', 'presentation_benefits', 'presentation_testimonials', 'commercial_bar_enabled',
+    'presentation_video_url', 'learning_title', 'learning_description', 'presentation_benefits', 'presentation_testimonials', 'commercial_bar_enabled',
 ])]
 #[Hidden(['cover_variants', 'meta_access_token'])]
 class Course extends Model
@@ -108,6 +108,8 @@ class Course extends Model
                 'commercial_bar_enabled' => 'required|boolean',
                 'presentation_description' => 'nullable|string|max:3000',
                 'presentation_video_url' => 'nullable|string|max:2048',
+                'learning_title' => 'nullable|string|max:255',
+                'learning_description' => 'nullable|string|max:3000',
                 'presentation_benefits' => 'nullable|array|list|max:20',
                 'presentation_benefits.*' => 'required|string|max:500',
                 'presentation_testimonials' => 'nullable|array|list|max:20',
@@ -156,7 +158,7 @@ class Course extends Model
 
     public function showsPresentationPlans(): bool
     {
-        return $this->presentation_enabled && $this->presentation_style === 'C' && $this->presentation_show_plans;
+        return $this->presentation_enabled && $this->presentation_show_plans;
     }
 
     public function presentationConfiguration(): string
@@ -170,7 +172,7 @@ class Course extends Model
             : $this->plans()->where('status', 'active')->exists());
 
         return implode('.', [
-            $this->presentation_style, $this->registration_display,
+            'vitrine', $this->registration_display,
             $this->registration_required ? 'required' : 'optional',
             $plansVisible ? 'plans' : 'hidden',
         ]);

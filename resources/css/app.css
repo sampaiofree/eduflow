@@ -160,3 +160,17 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     padding-bottom: env(safe-area-inset-bottom, 0px);
     background: white;
 }
+
+.presentation-hero {
+    position: relative;
+    display: flex;
+    min-height: 300px;
+    overflow: hidden;
+    border-radius: 1rem;
+    background: color-mix(in srgb, var(--school-primary) 30%, #0f172a);
+}
+.presentation-hero-shade {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, color-mix(in srgb, var(--school-primary) 20%, #0f172a) 0%, color-mix(in srgb, var(--school-primary) 20%, #0f172a) 43%, #0f172a33 100%);
+}

@@ -33,18 +33,13 @@ test('the showcase renders both styles and registration displays using published
     $plan = Plan::factory()->for($course)->active()->create();
 
     $response = $this->get(showcaseUrl($course))->assertOk()
-        ->assertSee('data-presentation="'.$style.'"', false)
+        ->assertSee('data-presentation="vitrine"', false)
         ->assertSee('data-inline="'.($display === 'inline' ? 'yes' : 'no').'"', false)
         ->assertDontSee('Continuar sem cadastro')->assertSee('Organize documentos profissionais')
         ->assertSee($video->title)->assertDontSee('Aula rascunho')->assertDontSee('bottom-navigation');
     $checkout = showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout');
-    if ($style === 'C') {
-        $response->assertSee($checkout);
-        $this->get($checkout)->assertRedirect($plan->checkout_url);
-    } else {
-        $response->assertDontSee($checkout);
-        $this->get($checkout)->assertNotFound();
-    }
+    $response->assertSee($checkout);
+    $this->get($checkout)->assertRedirect($plan->checkout_url);
     $this->get(showcaseUrl($course, ['tab' => 'estudar']))->assertRedirect();
 })->with([['B', 'inline'], ['B', 'button'], ['C', 'inline'], ['C', 'button']]);
 
@@ -68,7 +63,7 @@ test('mandatory study access checks the exact course and keeps the showcase chec
     $response = $this->postJson($registration, $form)->assertOk();
     $this->postJson($registration, $form + ['commercial_contact_allowed' => true])->assertOk();
     $this->assertDatabaseCount('leads', 1);
-    $this->assertDatabaseHas('analytics_events', ['event_type' => 'registration_success', 'presentation_configuration' => 'C.button.required.plans']);
+    $this->assertDatabaseHas('analytics_events', ['event_type' => 'registration_success', 'presentation_configuration' => 'vitrine.button.required.plans']);
     $this->assertDatabaseHas('analytics_events', ['event_type' => 'registration_reused']);
     expect(Lead::sole()->commercial_contact_allowed)->toBeFalse();
 
@@ -157,7 +152,7 @@ test('events retain the configuration shown before an administrator changes it',
     $this->postJson($endpoint, $event)->assertNoContent();
     $this->postJson($endpoint, $event)->assertNoContent();
     $this->assertDatabaseCount('analytics_events', 1);
-    $this->assertDatabaseHas('analytics_events', ['event_type' => 'presentation_view', 'presentation_configuration' => 'B.button.optional.hidden']);
+    $this->assertDatabaseHas('analytics_events', ['event_type' => 'presentation_view', 'presentation_configuration' => 'vitrine.button.optional.hidden']);
 });
 
 test('the showcase only publishes authorized testimonials and their files', function (): void {
@@ -230,4 +225,23 @@ test('school FAQ import adds questions to the editor and saves only on confirmat
     $editor->call('save')->assertHasNoFormErrors();
     expect($school->fresh()->faq)->toHaveCount(2)
         ->and($school->fresh()->faq[0]['question'])->toBe('Inscrição?');
+});
+
+test('a presentation video takes precedence over the cover and learning copy uses saved benefits', function (): void {
+    $course = Course::factory()->create([
+        'status' => 'published', 'presentation_enabled' => true, 'presentation_style' => 'B',
+        'presentation_video_url' => 'https://youtu.be/dQw4w9WgXcQ',
+        'learning_title' => 'Objetivos', 'learning_description' => 'Conheça os temas.',
+        'presentation_benefits' => ['Organização', 'Comunicação'],
+    ]);
+    Content::factory()->for($course)->freeVideo()->create();
+    $this->get(showcaseUrl($course))->assertOk()
+        ->assertSeeInOrder(['youtube-nocookie.com/embed', $course->title, 'Objetivos', 'Conheça os temas.', 'Organização', 'Comunicação'], false)
+        ->assertDontSee('class="presentation-hero"', false);
+    $course->update(['presentation_video_url' => null, 'presentation_benefits' => []]);
+    $this->get(showcaseUrl($course))->assertOk()->assertSee('class="presentation-hero"', false)
+        ->assertSee('Objetivos')->assertSee('Conheça os temas.');
+    $course->update(['learning_description' => null]);
+    $this->get(showcaseUrl($course))->assertOk()
+        ->assertDontSee('Objetivos')->assertDontSee('Conheça os temas.');
 });

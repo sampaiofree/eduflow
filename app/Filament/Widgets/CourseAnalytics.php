@@ -126,12 +126,12 @@ class CourseAnalytics extends TableWidget
     private static function presentationOptions(): array
     {
         $options = ['off' => 'Desativada'];
-        foreach (['B', 'C'] as $style) {
+        foreach (['B', 'C', 'vitrine'] as $style) {
             foreach (['inline' => 'aparente', 'button' => 'por botão'] as $display => $displayLabel) {
                 foreach (['required' => 'obrigatório', 'optional' => 'opcional'] as $required => $requiredLabel) {
                     $prefix = "$style.$display.$required";
                     $options["$prefix.hidden"] = "$style · $displayLabel · $requiredLabel";
-                    if ($style === 'C') {
+                    if (in_array($style, ['C', 'vitrine'], true)) {
                         $options["$prefix.plans"] = "$style · $displayLabel · $requiredLabel · com Planos";
                     }
                 }
