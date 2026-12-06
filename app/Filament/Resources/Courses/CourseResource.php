@@ -108,10 +108,10 @@ class CourseResource extends Resource
                     ? app(CourseFiles::class)->previewFile($file, $record)
                     : null)
                 ->helperText(fn (?Course $record): string => 'Recomendado: 960 × 540 px (16:9), em formato horizontal. Aceita JPG, PNG ou WebP estático de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
-                    .($record && ! app(SchoolStorage::class)->ready()
+                    .($record && ! app(SchoolStorage::class)->settings($record->school_id)
                         ? ' '.SchoolStorage::SETUP_REQUIRED
                         : ' Clique em Salvar alterações para aplicar a capa. A imagem aparece inteira na variante comercial. Se quiser exibir a logo da escola no banner, inclua-a na própria arte.'))
-                ->disabled(fn (?Course $record): bool => $record && ! app(SchoolStorage::class)->ready())
+                ->disabled(fn (?Course $record): bool => $record && ! app(SchoolStorage::class)->settings($record->school_id))
                 ->visibleOn('edit'),
             Section::make('Barra comercial')->description('O preço acompanha o plano selecionado. O botão leva à seção de planos do curso.')->schema([
                 TextInput::make('bar_headline')->label('Chamada acima do preço')->maxLength(80)->placeholder(Course::DEFAULT_BAR_HEADLINE)->helperText('Até 80 caracteres. Deixe em branco para usar a chamada padrão.'),

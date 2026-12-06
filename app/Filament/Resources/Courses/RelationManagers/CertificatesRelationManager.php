@@ -45,7 +45,7 @@ class CertificatesRelationManager extends RelationManager
             TextInput::make('hours')->label('Carga horária (horas)')->integer()->minValue(1)->maxValue(100000)->required(),
             Repeater::make('model_images')
                 ->label('Imagens do certificado')
-                ->helperText(fn (): string => app(SchoolStorage::class)->ready() ? 'A primeira imagem será a capa. Use imagens sem dados pessoais reais. Salve o certificado para aplicar as alterações.' : SchoolStorage::SETUP_REQUIRED)
+                ->helperText(fn (): string => app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id) ? 'A primeira imagem será a capa. Use imagens sem dados pessoais reais. Salve o certificado para aplicar as alterações.' : SchoolStorage::SETUP_REQUIRED)
                 ->defaultItems(0)
                 ->maxItems(Certificate::MAX_MODEL_IMAGES)
                 ->addActionLabel('Adicionar imagem')
@@ -59,7 +59,7 @@ class CertificatesRelationManager extends RelationManager
                         ->storeFiles(false)
                         ->fetchFileInformation(false)
                         ->uploadingMessage('Enviando imagem…')
-                        ->disabled(fn (): bool => ! app(SchoolStorage::class)->ready())
+                        ->disabled(fn (): bool => ! app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id))
                         ->saved()
                         ->getUploadedFileUsing(function (string $file, ?Certificate $record): ?array {
                             $index = $record ? array_search($file, array_column($record->modelImages(), 'path'), true) : false;

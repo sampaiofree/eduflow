@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Course;
 use App\Models\School;
+use App\Models\SchoolStorageSetting;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -39,7 +40,8 @@ class CourseFiles
         }
 
         try {
-            $metadata = $this->storage->metadata($path);
+            $schoolId = $owner instanceof School ? $owner->id : $owner->school_id;
+            $metadata = $this->storage->metadata($this->storage->requireSettings($schoolId), $path);
             $mimeTypes = match ($type) {
                 'pdf' => ['application/pdf'],
                 'material-page' => ['image/webp'],
@@ -77,10 +79,11 @@ class CourseFiles
     {
         $schoolId = $owner instanceof School ? $owner->id : $owner->school_id;
         $paths = [];
+        $settings = null;
 
         try {
-            return $this->storage->serialized($schoolId, function () use ($owner, $operation, &$paths): mixed {
-                $store = function (UploadedFile $file, string $folder) use ($owner, &$paths): string {
+            return $this->storage->serialized($schoolId, function () use ($schoolId, $owner, $operation, &$settings, &$paths): mixed {
+                $store = function (UploadedFile $file, string $folder) use ($schoolId, $owner, &$settings, &$paths): string {
                     try {
                         $type = $folder === 'pdfs' ? 'pdf' : 'image';
                         $this->validateFile($file, $type);
@@ -92,8 +95,9 @@ class CourseFiles
                             'image/webp' => 'webp',
                         };
                         $path = $this->prefix($owner).($owner instanceof Course ? $folder.'/' : '').Str::uuid().'.'.$extension;
+                        $settings ??= $this->storage->requireSettings($schoolId);
                         $paths[] = $path;
-                        $this->upload($file, $path, $mime);
+                        $this->upload($settings, $file, $path, $mime);
 
                         return $path;
                     } finally {
@@ -102,9 +106,10 @@ class CourseFiles
                         }
                     }
                 };
-                $optimize = function (UploadedFile|string $source, string $folder) use ($owner, &$paths): array {
-                    $disk = $this->storage->disk();
+                $optimize = function (UploadedFile|string $source, string $folder) use ($schoolId, $owner, &$settings, &$paths): array {
                     try {
+                        $settings ??= $this->storage->requireSettings($schoolId);
+                        $disk = $this->storage->disk($settings);
                         if ($source instanceof UploadedFile) {
                             $this->validateFile($source, 'image');
                             $stream = $source instanceof TemporaryUploadedFile ? $source->readStream() : fopen($source->getPathname(), 'rb');
@@ -146,9 +151,9 @@ class CourseFiles
                 return $operation($store, $optimize);
             });
         } catch (Throwable $exception) {
-            if ($paths !== []) {
+            if ($settings !== null && $paths !== []) {
                 try {
-                    $this->storage->deleteUncommitted($schoolId, $paths);
+                    $this->storage->deleteUncommitted($settings, $paths);
                 } catch (Throwable) {
                     Log::warning('Falha ao limpar upload incompleto', ['school_id' => $schoolId]);
                 }
@@ -162,9 +167,9 @@ class CourseFiles
         }
     }
 
-    private function upload(UploadedFile $file, string $path, string $mime): void
+    private function upload(SchoolStorageSetting $settings, UploadedFile $file, string $path, string $mime): void
     {
-        $disk = $this->storage->disk();
+        $disk = $this->storage->disk($settings);
         $stream = $file instanceof TemporaryUploadedFile ? $file->readStream() : fopen($file->getPathname(), 'rb');
         if (! is_resource($stream)) {
             throw ValidationException::withMessages(['file' => 'Não foi possível ler o arquivo enviado.']);

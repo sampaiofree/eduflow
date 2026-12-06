@@ -89,7 +89,8 @@ class CoverVariants
         if (! $this->storage->authorizedPath($path, $this->files->prefix($course))) {
             throw $invalid();
         }
-        $stream = $this->storage->perform(fn () => $this->storage->disk()->readStream($path));
+        $settings = $this->storage->requireSettings($course->school_id);
+        $stream = $this->storage->perform(fn () => $this->storage->disk($settings)->readStream($path));
         if (! is_resource($stream)) {
             throw new MediaUnavailable;
         }

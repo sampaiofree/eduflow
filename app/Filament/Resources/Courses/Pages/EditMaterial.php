@@ -112,7 +112,7 @@ class EditMaterial extends Page
 
     public function storageReady(): bool
     {
-        return once(fn (): bool => app(SchoolStorage::class)->ready());
+        return once(fn (): bool => app(SchoolStorage::class)->settings($this->getRecord()->school_id) !== null);
     }
 
     public function listUrl(): string

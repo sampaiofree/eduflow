@@ -368,7 +368,7 @@ test('rendering a course cover requires no storage request', function (): void {
     $course->update(['cover_path' => $path]);
     app(CoursePublishing::class)->publish($course);
     $unavailable = Mockery::mock(FilesystemAdapter::class);
-    $storage->replaceDisk($unavailable);
+    $storage->replaceDisk($storage->requireSettings($course->school_id), $unavailable);
 
     $this->get(presentationUrl($course, 'aulas').'?inicio=comercial')->assertOk()->assertSee(cdnUrl($path), false);
 });

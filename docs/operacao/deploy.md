@@ -79,16 +79,16 @@ php artisan eduflow:admin admin@exemplo.com --name="Administrador EduFlow"
 
 Em `/admin`, faça login e crie a escola e o curso inicialmente em rascunho. O primeiro deploy deixa o banco com o esquema, pronto para receber os cadastros pelo painel.
 
-### Configurar o R2 central e publicar o curso
+### Configurar o R2 da escola e publicar o curso
 
 1. Selecione um bucket na mesma conta Cloudflare que administra a zona do domínio. Antes de expor o bucket, confirme que todos os objetos nele se destinam à leitura pública. Para produção, associe o domínio personalizado pelo painel depois da auditoria e mantenha `r2.dev` desativado. [Domínios públicos do R2](https://developers.cloudflare.com/r2/buckets/public-buckets/)
-2. No ambiente do Laravel, defina `EDUFLOW_R2_ENDPOINT`, `EDUFLOW_R2_BUCKET`, `EDUFLOW_R2_ACCESS_KEY_ID` e `EDUFLOW_R2_SECRET_ACCESS_KEY` com o endpoint S3 e o token **Object Read & Write** restrito ao bucket. Defina `EDUFLOW_MEDIA_URL` com o domínio HTTPS de entrega e aponte `EDUFLOW_MEDIA_ZONE_ID` e `EDUFLOW_MEDIA_PURGE_TOKEN` para a zona com permissão de purge. Use o worker persistente do Laravel para remoção física e purge. [Credenciais S3 do R2](https://developers.cloudflare.com/r2/get-started/s3/#2-generate-api-credentials)
+2. Em **Escolas → Armazenamento**, salve e valide o Account ID, o bucket e as credenciais **Object Read & Write** restritas ao bucket da escola. No ambiente do Laravel, defina `EDUFLOW_MEDIA_URL` com o domínio HTTPS de entrega e aponte `EDUFLOW_MEDIA_ZONE_ID` e `EDUFLOW_MEDIA_PURGE_TOKEN` para a zona com permissão de purge. Use o worker persistente do Laravel para remoção física e purge. [Credenciais S3 do R2](https://developers.cloudflare.com/r2/get-started/s3/#2-generate-api-credentials)
 3. Configure CORS no R2 com origem `*`, métodos `GET` e `HEAD`, cabeçalho permitido `Range` e cabeçalhos expostos `Accept-Ranges`, `Content-Range`, `Content-Length`, `Content-Encoding` e `ETag`. Respeite o cache de objetos versionados e valide `206 Partial Content` para PDFs com cache frio e quente. [CORS no Cloudflare R2](https://developers.cloudflare.com/r2/buckets/cors/)
 4. Cadastre mídias destinadas ao público. O acesso administrativo controla uploads e alterações. O estado da publicação controla a página e o cadastro controla o acesso ao leitor no site.
 
 ### Migrar os buckets existentes
 
-Preserve os IDs e a `APP_KEY` de origem e mantenha o bucket de destino privado. Faça backup do banco e dos objetos. O comando usa as configurações legadas verificadas para localizar as mídias. Pause gravações de mídia e os agendadores de limpeza durante a janela de corte.
+Esta migração é opcional. Para executá-la, informe o destino com `EDUFLOW_R2_ENDPOINT`, `EDUFLOW_R2_BUCKET`, `EDUFLOW_R2_ACCESS_KEY_ID` e `EDUFLOW_R2_SECRET_ACCESS_KEY`. Preserve os IDs e a `APP_KEY` de origem e mantenha o bucket de destino privado. Faça backup do banco e dos objetos. O comando usa as configurações verificadas de cada escola para localizar as mídias. Pause gravações de mídia e os agendadores de limpeza durante a janela de corte.
 
 ```sh
 php artisan eduflow:migrate-media --no-interaction

@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\School;
-use App\Models\SchoolStorageSetting;
 use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Filesystem\FilesystemAdapter;
 use RuntimeException;
@@ -15,7 +14,7 @@ class MediaMigration
     /** @return array<string, array{school: int, mime: string, size: int, sha256: string}> */
     public function inspect(): array
     {
-        $destination = $this->storage->disk();
+        $destination = $this->storage->migrationDisk();
         $objects = [];
         foreach (School::lazyById() as $school) {
             $source = $this->source($school->id, $destination);
@@ -55,13 +54,13 @@ class MediaMigration
     /** @param array<string, array{school: int, mime: string, size: int, sha256: string}> $objects */
     public function fingerprint(array $objects): string
     {
-        return hash('sha256', $this->storage->version().json_encode($objects, JSON_THROW_ON_ERROR));
+        return hash('sha256', config('filesystems.disks.r2_media.endpoint').'|'.config('filesystems.disks.r2_media.bucket').'|'.json_encode($objects, JSON_THROW_ON_ERROR));
     }
 
     /** @param array<string, array{school: int, mime: string, size: int, sha256: string}> $objects */
     public function apply(array $objects): void
     {
-        $destination = $this->storage->disk();
+        $destination = $this->storage->migrationDisk();
         $sources = [];
         foreach ($objects as $path => $object) {
             $source = $sources[$object['school']] ??= $this->source($object['school'], $destination);
@@ -108,15 +107,15 @@ class MediaMigration
 
     private function source(int $schoolId, FilesystemAdapter $destination): FilesystemAdapter
     {
-        $legacy = SchoolStorageSetting::where('school_id', $schoolId)->whereNotNull('verified_at')->first();
-        if ($legacy === null || (
-            config('filesystems.disks.r2_media.endpoint') === 'https://'.$legacy->account_id.'.r2.cloudflarestorage.com'
-            && config('filesystems.disks.r2_media.bucket') === $legacy->bucket
+        $settings = $this->storage->settings($schoolId);
+        if ($settings === null || (
+            config('filesystems.disks.r2_media.endpoint') === 'https://'.$settings->account_id.'.r2.cloudflarestorage.com'
+            && config('filesystems.disks.r2_media.bucket') === $settings->bucket
         )) {
             return $destination;
         }
 
-        return $this->storage->legacyDisk($legacy);
+        return $this->storage->disk($settings);
     }
 
     private function read(FilesystemAdapter $disk, string $path): string

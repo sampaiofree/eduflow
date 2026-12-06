@@ -34,11 +34,12 @@ test('an administrator can only see and select authorized schools', function ():
     $this->post(route('admin.context'), ['school_id' => $school->id])->assertRedirect('/admin/courses');
 });
 
-test('school administration leaves central storage settings outside the panel', function (): void {
+test('school administration links to storage settings for the selected school', function (): void {
     $school = School::factory()->create();
     $user = User::factory()->hasAttached($school)->create();
-    $this->actingAs($user)->get('/admin/schools')->assertOk()->assertDontSee('Armazenamento');
-    $this->get('/admin/schools/'.$school->id.'/storage')->assertNotFound();
+    $url = route('filament.admin.resources.schools.storage', $school);
+    $this->actingAs($user)->get('/admin/schools')->assertOk()->assertSee('Armazenamento')->assertSee($url, false);
+    $this->get($url)->assertOk();
 });
 
 test('the storage menu is hidden until a school is selected', function (): void {

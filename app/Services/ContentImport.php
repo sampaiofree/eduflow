@@ -188,7 +188,8 @@ class ContentImport
                 return;
             }
 
-            if (app(SchoolStorage::class)->version() !== $storageVersion) {
+            $storage = app(SchoolStorage::class);
+            if ($storage->version($storage->requireSettings($course->school_id)) !== $storageVersion) {
                 throw ValidationException::withMessages(['storage' => 'A configuração R2 mudou durante a importação. Selecione novamente este arquivo.']);
             }
             if (! $allowDuplicates && array_filter($this->warnings($course, 'pdf', [$row]), fn (string $warning): bool => str_starts_with($warning, 'Título repetido:'))) {

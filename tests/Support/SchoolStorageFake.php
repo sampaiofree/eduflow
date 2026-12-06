@@ -9,24 +9,18 @@ use Illuminate\Support\Facades\Storage;
 
 class SchoolStorageFake extends SchoolStorage
 {
-    private ?FilesystemAdapter $disk = null;
+    /** @var array<string, FilesystemAdapter> */
+    private array $disks = [];
 
-    private array $legacyDisks = [];
-
-    public function disk(): FilesystemAdapter
+    public function disk(SchoolStorageSetting $settings): FilesystemAdapter
     {
-        $this->requireReady();
+        $name = $settings->account_id.'-'.$settings->bucket;
 
-        return $this->disk ??= Storage::fake('r2_media', ['throw' => true]);
+        return $this->disks[$name] ??= Storage::fake('r2-'.$name, ['throw' => true]);
     }
 
-    public function replaceDisk(FilesystemAdapter $disk): void
+    public function replaceDisk(SchoolStorageSetting $settings, FilesystemAdapter $disk): void
     {
-        $this->disk = $disk;
-    }
-
-    public function legacyDisk(SchoolStorageSetting $settings): FilesystemAdapter
-    {
-        return $this->legacyDisks[$settings->id] ??= Storage::fake('legacy-r2-'.$settings->id, ['throw' => true]);
+        $this->disks[$settings->account_id.'-'.$settings->bucket] = $disk;
     }
 }

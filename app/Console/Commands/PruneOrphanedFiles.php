@@ -3,7 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Jobs\DeleteMediaObjects;
-use App\Models\School;
+use App\Models\SchoolStorageSetting;
 use App\Services\MediaReferences;
 use App\Services\MediaUnavailable;
 use App\Services\SchoolStorage;
@@ -18,37 +18,32 @@ class PruneOrphanedFiles extends Command
 
     public function handle(SchoolStorage $storage, MediaReferences $references): int
     {
-        if (! $storage->ready()) {
-            $this->error(SchoolStorage::SETUP_REQUIRED);
-
-            return self::FAILURE;
-        }
-
         $total = 0;
         $failed = false;
-        $version = $storage->version();
         $cutoff = now()->subDay()->timestamp;
-        foreach (School::select('id')->lazyById() as $school) {
+        foreach (SchoolStorageSetting::whereNotNull('verified_at')->lazyById() as $settings) {
+            $schoolId = $settings->school_id;
+            $version = $storage->version($settings);
             try {
-                $total += $storage->perform(function () use ($storage, $references, $school, $cutoff, $version): int {
+                $total += $storage->perform(function () use ($storage, $references, $settings, $schoolId, $cutoff, $version): int {
                     $candidates = [];
-                    foreach ($storage->disk()->getDriver()->listContents('schools/'.$school->id, true) as $object) {
+                    foreach ($storage->disk($settings)->getDriver()->listContents('schools/'.$schoolId, true) as $object) {
                         if ($object->isFile() && $object->lastModified() !== null && $object->lastModified() <= $cutoff
-                            && $references->manages($storage, $school->id, $object->path())) {
+                            && $references->manages($storage, $schoolId, $object->path())) {
                             $candidates[] = $object->path();
                         }
                     }
 
                     $count = 0;
                     foreach (array_chunk($candidates, 100) as $batch) {
-                        $paths = $references->unreferenced($school->id, $batch);
+                        $paths = $references->unreferenced($schoolId, $batch);
                         $count += count($paths);
                         if ($this->option('dry-run')) {
                             foreach ($paths as $path) {
                                 $this->line($path);
                             }
                         } elseif ($paths !== []) {
-                            DeleteMediaObjects::dispatch($school->id, $version, $paths);
+                            DeleteMediaObjects::dispatch($schoolId, $version, $paths);
                         }
                     }
 
@@ -56,8 +51,8 @@ class PruneOrphanedFiles extends Command
                 });
             } catch (MediaUnavailable) {
                 $failed = true;
-                $this->warn('Armazenamento indisponível para a escola '.$school->id.'.');
-                Log::warning('Falha na limpeza de arquivos R2', ['school_id' => $school->id]);
+                $this->warn('Armazenamento indisponível para a escola '.$schoolId.'.');
+                Log::warning('Falha na limpeza de arquivos R2', ['school_id' => $schoolId]);
             }
         }
 
