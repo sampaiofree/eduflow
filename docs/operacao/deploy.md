@@ -4,7 +4,7 @@
 
 Este guia descreve um procedimento; não comprova aplicação, domínio, banco, bucket, backups ou workers ativos em produção. A revisão documental consultou a documentação pública oficial do Cloud, mas não executou deploy nem acessou contas externas. Confira a ajuda da versão instalada da CLI antes de operar.
 
-Use este guia para publicar o EduFlow pela primeira vez, configurar a primeira escola e atualizar um ambiente em operação. O Laravel Cloud monta a aplicação a partir de um commit do Git. O MySQL guarda cadastros e sessões, e cada escola guarda suas mídias em um bucket privado do Cloudflare R2.
+Use este guia para publicar o EduFlow pela primeira vez, configurar a primeira escola e atualizar um ambiente em operação. O Laravel Cloud monta a aplicação a partir de um commit do Git. O MySQL guarda cadastros e sessões, e as mídias ficam em um bucket público central do Cloudflare R2.
 
 ## Antes de publicar
 
@@ -79,13 +79,27 @@ php artisan eduflow:admin admin@exemplo.com --name="Administrador EduFlow"
 
 Em `/admin`, faça login e crie a escola e o curso inicialmente em rascunho. O primeiro deploy deixa o banco com o esquema, pronto para receber os cadastros pelo painel.
 
-### Configurar o R2 da escola e publicar o curso
+### Configurar o R2 central e publicar o curso
 
-1. Crie um bucket privado para a escola no Cloudflare R2. Gere um token S3 **Object Read & Write** limitado ao bucket. Guarde o **Account ID**, o nome do bucket, a **Access Key ID** e a **Secret Access Key**. O EduFlow lê esses dados por escola no painel. [Credenciais S3 do Cloudflare R2](https://developers.cloudflare.com/r2/get-started/s3/#2-generate-api-credentials)
-2. No EduFlow, abra **Escolas → Armazenamento**, informe os quatro campos e use **Testar conexão** e **Salvar**. Configure o CORS do bucket conforme a orientação do painel. Inclua a origem HTTPS exata de cada host aprovado, com `GET` e `HEAD`. Permita `Range` e exponha `Accept-Ranges`, `Content-Range`, `Content-Length`, `Content-Encoding` e `Content-Disposition`. Ao mudar de domínio, inclua a nova origem. [CORS no Cloudflare R2](https://developers.cloudflare.com/r2/buckets/cors/)
-3. No curso em rascunho, cadastre os materiais e, quando aplicável, a política de privacidade da escola, a estratégia de captação e os planos com checkout HTTPS e condições de entrega. Use a prévia autenticada. Depois, publique os conteúdos e publique o curso.
+1. Selecione um bucket na mesma conta Cloudflare que administra a zona do domínio. Antes de expor o bucket, confirme que todos os objetos nele se destinam à leitura pública. Para produção, associe o domínio personalizado pelo painel depois da auditoria e mantenha `r2.dev` desativado. [Domínios públicos do R2](https://developers.cloudflare.com/r2/buckets/public-buckets/)
+2. No ambiente do Laravel, defina `EDUFLOW_R2_ENDPOINT`, `EDUFLOW_R2_BUCKET`, `EDUFLOW_R2_ACCESS_KEY_ID` e `EDUFLOW_R2_SECRET_ACCESS_KEY` com o endpoint S3 e o token **Object Read & Write** restrito ao bucket. Defina `EDUFLOW_MEDIA_URL` com o domínio HTTPS de entrega e aponte `EDUFLOW_MEDIA_ZONE_ID` e `EDUFLOW_MEDIA_PURGE_TOKEN` para a zona com permissão de purge. Use o worker persistente do Laravel para remoção física e purge. [Credenciais S3 do R2](https://developers.cloudflare.com/r2/get-started/s3/#2-generate-api-credentials)
+3. Configure CORS no R2 com origem `*`, métodos `GET` e `HEAD`, cabeçalho permitido `Range` e cabeçalhos expostos `Accept-Ranges`, `Content-Range`, `Content-Length`, `Content-Encoding` e `ETag`. Respeite o cache de objetos versionados e valide `206 Partial Content` para PDFs com cache frio e quente. [CORS no Cloudflare R2](https://developers.cloudflare.com/r2/buckets/cors/)
+4. Cadastre mídias destinadas ao público. O acesso administrativo controla uploads e alterações. O estado da publicação controla a página e o cadastro controla o acesso ao leitor no site.
 
-Se a primeira publicação trouxer um banco de outro ambiente, restaure a base de origem e preserve os IDs e a `APP_KEY`. Se também trocar de bucket, copie os objetos mantendo suas chaves ou reenvie os arquivos pelo painel. Valide as credenciais e abra as mídias antes de mudar o tráfego. [Backup e restauração do Laravel MySQL](https://laravel.com/cloud/docs/resources/databases/laravel-mysql#database-backups)
+### Migrar os buckets existentes
+
+Preserve os IDs e a `APP_KEY` de origem e mantenha o bucket de destino privado. Faça backup do banco e dos objetos. O comando usa as configurações legadas verificadas para localizar as mídias. Pause gravações de mídia e os agendadores de limpeza durante a janela de corte.
+
+```sh
+php artisan eduflow:migrate-media --no-interaction
+php artisan eduflow:migrate-media --apply=HASH_DO_INVENTARIO_APROVADO --no-interaction
+```
+
+Revise a lista antes de aplicar. O modo de auditoria confere referências, tipo, tamanho e SHA-256. Objetos sem referência no destino e conflitos de conteúdo bloqueiam a migração. A aplicação copia somente os arquivos referenciados, conferidos e aprovados, ou atualiza os metadados quando o destino já é o bucket de origem. A classificação do conteúdo para divulgação cabe ao responsável pelo acervo. Caso o bucket atual contenha arquivos alheios ou sem classificação, use um destino limpo e mantenha o original privado.
+
+Associe o domínio após a auditoria final e teste entrega direta, Range e purge. Se o corte falhar antes da retomada das gravações, desative o novo domínio e restaure a versão anterior com seus buckets. Preserve as origens até concluir a validação. Para exclusões manuais no R2, faça purge do caminho pelo painel depois de remover o arquivo. [Purge por caminho](https://developers.cloudflare.com/cache/how-to/purge-cache/purge_by_prefix/)
+
+Compare antes e depois com a mesma capa e o mesmo PDF, na mesma rede, com 20 amostras por cenário de cache. Registre mediana e p95 do primeiro byte e do tempo total, o primeiro desenho do PDF, o `CF-Cache-Status` e os bytes transferidos.
 
 ## Verificação do ambiente publicado
 

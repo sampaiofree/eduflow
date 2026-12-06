@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Certificate;
 use App\Models\ContentPage;
 use App\Models\Course;
 use App\Models\School;
@@ -11,7 +10,6 @@ use App\Services\CourseData;
 use App\Services\CourseFiles;
 use App\Services\CourseTracking;
 use App\Services\CoverVariants;
-use App\Services\SchoolStorage;
 use App\Services\VideoUrl;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -114,59 +112,44 @@ class PublicCourseController extends Controller
             }
         }
         $selectedCertificate = $data['certificates']->firstWhere('id', $request->integer('certificado'));
-        $imageSettings = fn () => once(fn () => app(SchoolStorage::class)->settings($course->school_id));
-        $asset = function (string $kind, ?int $id = null, array $query = [], ?string $imagePath = null) use ($course, $preview, $imageSettings): string {
-            $parameters = ['kind' => $kind, 'id' => $id ?? 0] + $query;
-            if (! $preview && $imagePath !== null && ($settings = $imageSettings())) {
-                $parameters['v'] = app(CourseFiles::class)->publicImageVersion($imagePath, $settings);
-            }
-
-            return $preview ? route('preview.asset', ['course' => $course] + $parameters) : route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug] + $parameters);
-        };
+        $files = app(CourseFiles::class);
+        $asset = fn (?string $path): ?string => $files->url($course, $path);
+        $logoUrl = $files->url($course->school, $course->school->logo_path);
+        $coverUrl = $asset($course->cover_path);
         $materialReader = null;
         if ($item?->type === 'pdf') {
-            $version = ['v' => $item->file_version];
             $materialReader = ['key' => 'reading:v1:'.$course->school_id.':'.$course->id.':'.$item->id.':'.$item->file_version];
             if ($item->material_format === 'images') {
-                $route = $preview ? 'preview.material.page' : 'public.material.page';
-                $parameters = ($preview ? ['course' => $course] : ['school' => $course->school->slug, 'course' => $course->slug])
-                    + ['content' => $item->id] + $version;
-                $materialReader['pages'] = $item->pages()->get(['id', 'reading_path'])->map(function (ContentPage $page) use ($route, $parameters): array {
-                    $pageParameters = ['page' => $page->id] + $parameters;
-                    $original = route($route, $pageParameters);
+                $materialReader['pages'] = $item->pages()->where('school_id', $course->school_id)->get(['image_path', 'reading_path'])->map(function (ContentPage $page) use ($asset): array {
+                    $original = $asset($page->image_path);
+                    $reading = $asset($page->reading_path);
 
-                    return $page->reading_path === null ? ['url' => $original] : [
-                        'url' => route($route, $pageParameters + ['tamanho' => 'leitura']),
-                        'detailUrl' => $original,
-                    ];
+                    return $reading === null ? ['url' => $original] : ['url' => $reading, 'detailUrl' => $original];
                 })->all();
             } else {
-                $materialReader['url'] = $asset('pdf', $item->id, $version);
+                $materialReader['url'] = $asset($item->pdf_path);
             }
         }
-        $hasCourseCover = ! $item && ! in_array($tab, ['planos', 'certificados'], true) && $homeVariant === 'comercial' && filled($course->cover_path);
+        $hasCourseCover = ! $item && ! in_array($tab, ['planos', 'certificados'], true) && $homeVariant === 'comercial' && $coverUrl !== null;
         $coverSources = [];
         $coverDimensions = null;
-        if ($hasCourseCover && $course->cover_variants && ($settings = $imageSettings())) {
+        if ($hasCourseCover && $course->cover_variants) {
             $coverVariants = app(CoverVariants::class);
-            $coverDimensions = $coverVariants->dimensions($course, $settings);
-            foreach ($coverVariants->paths($course, $settings) as $width => $path) {
-                $coverSources[] = $asset('cover', query: ['largura' => $width], imagePath: $path).' '.$width.'w';
+            $coverDimensions = $coverVariants->dimensions($course);
+            foreach ($coverVariants->paths($course) as $width => $path) {
+                $coverSources[] = $asset($path).' '.$width.'w';
             }
         }
 
-        $certificateUrls = function (Certificate $certificate, int $index, array $image) use ($asset): array {
-            $query = $index === 0 ? [] : ['imagem' => $index + 1];
-            $full = $asset('certificate', $certificate->id, $query, $image['path']);
-            $small = isset($image['thumbnail']) && $image['thumbnail'] !== $image['path']
-                ? $asset('certificate', $certificate->id, $query + ['tamanho' => 'miniatura'], $image['thumbnail'])
-                : $full;
+        $certificateUrls = function (array $image) use ($asset): array {
+            $full = $asset($image['path']);
+            $small = $asset($image['thumbnail'] ?? null) ?? $full;
 
             return ['url' => $small, 'full' => $full];
         };
         $schoolPixelId = $course->meta_pixel_id ?? $data['school']->meta_pixel_id;
         $metaPixelId = $trackingAllowed && is_string($schoolPixelId) && preg_match(School::META_PIXEL_ID_PATTERN, $schoolPixelId) ? $schoolPixelId : null;
 
-        return view('public.course', $data + compact('tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader'));
+        return view('public.course', $data + compact('tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'logoUrl', 'coverUrl', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader'));
     }
 }

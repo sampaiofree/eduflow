@@ -61,7 +61,7 @@
             @if($coverSources !== [])
                 <source type="image/webp" srcset="{{ implode(', ', $coverSources) }}" sizes="100vw" x-ref="webp">
             @endif
-            <img src="{{ $asset('cover', imagePath: $course->cover_path) }}" alt="" class="course-hero-image"
+            <img src="{{ $coverUrl }}" alt="" class="course-hero-image"
                 @if($coverDimensions) width="{{ $coverDimensions['width'] }}" height="{{ $coverDimensions['height'] }}" @endif
                 fetchpriority="high" x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()" x-show="imageState !== 'failed'">
         </picture>

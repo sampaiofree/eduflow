@@ -52,12 +52,12 @@ test('a converted course remains public with its cover and all four sections', f
 
     removeDemoModeMigration()->up();
 
-    $coverUrl = route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'cover', 'id' => 0]);
+    $coverUrl = cdnUrl($cover);
     $this->get(convertedCourseUrl($course))->assertRedirect(convertedCourseUrl($course, 'apostilas'));
     $this->get(convertedCourseUrl($course, 'apostilas'))->assertOk()
         ->assertSee($coverUrl, false)->assertSee($pdf->title)
         ->assertDontSee('Demonstração · dados fictícios e compras simuladas')->assertDontSee('noindex,nofollow');
-    $this->get($coverUrl)->assertRedirect();
+    schoolMediaDisk($course)->assertExists($cover);
     $this->get(convertedCourseUrl($course, 'aulas'))->assertOk()->assertSee($video->title);
     $this->get(convertedCourseUrl($course, 'certificados'))->assertOk()->assertSee($certificate->title);
     $this->get(convertedCourseUrl($course, 'planos'))->assertOk()->assertSee($plan->name)->assertSee('Compra indisponível');
@@ -72,8 +72,7 @@ test('the PDF of a converted course still opens in the reader', function (): voi
     removeDemoModeMigration()->up();
 
     $this->get(convertedCourseUrl($course, 'apostilas', $pdf->id))->assertOk()->assertSee('pdfReader', false);
-    $url = route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'pdf', 'id' => $pdf->id, 'v' => $pdf->file_version]);
-    $this->getJson($url)->assertOk()->assertJsonStructure(['url', 'expiresIn']);
+    expect($this->get(convertedCourseUrl($course, 'apostilas', $pdf->id))->assertOk()->viewData('materialReader')['url'])->toBe(cdnUrl($pdf->pdf_path));
 });
 
 test('the editor can enable checkout for one converted plan after migration inactivates unfinished offers', function (): void {

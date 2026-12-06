@@ -40,7 +40,7 @@ class ContentFactory extends Factory
             }
             $pdf .= "trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n".$xref."\n%%EOF\n";
             $storage = app(SchoolStorage::class);
-            $storage->disk($storage->requireSettings($course->school_id))->put($path, $pdf, ['ContentType' => 'application/pdf']);
+            $storage->disk()->put($path, $pdf, ['ContentType' => 'application/pdf']);
             $content->pdf_path = $path;
         });
     }

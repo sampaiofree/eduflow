@@ -97,8 +97,6 @@ Estas são rotas implementadas em [web.php](../../routes/web.php), conferidas co
 | `GET /` | `home`, página de entrada geral. |
 | `GET /up` | Health check definido no bootstrap. |
 | `GET /{school}/{course}/{tab?}/{content?}` | `public.course`; `tab` aceita apostilas, aulas, certificados e planos. |
-| `GET /{school}/{course}/arquivo/{kind}/{id}` | `public.asset`; logo, cover, pdf e certificate. |
-| `GET /{school}/{course}/apostilas/{content}/paginas/{page}` | `public.material.page`, página visual autorizada. |
 | `GET /{school}/{course}/planos/{plan}/ir` | `public.checkout`, resolve plano/destino cadastrado e redireciona. |
 | `GET /{school}/{course}/cadastro/validacao` | `public.registration.challenge`, obtém CSRF para cadastro. |
 | `POST /{school}/{course}/cadastro` | `public.registration.store`, registra lead e token. |
@@ -106,9 +104,9 @@ Estas são rotas implementadas em [web.php](../../routes/web.php), conferidas co
 | `POST /{school}/{course}/rastreamento` | `public.tracking.preference`, registra escolha em cookie. |
 | `POST /{school}/{course}/eventos` | `public.tracking.store`, recebe eventos permitidos. |
 | `POST /admin/context` | `admin.context`, muda a escola autorizada em sessão. |
-| `GET /admin/preview/{course}/{tab?}/{content?}` | `preview.course`, prévia autorizada; há rotas próprias para seus arquivos/páginas. |
+| `GET /admin/preview/{course}/{tab?}/{content?}` | `preview.course`, prévia autorizada, com mídia direta do CDN. |
 
-Os recursos Filament incluem cursos (criar/editar/importar/material), escolas (criar/editar/storage), administradores e leads (consulta). A autenticação administrativa e o perfil são fornecidos pelo painel.
+Os recursos Filament incluem cursos (criar/editar/importar/material), escolas (criar/editar), administradores e leads (consulta). A autenticação administrativa e o perfil são fornecidos pelo painel.
 
 ### Parâmetros e contratos utilizados pelo frontend
 
@@ -124,11 +122,9 @@ As páginas públicas e endpoints de acesso usam `private, no-store`. Os GETs de
 
 ## 4. Arquivos, cache e acesso
 
-Cada escola tem um bucket R2 privado validado, com prefixos `schools/{id}/brand/` e `schools/{id}/courses/`. O disco S3 é construído por escola; variáveis `AWS_*` do exemplo não substituem essa configuração. Caminhos são validados, e objetos de outra escola/curso não podem ser reivindicados por um cadastro.
+O EduFlow usa um bucket R2 público por ambiente, com prefixos `schools/{id}/brand/` e `schools/{id}/courses/`. O disco `r2_media` acessa o endpoint S3 autenticado. As páginas e prévias apontam diretamente para `EDUFLOW_MEDIA_URL` com a chave do objeto. A aplicação valida pertencimento e tipo nas operações administrativas de mídia.
 
-Logo, capa e certificado publicados podem ser entregues pela aplicação com versão e cache privado de sete dias. Imagens sem versão/prévias podem usar URL temporária R2, com duração configurada de 600 segundos. Arquivos já cacheados ou recebidos não podem ser revogados retroativamente.
-
-PDFs são servidos inline pelo backend com validação a cada requisição, inclusive intervalos Range. Páginas visuais são transmitidas pelo backend como WebP, também com acesso e versão verificados. Não há exposição permanente do bucket. Mídia paga não é entregue. Falha de R2 produz erro de mídia saneado, sem necessariamente retirar a oferta do ar.
+Uploads validados recebem chaves imutáveis. Capas, modelos de certificados e páginas visuais têm variantes WebP geradas no upload. PDFs são servidos inline pelo R2/CDN e lidos pelo PDF.js com CORS e requisições Range. A publicação controla a página e o cadastro controla a oferta do leitor dentro do site. Arquivos em rascunho também têm leitura pública por URL.
 
 | Limite/configuração | Padrão |
 |---|---:|
@@ -136,11 +132,11 @@ PDFs são servidos inline pelo backend com validação a cada requisição, incl
 | PDFs por lote / itens de texto | 20 / 500 |
 | Páginas visuais / pixels / dimensão | 120 / 8.000.000 / 4096 px |
 | Preparação de páginas | 120 minutos |
-| URL temporária / cache de imagem pública | 600 segundos / 604800 segundos |
+| Cache de mídia versionada | 31.536.000 segundos |
 
 Valores estão em [eduflow.php](../../config/eduflow.php), além do limite temporário do [Livewire](../../config/livewire.php). A geração de imagens requer GD com WebP. A preparação de páginas é vinculada ao usuário, material/edição, escola e versão do storage; gravar uma preparação expirada ou de outro contexto é rejeitado.
 
-O [agendador](../../routes/console.php) executa `eduflow:prune-files` diariamente, sem sobreposição, para objetos órfãos com mais de 24 horas no bucket vigente. Preserva referências de logos, capas e suas variantes, PDFs, certificados/miniaturas e páginas visuais, inclusive em rascunho. Não limpa leads, eventos nem tokens expirados: [P03](../pendencias.md#p03--retenção-e-gestão-do-ciclo-de-vida-dos-dados).
+O [agendador](../../routes/console.php) executa `eduflow:prune-files` diariamente para identificar objetos órfãos com mais de 24 horas. A fila revalida as referências e invalida o caminho no CDN depois da remoção física. Uma mudança de publicação controla a página. Uma cópia já baixada pode continuar acessível no navegador.
 
 ## 5. Rastreamento, filas e segurança
 

@@ -140,6 +140,23 @@ test('a stalled reading image times out and can be retried', async context => {
     h.reader.destroy();
 });
 
+test('a missing reading variant loads the original image directly from the CDN', async () => {
+    const original = 'https://assets.example.test/page.webp';
+    const reading = 'https://assets.example.test/page-reading.webp';
+    const h = readerHarness({
+        pages: [{ url: reading, detailUrl: original }],
+        load: url => url === reading
+            ? Promise.reject(Object.assign(new Error('Variant unavailable'), { status: 404 }))
+            : Promise.resolve(new Blob([url], { type: 'image/webp' })),
+    });
+
+    await h.reader.init();
+
+    assert.deepEqual(h.requests.map(({ url }) => url), [reading, original]);
+    assert.equal(h.reader.pageReady, true);
+    h.reader.destroy();
+});
+
 test('zoom requests the original once and keeps the light image visible until the original is decoded', async () => {
     const decoding = Promise.withResolvers();
     const decodeStarted = Promise.withResolvers();

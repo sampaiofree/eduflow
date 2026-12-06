@@ -5,11 +5,9 @@ namespace App\Filament\Resources\Schools;
 use App\Filament\Resources\Schools\Pages\CreateSchool;
 use App\Filament\Resources\Schools\Pages\EditSchool;
 use App\Filament\Resources\Schools\Pages\ListSchools;
-use App\Filament\Resources\Schools\Pages\ManageStorage;
 use App\Models\Course;
 use App\Models\School;
 use App\Services\CourseFiles;
-use App\Services\SchoolContext;
 use App\Services\SchoolLegalDocuments;
 use App\Services\SchoolStorage;
 use BackedEnum;
@@ -20,7 +18,6 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
-use Filament\Navigation\NavigationItem;
 use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
@@ -31,8 +28,6 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-
-use function Filament\Support\original_request;
 
 class SchoolResource extends Resource
 {
@@ -45,35 +40,6 @@ class SchoolResource extends Resource
     protected static ?string $pluralModelLabel = 'Escolas';
 
     protected static ?string $recordTitleAttribute = 'name';
-
-    public static function getNavigationItems(): array
-    {
-        $items = parent::getNavigationItems();
-        $school = app(SchoolContext::class)->current();
-
-        if (! $school) {
-            return $items;
-        }
-
-        $storageRoute = static::getRouteBaseName().'.storage';
-        $storageIsActive = fn (): bool => original_request()->routeIs($storageRoute)
-            && (string) original_request()->route('record') === (string) $school->getRouteKey();
-        $schoolRoutePattern = static::getNavigationItemActiveRoutePattern();
-
-        foreach ($items as $item) {
-            $item->isActiveWhen(fn (): bool => original_request()->routeIs($schoolRoutePattern) && ! $storageIsActive());
-        }
-
-        return [
-            ...$items,
-            NavigationItem::make('Armazenamento')
-                ->icon(Heroicon::OutlinedCircleStack)
-                ->group(static::getNavigationGroup())
-                ->sort(static::getNavigationSort())
-                ->isActiveWhen($storageIsActive)
-                ->url(static::getUrl('storage', ['record' => $school])),
-        ];
-    }
 
     public static function getEloquentQuery(): Builder
     {
@@ -91,11 +57,11 @@ class SchoolResource extends Resource
             FileUpload::make('logo_path')->label('Logotipo')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
                 ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->preventFilePathTampering()
                 ->getUploadedFileUsing(fn (string $file, ?School $record): ?array => $record?->logo_path === $file
-                    ? app(CourseFiles::class)->previewFile($file, route('preview.school-logo', $record))
+                    ? app(CourseFiles::class)->previewFile($file, $record)
                     : null)
                 ->helperText(fn (?School $record): string => 'Recomendado: 600 × 200 px, em formato horizontal. Prefira PNG com fundo transparente. Aceita JPG, PNG ou WebP de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
-                    .($record && ! app(SchoolStorage::class)->settings($record->id) ? ' '.SchoolStorage::SETUP_REQUIRED : ''))
-                ->disabled(fn (?School $record): bool => $record && ! app(SchoolStorage::class)->settings($record->id))
+                    .($record && ! app(SchoolStorage::class)->ready() ? ' '.SchoolStorage::SETUP_REQUIRED : ''))
+                ->disabled(fn (?School $record): bool => $record && ! app(SchoolStorage::class)->ready())
                 ->visibleOn('edit'),
             ColorPicker::make('primary_color')->label('Cor principal')->default('#06498F')->required(),
             ColorPicker::make('cta_color')->label('Cor dos botões comerciais')->default('#087E30')->required(),
@@ -157,11 +123,11 @@ class SchoolResource extends Resource
 
     public static function getRecordSubNavigation(Page $page): array
     {
-        return $page->generateNavigationItems([EditSchool::class, ManageStorage::class]);
+        return $page->generateNavigationItems([EditSchool::class]);
     }
 
     public static function getPages(): array
     {
-        return ['index' => ListSchools::route('/'), 'create' => CreateSchool::route('/create'), 'edit' => EditSchool::route('/{record}/edit'), 'storage' => ManageStorage::route('/{record}/storage')];
+        return ['index' => ListSchools::route('/'), 'create' => CreateSchool::route('/create'), 'edit' => EditSchool::route('/{record}/edit')];
     }
 }

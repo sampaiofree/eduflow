@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPdfReader } from '../../resources/js/pdf-reader.js';
 
-function readerHarness(saved = null, blocked = false, resolve = (url, count) => ({ url: url + '?signature=' + count, expiresIn: 600 })) {
-    const calls = { pages: [], urls: [], signed: 0, renders: 0, destroyed: 0, disconnected: 0, drawn: [], focused: 0 };
+function readerHarness(saved = null, blocked = false, failFirst = false) {
+    const calls = { pages: [], urls: [], renders: 0, destroyed: 0, disconnected: 0, drawn: [], focused: 0 };
     const storage = new Map(saved === null ? [] : [['document:v1', saved]]);
     const classes = new Set();
     const listeners = new Map();
@@ -44,13 +44,20 @@ function readerHarness(saved = null, blocked = false, resolve = (url, count) => 
     let touch;
     const api = {
         GlobalWorkerOptions: {},
-        getDocument: ({ url }) => { calls.urls.push(url); return task; },
+        getDocument: options => {
+            calls.urls.push(options.url);
+            assert.equal(options.withCredentials, false);
+            assert.equal(options.disableAutoFetch, true);
+            assert.equal(options.disableStream, true);
+            if (failFirst && calls.urls.length === 1) throw new Error('CDN unavailable');
+            return task;
+        },
         TouchManager: class {
             constructor(options) { touch = options; }
             destroy() {}
         },
     };
-    const reader = createPdfReader({ url: '/file.pdf', key: 'document:v1' }, '/worker.mjs', async () => api, async url => resolve(url, ++calls.signed));
+    const reader = createPdfReader({ url: 'https://assets.example.test/file.pdf', key: 'document:v1' }, '/worker.mjs', async () => api);
     let scrollLeft = 0;
     let scrollTop = 0;
     const stage = {
@@ -160,7 +167,7 @@ test('load errors expose the reader fallback without trapping navigation', async
     assert.equal(reader.error, true); assert.equal(reader.loading, false); reader.destroy();
 });
 
-test('renews an expired R2 URL before rendering and retains the page and zoom', async t => {
+test('uses the same public URL on later renders and retains the page and zoom', async t => {
     t.mock.timers.enable({ apis: ['Date'], now: 100_000 });
     const h = readerHarness('4');
     await h.reader.init();
@@ -169,24 +176,21 @@ test('renews an expired R2 URL before rendering and retains the page and zoom', 
     t.mock.timers.tick(600_000);
     await h.reader.render();
 
-    assert.deepEqual(h.calls.urls, ['/file.pdf?signature=1', '/file.pdf?signature=2']);
+    assert.deepEqual(h.calls.urls, ['https://assets.example.test/file.pdf']);
     assert.deepEqual(h.calls.pages, [4, 4]);
     assert.equal(h.reader.zoom, 1.5);
     assert.equal(h.reader.error, false);
     h.reader.destroy();
 });
 
-test('retry requests a fresh signature and restores the reading position after an outage', async () => {
-    const h = readerHarness('3', false, (url, count) => {
-        if (count === 1) throw new Error('R2 is unavailable');
-        return { url, expiresIn: 600 };
-    });
+test('retry reopens the same CDN URL and restores the reading position after an outage', async () => {
+    const h = readerHarness('3', false, true);
     await h.reader.init();
     assert.equal(h.reader.error, true);
 
     await h.reader.retry();
 
-    assert.equal(h.calls.signed, 2);
+    assert.deepEqual(h.calls.urls, ['https://assets.example.test/file.pdf', 'https://assets.example.test/file.pdf']);
     assert.deepEqual(h.calls.pages, [3]);
     assert.equal(h.reader.error, false);
     h.reader.destroy();

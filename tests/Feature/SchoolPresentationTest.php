@@ -1,6 +1,7 @@
 <?php
 
 use App\Filament\Resources\Schools\Pages\EditSchool;
+use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\Course;
 use App\Models\Plan;
 use App\Models\School;
@@ -213,7 +214,7 @@ test('the school editor rejects purchase notices longer than ten thousand charac
     $this->assertDatabaseHas('schools', ['id' => $course->school_id, 'plan_purchase_notice' => null]);
 });
 
-test('the school editor previews its private logo only for authorized administrators', function (): void {
+test('the school editor shows the CDN logo and remains restricted to authorized administrators', function (): void {
     fakeSchoolStorage();
     $school = School::factory()->create();
     $admin = User::factory()->create();
@@ -226,15 +227,15 @@ test('the school editor previews its private logo only for authorized administra
 
     $field = Livewire::test(EditSchool::class, ['record' => $school->id])->instance()->getSchemaComponent('form.logo_path');
     $file = array_values($field->getUploadedFiles())[0];
-    $url = route('preview.school-logo', $school);
+    $url = cdnUrl($path);
 
     expect($field->isPreviewable())->toBeTrue()
         ->and($file['url'])->toBe($url)
         ->and($file['type'])->toBe('image/png');
-    $this->get($url)->assertRedirect();
+    schoolMediaDisk($school)->assertExists($path);
     $otherAdmin = User::factory()->create();
     $otherAdmin->schools()->attach(School::factory()->create());
-    $this->actingAs($otherAdmin)->get($url)->assertNotFound();
+    $this->actingAs($otherAdmin)->get(SchoolResource::getUrl('edit', ['record' => $school]))->assertNotFound();
     auth()->logout();
-    $this->get($url)->assertRedirect();
+    $this->get(SchoolResource::getUrl('edit', ['record' => $school]))->assertRedirect();
 });

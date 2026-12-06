@@ -60,6 +60,23 @@ return [
             'report' => false,
         ],
 
+        'r2_media' => [
+            'driver' => 's3',
+            'key' => env('EDUFLOW_R2_ACCESS_KEY_ID'),
+            'secret' => env('EDUFLOW_R2_SECRET_ACCESS_KEY'),
+            'region' => 'auto',
+            'bucket' => env('EDUFLOW_R2_BUCKET'),
+            'endpoint' => env('EDUFLOW_R2_ENDPOINT'),
+            'use_path_style_endpoint' => true,
+            'stream_reads' => true,
+            'throw' => true,
+            'report' => false,
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
+            'retries' => 0,
+            'http' => ['connect_timeout' => 3, 'timeout' => 15, 'allow_redirects' => false],
+        ],
+
     ],
 
     /*

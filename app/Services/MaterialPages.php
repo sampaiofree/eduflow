@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\Content;
 use App\Models\ContentPage;
 use App\Models\Course;
-use App\Models\SchoolStorageSetting;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Crypt;
@@ -22,7 +21,7 @@ class MaterialPages
 {
     public function __construct(private CourseFiles $files, private SchoolStorage $storage, private CourseImageEncoder $encoder) {}
 
-    /** @return array{token: string, original_filename: string, width: int, height: int} */
+    /** @return array{token: string, original_filename: string, width: int, height: int, url: string|null} */
     public function stage(Course $course, ?Content $content, string $edition, UploadedFile $file): array
     {
         Gate::authorize('update', $course);
@@ -54,7 +53,6 @@ class MaterialPages
             }
         }
 
-        $settings = null;
         $base = $this->files->prefix($course).'material-pages/'.Str::uuid();
         $paths = [
             'image_path' => $base.'.webp',
@@ -64,22 +62,19 @@ class MaterialPages
         $files = array_filter($paths);
         $variants = ['image_path' => 'image', 'thumbnail_path' => 'thumbnail', 'reading_path' => 'reading'];
         try {
-            $this->storage->serialized($course->school_id, function () use ($course, $encoded, $files, $variants, &$settings): void {
-                $settings = $this->storage->requireSettings($course->school_id);
-                $disk = $this->storage->disk($settings);
+            $this->storage->serialized($course->school_id, function () use ($encoded, $files, $variants): void {
+                $disk = $this->storage->disk();
                 foreach ($files as $variant => $path) {
-                    if (! $this->storage->perform(fn () => $disk->put($path, $encoded[$variants[$variant]], ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
+                    if (! $this->storage->perform(fn () => $disk->put($path, $encoded[$variants[$variant]], ['ContentType' => 'image/webp', 'CacheControl' => SchoolStorage::CACHE_CONTROL]))) {
                         throw new MediaUnavailable;
                     }
                 }
             });
         } catch (MediaUnavailable) {
-            if ($settings !== null) {
-                try {
-                    $this->storage->deleteUncommitted($course->school_id, $settings->version, array_values($files));
-                } catch (Throwable $exception) {
-                    report($exception);
-                }
+            try {
+                $this->storage->deleteUncommitted($course->school_id, array_values($files));
+            } catch (Throwable $exception) {
+                report($exception);
             }
             throw $this->invalid(MediaUnavailable::MESSAGE);
         }
@@ -87,15 +82,10 @@ class MaterialPages
         $page = ['original_filename' => $name, 'width' => $encoded['width'], 'height' => $encoded['height']];
         $token = Crypt::encrypt($page + $paths + [
             'user' => auth()->id(), 'school' => $course->school_id, 'course' => $course->id, 'content' => $content?->id,
-            'edition' => $edition, 'storage_version' => $settings->version, 'expires' => now()->addMinutes((int) config('eduflow.material_stage_minutes'))->timestamp,
+            'edition' => $edition, 'storage_version' => $this->storage->version(), 'expires' => now()->addMinutes((int) config('eduflow.material_stage_minutes'))->timestamp,
         ]);
 
-        return ['token' => $token] + $page;
-    }
-
-    public function previewPath(Course $course, string $token): ?string
-    {
-        return $this->ticket($course, $token, $this->storage->settings($course->school_id))['thumbnail_path'] ?? null;
+        return $page + ['token' => $token, 'url' => $this->files->url($course, $paths['thumbnail_path'])];
     }
 
     public function optimizeReadingPage(ContentPage $page): bool
@@ -110,8 +100,7 @@ class MaterialPages
             throw new MediaUnavailable;
         }
 
-        $settings = $this->storage->requireSettings($course->school_id);
-        $disk = $this->storage->disk($settings);
+        $disk = $this->storage->disk();
         $stream = $this->storage->perform(fn () => $disk->readStream($page->image_path));
         if (! is_resource($stream)) {
             throw new MediaUnavailable;
@@ -131,18 +120,14 @@ class MaterialPages
             return false;
         }
 
-        return $this->storage->serialized($course->school_id, function () use ($page, $course, $settings, $disk, $prefix, $reading): bool {
+        return $this->storage->serialized($course->school_id, function () use ($page, $disk, $prefix, $reading): bool {
             $current = ContentPage::whereKey($page->id)->where('image_path', $page->image_path)->whereNull('reading_path')
                 ->whereRelation('content', 'status', 'published');
             if (! $current->exists()) {
                 return false;
             }
-            if ($this->storage->settings($course->school_id)?->version !== $settings->version) {
-                throw new MediaUnavailable;
-            }
-
             $path = $prefix.'material-pages/'.Str::uuid().'-reading.webp';
-            if (! $this->storage->perform(fn () => $disk->put($path, $reading, ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
+            if (! $this->storage->perform(fn () => $disk->put($path, $reading, ['ContentType' => 'image/webp', 'CacheControl' => SchoolStorage::CACHE_CONTROL]))) {
                 throw new MediaUnavailable;
             }
 
@@ -163,7 +148,6 @@ class MaterialPages
         $existing = $content->pages()->get()->keyBy('id');
         $retained = [];
         $staged = [];
-        $settings = null;
         $changed = count($rows) !== $existing->count();
         foreach ($rows as $index => $row) {
             $id = $row['id'] ?? null;
@@ -172,8 +156,7 @@ class MaterialPages
                 throw $this->invalid('Uma das páginas não pertence a esta apostila.');
             }
             if (isset($row['token'])) {
-                $settings ??= $this->storage->requireSettings($course->school_id);
-                $ticket = $this->ticket($course, $row['token'], $settings);
+                $ticket = $this->ticket($course, $row['token']);
                 if (! $ticket || $ticket['edition'] !== $edition || $ticket['content'] !== $originalId
                     || isset($staged[$ticket['image_path']]) || ContentPage::where('image_path', $ticket['image_path'])->exists()) {
                     throw $this->invalid('Uma das imagens expirou ou já foi usada. Reenvie a página para continuar.');
@@ -194,16 +177,16 @@ class MaterialPages
         return $changed;
     }
 
-    private function ticket(Course $course, string $token, ?SchoolStorageSetting $settings): ?array
+    private function ticket(Course $course, string $token): ?array
     {
         try {
             $ticket = Crypt::decrypt($token);
         } catch (DecryptException) {
             return null;
         }
-        if (! is_array($ticket) || ! $settings || ($ticket['user'] ?? null) !== auth()->id()
+        if (! is_array($ticket) || ! $this->storage->ready() || ($ticket['user'] ?? null) !== auth()->id()
             || ($ticket['school'] ?? null) !== $course->school_id || ($ticket['course'] ?? null) !== $course->id
-            || ($ticket['storage_version'] ?? null) !== $settings->version || ($ticket['expires'] ?? 0) <= now()->timestamp) {
+            || ($ticket['storage_version'] ?? null) !== $this->storage->version() || ($ticket['expires'] ?? 0) <= now()->timestamp) {
             return null;
         }
 

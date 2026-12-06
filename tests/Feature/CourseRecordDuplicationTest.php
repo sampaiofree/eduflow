@@ -214,7 +214,7 @@ test('a failed copy removes its partial object and reports the storage error', f
 
         return false;
     });
-    $storage->replaceDisk($storage->requireSettings($course->school_id), $failing);
+    $storage->replaceDisk($failing);
 
     expect(fn () => app(CourseRecordWriter::class)->duplicate($course, $source, 'Cópia interrompida'))
         ->toThrow(ValidationException::class, MediaUnavailable::MESSAGE);

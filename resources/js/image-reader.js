@@ -7,8 +7,10 @@ const readingTimeout = 12_000;
 const originalTimeout = 25_000;
 
 async function fetchPage(url, signal, priority) {
-    const response = await fetch(url, { signal, priority, cache: 'no-store', credentials: 'same-origin' });
-    if (!response.ok || response.headers.get('Content-Type') !== 'image/webp') throw new Error('Imagem indisponível.');
+    const response = await fetch(url, { signal, priority, credentials: 'omit' });
+    if (!response.ok || response.headers.get('Content-Type') !== 'image/webp') {
+        throw Object.assign(new Error('Imagem indisponível.'), { status: response.status });
+    }
     return response.blob();
 }
 
@@ -87,7 +89,11 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
         const { url, detailUrl } = config.pages[page - 1];
         const controller = new AbortController();
         const entry = { controller, timeout: detailUrl ? readingTimeout : originalTimeout, url: null };
-        entry.loaded = withDeadline(controller, entry.timeout, signal => load(url, signal, priority)).then(blob => {
+        const reading = withDeadline(controller, entry.timeout, signal => load(url, signal, priority));
+        entry.loaded = reading.catch(error => {
+            if (!detailUrl || error.status !== 404 || controller.signal.aborted) throw error;
+            return withDeadline(controller, originalTimeout, signal => load(detailUrl, signal, priority));
+        }).then(blob => {
             controller.signal.throwIfAborted();
             entry.url = URL.createObjectURL(blob);
             return entry.url;

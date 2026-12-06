@@ -173,7 +173,7 @@ class ContentImport
         });
     }
 
-    public function commitPdf(Course $course, array $row, UploadedFile $file, string $token, int $storageVersion, bool $allowDuplicates): void
+    public function commitPdf(Course $course, array $row, UploadedFile $file, string $token, string $storageVersion, bool $allowDuplicates): void
     {
         Gate::authorize('update', $course);
         $row = ['title' => $row['title'], 'module_title' => $row['module_title'] ?? null, 'access_level' => $row['access_level'] ?? 'public'];
@@ -188,7 +188,7 @@ class ContentImport
                 return;
             }
 
-            if (app(SchoolStorage::class)->requireSettings($course->school_id)->version !== $storageVersion) {
+            if (app(SchoolStorage::class)->version() !== $storageVersion) {
                 throw ValidationException::withMessages(['storage' => 'A configuração R2 mudou durante a importação. Selecione novamente este arquivo.']);
             }
             if (! $allowDuplicates && array_filter($this->warnings($course, 'pdf', [$row]), fn (string $warning): bool => str_starts_with($warning, 'Título repetido:'))) {

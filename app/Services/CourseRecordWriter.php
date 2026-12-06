@@ -8,7 +8,6 @@ use App\Models\Course;
 use App\Models\CourseRecord;
 use App\Models\Module;
 use App\Models\Plan;
-use App\Models\SchoolStorageSetting;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -233,12 +232,11 @@ class CourseRecordWriter
         $name = trim($name);
         Validator::make([$field => $name], [$field => 'required|string|max:255'])->validate();
         $created = [];
-        $settings = null;
         $storage = app(SchoolStorage::class);
         $files = app(CourseFiles::class);
 
         try {
-            return $storage->serialized($course->school_id, function () use ($course, $source, $name, $field, $storage, $files, &$settings, &$created): Plan|Certificate {
+            return $storage->serialized($course->school_id, function () use ($course, $source, $name, $field, $storage, $files, &$created): Plan|Certificate {
                 $locked = Course::lockForUpdate()->findOrFail($course->id);
                 $source = $source::where('course_id', $locked->id)->where('school_id', $locked->school_id)->lockForUpdate()->findOrFail($source->id);
                 $copy = $source->replicate(['sort_order'])->unsetRelations();
@@ -247,10 +245,9 @@ class CourseRecordWriter
                 $copy->sort_order = (int) $source::where('course_id', $locked->id)->where('school_id', $locked->school_id)->max('sort_order') + 1;
 
                 if ($source instanceof Certificate) {
-                    $copyFile = function (string $path) use ($locked, $storage, $files, &$settings, &$created): string {
+                    $copyFile = function (string $path) use ($locked, $storage, $files, &$created): string {
                         $files->validatePath($path, $locked, 'image');
-                        $settings ??= $storage->requireSettings($locked->school_id);
-                        $disk = $storage->disk($settings);
+                        $disk = $storage->disk();
                         $new = $files->prefix($locked).'certificates/'.Str::uuid().'.'.pathinfo($path, PATHINFO_EXTENSION);
                         $created[] = $new;
                         if (! $storage->perform(fn () => $disk->copy($path, $new))) {
@@ -284,9 +281,9 @@ class CourseRecordWriter
                 return $copy;
             });
         } catch (Throwable $exception) {
-            if ($settings instanceof SchoolStorageSetting && $created !== []) {
+            if ($created !== []) {
                 try {
-                    $storage->deleteUncommitted($course->school_id, $settings->version, $created);
+                    $storage->deleteUncommitted($course->school_id, $created);
                 } catch (Throwable) {
                     Log::warning('Falha ao limpar arquivos de uma cópia incompleta', ['school_id' => $course->school_id]);
                 }

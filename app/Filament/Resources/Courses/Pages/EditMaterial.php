@@ -73,9 +73,7 @@ class EditMaterial extends Page
         $this->edition = (string) Str::uuid();
         $this->pages = $content?->pages->map(fn ($page): array => [
             'key' => (string) Str::uuid(), 'id' => $page->id, 'original_filename' => $page->original_filename,
-            'width' => $page->width, 'height' => $page->height, 'url' => route('preview.material.page', [
-                'course' => $this->getRecord(), 'content' => $content->id, 'page' => $page->id, 'v' => $this->revision, 'tamanho' => 'miniatura',
-            ]),
+            'width' => $page->width, 'height' => $page->height, 'url' => app(CourseFiles::class)->url($this->getRecord(), $page->thumbnail_path ?? $page->image_path),
         ])->all() ?? [];
         $this->initialOrder = $this->pages === [];
         $this->form->fill($content?->only(['title', 'access_level', 'description', 'status', 'module_id', 'material_format', 'pdf_path']));
@@ -98,7 +96,7 @@ class EditMaterial extends Page
                     $material = $this->material();
 
                     return $material?->pdf_path === $file
-                        ? app(CourseFiles::class)->previewFile($file, route('preview.asset', ['course' => $this->getRecord(), 'kind' => 'pdf', 'id' => $material->id, 'v' => $this->revision]))
+                        ? app(CourseFiles::class)->previewFile($file, $this->getRecord())
                         : null;
                 })
                 ->helperText(fn (): ?string => $this->storageReady() ? null : SchoolStorage::SETUP_REQUIRED)
@@ -114,7 +112,7 @@ class EditMaterial extends Page
 
     public function storageReady(): bool
     {
-        return once(fn (): bool => app(SchoolStorage::class)->settings($this->getRecord()->school_id) !== null);
+        return once(fn (): bool => app(SchoolStorage::class)->ready());
     }
 
     public function listUrl(): string
@@ -149,9 +147,7 @@ class EditMaterial extends Page
                 throw ValidationException::withMessages(['pages' => 'Falha no envio. Selecione a imagem novamente.']);
             }
             $staged = app(MaterialPages::class)->stage($this->getRecord(), $this->material(), $this->edition, $this->pendingImage);
-            $row = array_intersect_key($row, array_flip(['key', 'id'])) + $staged + [
-                'url' => route('preview.material.staged', ['course' => $this->getRecord(), 'token' => $staged['token']]),
-            ];
+            $row = array_intersect_key($row, array_flip(['key', 'id'])) + $staged;
         } catch (ValidationException $error) {
             $row['original_filename'] ??= Str::limit($name, 255, '');
             $row['error'] = implode(' ', $error->validator->errors()->all());

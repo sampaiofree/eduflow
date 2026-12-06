@@ -13,6 +13,7 @@ use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\VideosRelationManager;
 use App\Models\Course;
 use App\Services\CourseFiles;
+use App\Services\CoverVariants;
 use App\Services\SchoolContext;
 use App\Services\SchoolStorage;
 use BackedEnum;
@@ -96,7 +97,7 @@ class CourseResource extends Resource
             FileUpload::make('cover_path')->label('Capa horizontal (opcional)')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
                 ->aboveContent([
                     Image::make(
-                        url: fn (Course $record): string => route('preview.asset', [$record, 'cover', 0, 'largura' => 480, 'v' => hash('sha256', $record->cover_path)]),
+                        url: fn (Course $record): ?string => app(CourseFiles::class)->url($record, app(CoverVariants::class)->paths($record)[480] ?? $record->cover_path),
                         alt: 'Capa salva do curso',
                     )->imageWidth('min(100%, 240px)')->imageHeight('auto')->tooltip('Capa salva')
                         ->visible(fn (?Course $record): bool => filled($record?->cover_path)),
@@ -104,13 +105,13 @@ class CourseResource extends Resource
                 ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->preventFilePathTampering()
                 ->uploadingMessage('Enviando capa…')
                 ->getUploadedFileUsing(fn (string $file, ?Course $record): ?array => $record?->cover_path === $file
-                    ? app(CourseFiles::class)->previewFile($file, route('preview.asset', [$record, 'cover', 0]))
+                    ? app(CourseFiles::class)->previewFile($file, $record)
                     : null)
                 ->helperText(fn (?Course $record): string => 'Recomendado: 960 × 540 px (16:9), em formato horizontal. Aceita JPG, PNG ou WebP estático de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
-                    .($record && ! app(SchoolStorage::class)->settings($record->school_id)
+                    .($record && ! app(SchoolStorage::class)->ready()
                         ? ' '.SchoolStorage::SETUP_REQUIRED
                         : ' Clique em Salvar alterações para aplicar a capa. A imagem aparece inteira na variante comercial. Se quiser exibir a logo da escola no banner, inclua-a na própria arte.'))
-                ->disabled(fn (?Course $record): bool => $record && ! app(SchoolStorage::class)->settings($record->school_id))
+                ->disabled(fn (?Course $record): bool => $record && ! app(SchoolStorage::class)->ready())
                 ->visibleOn('edit'),
             Section::make('Barra comercial')->description('O preço acompanha o plano selecionado. O botão leva à seção de planos do curso.')->schema([
                 TextInput::make('bar_headline')->label('Chamada acima do preço')->maxLength(80)->placeholder(Course::DEFAULT_BAR_HEADLINE)->helperText('Até 80 caracteres. Deixe em branco para usar a chamada padrão.'),

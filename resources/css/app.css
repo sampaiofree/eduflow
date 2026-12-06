@@ -92,6 +92,11 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     from { visibility: hidden; }
     to { visibility: visible; }
 }
+@media (scripting: enabled) {
+    [data-youtube-lesson-player]:not([data-player-ready], [data-player-fallback]) > :first-child {
+        visibility: hidden;
+    }
+}
 [data-youtube-lesson-player] .plyr--full-ui .plyr__video-wrapper iframe {
     width: 1000% !important;
     margin-left: -450% !important;

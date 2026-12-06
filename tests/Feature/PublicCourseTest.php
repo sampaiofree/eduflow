@@ -12,11 +12,6 @@ function courseUrl(Course $course, ?string $tab = null, ?int $content = null): s
 {
     return route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => $tab, 'content' => $content]);
 }
-function assetUrl(Course $course, string $kind, int $id = 0): string
-{
-    return route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => $kind, 'id' => $id]);
-}
-
 test('unpublished courses and inactive schools are not exposed', function (): void {
     $course = Course::factory()->create();
     $this->get(courseUrl($course))->assertNotFound();
@@ -50,31 +45,28 @@ test('a free PDF opens in the reader without file actions and is served inline',
     $publicReader = courseUrl($course, 'apostilas', $pdf->id);
     $previewReader = route('preview.course', ['course' => $course, 'tab' => 'apostilas', 'content' => $pdf->id]);
     foreach ([$publicReader, $previewReader] as $readerUrl) {
-        $this->get($readerUrl)->assertOk()
+        $response = $this->get($readerUrl)->assertOk()
             ->assertSee('pdfReader', false)
             ->assertSee('data-material-reader="pdf"', false)
             ->assertSee('Tentar novamente')
             ->assertSee('Ative o JavaScript para usar o leitor.')
-            ->assertDontSee([$pdf->pdf_path, '<nav class="bottom-navigation"', 'Baixar PDF', 'download=1'], false);
+            ->assertDontSee(['<nav class="bottom-navigation"', 'Baixar PDF', 'download=1'], false);
+        expect($response->viewData('materialReader')['url'])->toBe(cdnUrl($pdf->pdf_path));
     }
 
-    $pdfUrl = assetUrl($course, 'pdf', $pdf->id).'?v='.$pdf->file_version;
-    $this->get($pdfUrl, ['Range' => 'bytes=0-7'])
-        ->assertStatus(206)
-        ->assertHeader('Content-Disposition', 'inline; filename=apostila-de-teste.pdf')
-        ->assertHeader('Content-Length', '8')
-        ->assertHeader('Cache-Control', 'no-store, private');
-    $this->get($pdfUrl.'&download=1')->assertNotFound();
-    $this->getJson($pdfUrl)->assertOk()->assertJsonPath('url', $pdfUrl);
+    schoolMediaDisk($course)->assertExists($pdf->pdf_path);
 });
-test('unpublishing immediately withdraws the PDF and the public page', function (): void {
+test('unpublishing withdraws the page while retaining the public PDF', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $pdf = Content::factory()->for($course)->freePdf()->create();
     app(CoursePublishing::class)->publish($course);
     app(CoursePublishing::class)->changeStatus($course->fresh(), 'draft');
-    $this->get(assetUrl($course, 'pdf', $pdf->id).'?v='.$pdf->file_version)->assertNotFound();
+
     $this->get(courseUrl($course, 'apostilas'))->assertNotFound();
+    $preview = $this->get(route('preview.course', ['course' => $course, 'tab' => 'apostilas', 'content' => $pdf->id]))->assertOk();
+    expect($preview->viewData('materialReader')['url'])->toBe(cdnUrl($pdf->pdf_path));
+    schoolMediaDisk($course)->assertExists($pdf->pdf_path);
 });
 test('premium items lead to plans and cannot expose media', function (): void {
     fakeSchoolStorage();
@@ -84,9 +76,9 @@ test('premium items lead to plans and cannot expose media', function (): void {
     app(CoursePublishing::class)->publish($course);
     $this->get(courseUrl($course, 'apostilas'))->assertOk()->assertSee('Disponível nos planos')->assertSee(courseUrl($course, 'planos'));
     $this->get(courseUrl($course, 'apostilas', $item->id))->assertRedirect(courseUrl($course, 'planos'));
-    $this->get(assetUrl($course, 'pdf', $item->id))->assertNotFound();
+    expect($item->pdf_path)->toBeNull();
 });
-test('converting a free PDF to premium removes public file access', function (): void {
+test('converting a free PDF to premium removes its public reader', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     Plan::factory()->for($course)->active()->create();
@@ -94,7 +86,7 @@ test('converting a free PDF to premium removes public file access', function ():
     app(CoursePublishing::class)->publish($course);
     app(CourseRecordWriter::class)->save($course, Content::class, ['is_free' => false], $pdf);
     expect($pdf->fresh()->pdf_path)->toBeNull();
-    $this->get(assetUrl($course, 'pdf', $pdf->id).'?v='.$pdf->file_version)->assertNotFound();
+    $this->get(courseUrl($course, 'apostilas', $pdf->id))->assertRedirect(courseUrl($course, 'planos'));
 });
 test('the free video player includes other lessons and hides bottom navigation', function (): void {
     fakeSchoolStorage();
@@ -129,13 +121,14 @@ test('the admin preview uses the YouTube player for a free lesson on a draft cou
         ->assertSee('data-youtube-lesson-player', false)
         ->assertSee('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"', false);
 });
-test('an asset from another course cannot be accessed through the current course', function (): void {
+test('a reader cannot select content belonging to another course', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     Plan::factory()->for($course)->active()->create();
     app(CoursePublishing::class)->publish($course);
+    Content::factory()->for($course)->freePdf()->create();
     $other = Content::factory()->freePdf()->create();
-    $this->get(assetUrl($course, 'pdf', $other->id))->assertNotFound();
+    $this->get(courseUrl($course, 'apostilas', $other->id))->assertNotFound();
 });
 test('only authorized administrators can preview drafts and checkout links stay disabled', function (): void {
     [$course,$admin] = managedCourse();

@@ -9,18 +9,10 @@ function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
 }
 
-async function requestPdfAsset(url) {
-    const response = await fetch(url, { headers: { Accept: 'application/json' }, cache: 'no-store' });
-    if (!response.ok) throw new Error('Arquivo indisponível.');
-
-    return response.json();
-}
-
-export function createPdfReader(config, workerUrl, loadPdf = () => import('pdfjs-dist/legacy/build/pdf.mjs'), resolveAsset = requestPdfAsset) {
+export function createPdfReader(config, workerUrl, loadPdf = () => import('pdfjs-dist/legacy/build/pdf.mjs')) {
     let pdf = null;
     let pdfjs = null;
     let opening = null;
-    let expiresAt = 0;
     let restoredPosition = false;
     let loadingTask = null;
     let renderTask = null;
@@ -168,11 +160,7 @@ export function createPdfReader(config, workerUrl, loadPdf = () => import('pdfjs
                 if (loadingTask) await loadingTask.destroy();
                 if (destroyed) return;
 
-                const asset = await resolveAsset(config.url);
-                if (destroyed) return;
-
-                expiresAt = Date.now() + asset.expiresIn * 1000;
-                loadingTask = pdfjs.getDocument({ url: asset.url, isEvalSupported: false, disableStream: true, disableAutoFetch: true });
+                loadingTask = pdfjs.getDocument({ url: config.url, withCredentials: false, isEvalSupported: false, disableStream: true, disableAutoFetch: true });
                 pdf = await loadingTask.promise;
                 if (destroyed) return;
 
@@ -201,7 +189,7 @@ export function createPdfReader(config, workerUrl, loadPdf = () => import('pdfjs
                 if (!destroyed) { this.error = true; this.loading = false; }
             }
         },
-        async render(renewed = false) {
+        async render() {
             if ((!pdf && !opening) || destroyed || pinching) return;
             const current = ++generation;
             clearTimeout(resizeTimer);
@@ -213,7 +201,6 @@ export function createPdfReader(config, workerUrl, loadPdf = () => import('pdfjs
             if (destroyed || current !== generation) return;
             try {
                 if (opening) await opening;
-                else if (!renewed && Date.now() >= expiresAt - 5_000) await this.openDocument();
                 if (destroyed || current !== generation) return;
                 const page = await pdf.getPage(this.page);
                 if (destroyed || current !== generation) return;
@@ -262,15 +249,6 @@ export function createPdfReader(config, workerUrl, loadPdf = () => import('pdfjs
                 }
             } catch (error) {
                 if (error.name === 'RenderingCancelledException' || current !== generation || destroyed) return;
-                if (!renewed && (Date.now() >= expiresAt || [401, 403].includes(error.status) || error.name === 'ResponseException')) {
-                    try {
-                        await this.openDocument();
-                        if (current === generation) await this.render(true);
-                        return;
-                    } catch {
-                        if (current !== generation || destroyed) return;
-                    }
-                }
                 this.pageReady = false;
                 this.error = true;
                 this.loading = false;

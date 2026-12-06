@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Course;
-use App\Models\SchoolStorageSetting;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -16,11 +15,10 @@ class CourseDuplication
     {
         Gate::authorize('update', $source);
         $created = [];
-        $settings = null;
         $storage = app(SchoolStorage::class);
         $files = app(CourseFiles::class);
         try {
-            return $storage->serialized($source->school_id, function () use ($source, $storage, $files, &$settings, &$created): Course {
+            return $storage->serialized($source->school_id, function () use ($source, $storage, $files, &$created): Course {
                 $source = Course::lockForUpdate()->findOrFail($source->id);
                 $source->load(['modules', 'contents.pages', 'certificates', 'plans.certificates']);
                 $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token']);
@@ -31,7 +29,7 @@ class CourseDuplication
                 $copy->cover_path = null;
                 $copy->requires_commercial_review = true;
                 $copy->save();
-                $copyFile = function (?string $path, bool $optional = false) use ($source, $copy, $files, $storage, &$settings, &$created): ?string {
+                $copyFile = function (?string $path, bool $optional = false) use ($source, $copy, $files, $storage, &$created): ?string {
                     if (! $path) {
                         return null;
                     }
@@ -39,8 +37,7 @@ class CourseDuplication
                         throw ValidationException::withMessages(['file' => 'O arquivo não pertence ao curso de origem.']);
                     }
 
-                    $settings ??= $storage->requireSettings($source->school_id);
-                    $disk = $storage->disk($settings);
+                    $disk = $storage->disk();
                     if ($optional && ! $storage->perform(fn () => $disk->fileExists($path))) {
                         return null;
                     }
@@ -108,10 +105,10 @@ class CourseDuplication
                     $item->certificates()->sync($links);
                 }
                 $copy->cover_path = $copyFile($source->cover_path);
-                if ($copy->cover_path && $settings) {
+                if ($copy->cover_path) {
                     $variants = [];
                     $dimensions = array_column($source->cover_variants['files'] ?? [], null, 'path');
-                    foreach (app(CoverVariants::class)->paths($source, $settings) as $width => $path) {
+                    foreach (app(CoverVariants::class)->paths($source) as $width => $path) {
                         $variant = ['width' => $width, 'path' => $path === $source->cover_path ? $copy->cover_path : $copyFile($path)];
                         if (isset($dimensions[$path]['height'])) {
                             $variant['height'] = $dimensions[$path]['height'];
@@ -119,7 +116,7 @@ class CourseDuplication
                         $variants[] = $variant;
                     }
                     if ($variants !== []) {
-                        $copy->cover_variants = ['source' => $files->imageSourceVersion($copy->cover_path, $settings), 'files' => $variants];
+                        $copy->cover_variants = ['files' => $variants];
                     }
                 }
                 $copy->bar_plan_id = $planIds[$source->bar_plan_id] ?? null;
@@ -130,9 +127,9 @@ class CourseDuplication
                 return $copy->unsetRelations();
             });
         } catch (Throwable $exception) {
-            if ($settings instanceof SchoolStorageSetting && $created !== []) {
+            if ($created !== []) {
                 try {
-                    $storage->deleteUncommitted($source->school_id, $settings->version, $created);
+                    $storage->deleteUncommitted($source->school_id, $created);
                 } catch (Throwable) {
                     Log::warning('Falha ao limpar arquivos de uma cópia incompleta', ['school_id' => $source->school_id]);
                 }
