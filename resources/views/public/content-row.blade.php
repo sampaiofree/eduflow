@@ -4,6 +4,9 @@
     $paid = $contentRow->access_level === 'paid';
     $itemUrl = $url($listType === 'pdf' ? 'apostilas' : 'aulas', $contentRow->id);
     $opensRegistration = !$available && (!$paid || !$offers);
+    if ($presentation ?? false) {
+        $opensRegistration = false;
+    }
     $current = $currentItem?->id === $contentRow->id;
     $classes = 'content-row w-full text-left'.($current ? ' current-content' : '');
     $unavailable = $contentRow->type === 'pdf' && !$paid && $contentRow->material_format !== 'images';
@@ -16,7 +19,7 @@
     <button type="button" class="{{ $classes }}" data-register @if(!$paid) data-return="{{ $itemUrl }}" @endif
         @if($paid) data-event="premium_click" data-subject="{{ $contentRow->id }}" @endif>
 @else
-    <a class="{{ $classes }}" href="{{ $available ? $itemUrl : $url('planos') }}" @if($current) aria-current="true" @endif
+    <a class="{{ $classes }}" href="{{ ($presentation ?? false) ? $itemUrl : ($available ? $itemUrl : $url('planos')) }}" @if($current) aria-current="true" @endif
         @if($paid) data-event="premium_click" data-subject="{{ $contentRow->id }}" @endif>
 @endif
     <span class="content-icon {{ $available ? '' : 'premium-icon' }}"><i data-lucide="{{ !$available ? 'lock-keyhole' : ($listType === 'pdf' ? 'file-text' : 'circle-play') }}"></i></span>

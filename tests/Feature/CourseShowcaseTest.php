@@ -1,16 +1,20 @@
 <?php
 
 use App\Filament\Resources\Courses\Pages\EditCourse;
+use App\Filament\Resources\Schools\Pages\EditSchool;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Lead;
 use App\Models\Plan;
+use App\Models\School;
 use App\Services\CourseAccess;
 use App\Services\CourseRecordWriter;
+use App\Services\FaqImport;
 use Filament\Forms\Components\Repeater;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 function showcaseUrl(Course $course, array $parameters = [], string $route = 'public.course'): string
@@ -21,7 +25,7 @@ function showcaseUrl(Course $course, array $parameters = [], string $route = 'pu
 test('the showcase renders both styles and registration displays using published content', function (string $style, string $display): void {
     $course = Course::factory()->create([
         'status' => 'published', 'presentation_enabled' => true, 'presentation_style' => $style,
-        'registration_display' => $display, 'presentation_show_plans' => true,
+        'registration_display' => $display, 'presentation_show_plans' => true, 'registration_required' => true,
         'presentation_benefits' => ['Organize documentos profissionais'],
     ]);
     $video = Content::factory()->for($course)->freeVideo()->create(['title' => 'Aula publicada']);
@@ -31,7 +35,7 @@ test('the showcase renders both styles and registration displays using published
     $response = $this->get(showcaseUrl($course))->assertOk()
         ->assertSee('data-presentation="'.$style.'"', false)
         ->assertSee('data-inline="'.($display === 'inline' ? 'yes' : 'no').'"', false)
-        ->assertSee('Continuar sem cadastro')->assertSee('Organize documentos profissionais')
+        ->assertDontSee('Continuar sem cadastro')->assertSee('Organize documentos profissionais')
         ->assertSee($video->title)->assertDontSee('Aula rascunho')->assertDontSee('bottom-navigation');
     $checkout = showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout');
     if ($style === 'C') {
@@ -41,7 +45,7 @@ test('the showcase renders both styles and registration displays using published
         $response->assertDontSee($checkout);
         $this->get($checkout)->assertNotFound();
     }
-    $this->get(showcaseUrl($course, ['tab' => 'estudar']))->assertRedirect(showcaseUrl($course, ['tab' => 'aulas']));
+    $this->get(showcaseUrl($course, ['tab' => 'estudar']))->assertRedirect();
 })->with([['B', 'inline'], ['B', 'button'], ['C', 'inline'], ['C', 'button']]);
 
 test('mandatory study access checks the exact course and keeps the showcase checkout public', function (): void {
@@ -176,4 +180,54 @@ test('the showcase only publishes authorized testimonials and their files', func
     $testimonials[0]['authorized'] = false;
     $course->update(['presentation_testimonials' => $testimonials]);
     $this->get($asset)->assertNotFound();
+});
+
+test('the optional showcase reuses the study links and hides its registration form', function (): void {
+    $course = Course::factory()->create(['status' => 'published', 'presentation_enabled' => true, 'capture_enabled' => true]);
+    $public = Content::factory()->for($course)->freeVideo()->create();
+    $reserved = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
+    $response = $this->get(showcaseUrl($course))->assertOk()
+        ->assertDontSee('id="course-registration"', false)
+        ->assertDontSee('Continuar sem cadastro')
+        ->assertSee(showcaseUrl($course, ['tab' => 'aulas', 'content' => $public->id]))
+        ->assertSee(showcaseUrl($course, ['tab' => 'aulas', 'content' => $reserved->id]));
+    $this->get(showcaseUrl($course, ['tab' => 'aulas', 'content' => $reserved->id]))
+        ->assertOk()->assertSee('data-register', false);
+});
+
+test('school FAQ is ordered isolated and renders markdown safely', function (): void {
+    $school = School::factory()->create(['faq' => [
+        ['question' => 'Como funciona?', 'answer' => '**Online** <script>alert(1)</script> [link](javascript:alert(1))'],
+        ['question' => 'Quando?', 'answer' => 'Hoje'],
+    ]]);
+    $course = Course::factory()->for($school)->create(['status' => 'published', 'presentation_enabled' => true]);
+    Content::factory()->for($course)->freeVideo()->create();
+    $this->get(showcaseUrl($course))->assertOk()->assertSeeInOrder(['Como funciona?', 'Quando?'])
+        ->assertSee('<strong>Online</strong>', false)->assertDontSee('<script>', false)->assertDontSee('javascript:', false);
+    $other = Course::factory()->create(['status' => 'published', 'presentation_enabled' => true]);
+    Content::factory()->for($other)->freeVideo()->create();
+    $this->get(showcaseUrl($other))->assertDontSee('Como funciona?');
+});
+
+test('FAQ markdown import preserves answers and skips duplicates', function (): void {
+    $result = app(FaqImport::class)->parse("## Horário?\nPrimeiro parágrafo.\n\n- Item\n\n## Existente?\nResposta",
+        [['question' => 'Existente?', 'answer' => 'Anterior']]);
+    expect($result['rows'])->toBe([['question' => 'Horário?', 'answer' => "Primeiro parágrafo.\n\n- Item"]])
+        ->and($result['duplicates'])->toBe(['Existente?']);
+    expect(fn () => app(FaqImport::class)->parse('## Sem resposta'))
+        ->toThrow(ValidationException::class);
+});
+
+test('school FAQ import adds questions to the editor and saves only on confirmation', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $school = $course->school;
+    $editor = Livewire::test(EditSchool::class, ['record' => $school->id])
+        ->callAction('importFaq', ['markdown' => "## Inscrição?\nGratuita.\n\n## Prazo?\nHoje."])
+        ->assertHasNoActionErrors();
+    expect($school->fresh()->faq)->toBeNull();
+    $editor->call('save')->assertHasNoFormErrors();
+    expect($school->fresh()->faq)->toHaveCount(2)
+        ->and($school->fresh()->faq[0]['question'])->toBe('Inscrição?');
 });

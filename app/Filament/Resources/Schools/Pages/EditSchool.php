@@ -6,8 +6,11 @@ use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\School;
 use App\Services\CourseFiles;
+use App\Services\FaqImport;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Textarea;
+use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Components\Attributes\Exposed;
 use Illuminate\Database\Eloquent\Model;
@@ -80,6 +83,33 @@ class EditSchool extends EditRecord
                     $this->applyLayoutsToExisting = null;
                 }
             });
+    }
+
+    protected function getHeaderActions(): array
+    {
+        return [
+            Action::make('faqInstructions')->label('Baixar instruções do FAQ')->action(function () {
+                return response()->streamDownload(function (): void {
+                    echo "# Instruções para organizar o FAQ\n\nUse ## seguido da pergunta em uma linha. Escreva a resposta nas linhas seguintes. Preserve perguntas, respostas e ordem fornecidas. Não invente conteúdo.\n\n## Como acesso o curso?\nAcesse pelo link recebido.\n";
+                }, 'instrucoes-faq.md', ['Content-Type' => 'text/markdown; charset=UTF-8']);
+            }),
+            Action::make('importFaq')->label('Importar FAQ')->modalHeading('Importar perguntas frequentes')
+                ->schema([
+                    Textarea::make('markdown')->label('Perguntas em Markdown')->required()->maxLength(100000)->rows(12)
+                        ->helperText('Comece cada pergunta com ##. Escreva a resposta abaixo e repita para a próxima pergunta.'),
+                ])->action(function (array $data): void {
+                    $this->authorizeAccess();
+                    $current = array_values($this->data['faq'] ?? []);
+                    $result = app(FaqImport::class)->parse($data['markdown'], $current);
+                    if (count($current) + count($result['rows']) > 100) {
+                        throw ValidationException::withMessages(['markdown' => 'A escola pode ter até 100 perguntas.']);
+                    }
+                    $this->data['faq'] = [...$current, ...$result['rows']];
+                    Notification::make()->title(count($result['rows']).' perguntas adicionadas para revisão')
+                        ->body($result['duplicates'] ? 'Perguntas repetidas ignoradas: '.implode(', ', $result['duplicates']) : 'Revise e salve a escola.')
+                        ->success()->send();
+                }),
+        ];
     }
 
     protected function handleRecordUpdate(Model $record, array $data): Model

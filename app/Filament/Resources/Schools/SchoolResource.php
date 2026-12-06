@@ -16,6 +16,7 @@ use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -142,6 +143,12 @@ class SchoolResource extends Resource
                 ->regex(School::META_PIXEL_ID_PATTERN)
                 ->validationMessages(['regex' => 'Informe um ID de 5 a 25 dígitos.']),
             Select::make('status')->options(['active' => 'Ativa', 'inactive' => 'Inativa'])->default('active')->required(),
+            Section::make('Perguntas frequentes')->schema([
+                Repeater::make('faq')->label('Perguntas e respostas')->schema([
+                    TextInput::make('question')->label('Pergunta')->required()->maxLength(255),
+                    Textarea::make('answer')->label('Resposta em Markdown')->required()->maxLength(10000)->rows(4),
+                ])->reorderableWithButtons()->defaultItems(0)->maxItems(100)->columnSpanFull(),
+            ])->columnSpanFull()->visibleOn('edit'),
             Section::make('Padrões de apresentação')->schema([
                 Select::make('default_home_variant')->label('Modelo padrão da página pública')->options(Course::HOME_VARIANTS)->default(School::DEFAULT_LAYOUTS['default_home_variant'])->required(),
                 Select::make('default_plan_variant')->label('Modelo de planos')->options(Course::PLAN_VARIANTS)->default(School::DEFAULT_LAYOUTS['default_plan_variant'])->required(),

@@ -14,8 +14,8 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
-#[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'default_certificate_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token'])]
-#[Hidden(['meta_access_token'])]
+#[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'default_certificate_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token', 'faq'])]
+#[Hidden(['meta_access_token', 'faq'])]
 class School extends Model
 {
     use HasFactory;
@@ -32,7 +32,7 @@ class School extends Model
 
     protected function casts(): array
     {
-        return ['tracking_notice_enabled' => 'boolean', 'tracking_requires_consent' => 'boolean', 'meta_access_token' => 'encrypted'];
+        return ['tracking_notice_enabled' => 'boolean', 'tracking_requires_consent' => 'boolean', 'meta_access_token' => 'encrypted', 'faq' => 'array'];
     }
 
     protected static function booted(): void
@@ -43,7 +43,7 @@ class School extends Model
                 $school->meta_pixel_id = $pixelId === '' ? null : $pixelId;
             }
 
-            Validator::make($school->getAttributes(), [
+            Validator::make(array_replace($school->getAttributes(), ['faq' => $school->faq]), [
                 'name' => 'required|string|max:255',
                 'slug' => ['required', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', 'max:100', Rule::notIn(config('eduflow.reserved_slugs')), Rule::unique('schools')->ignore($school->id)],
                 'primary_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/', 'cta_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/',
@@ -53,6 +53,10 @@ class School extends Model
                 'terms_url' => 'nullable|url:https|max:2048', 'privacy_url' => 'nullable|url:https|max:2048',
                 'terms_text' => 'nullable|string|max:10000', 'privacy_text' => 'nullable|string|max:10000',
                 'meta_pixel_id' => ['nullable', 'string', 'regex:'.self::META_PIXEL_ID_PATTERN],
+                'faq' => 'nullable|array|list|max:100',
+                'faq.*' => 'required|array:question,answer',
+                'faq.*.question' => 'required|string|max:255',
+                'faq.*.answer' => 'required|string|max:10000',
                 'footer_notice' => 'nullable|string|max:10000',
                 'plan_purchase_notice' => 'nullable|string|max:10000',
                 'default_home_variant' => ['required', Rule::in(array_keys(Course::HOME_VARIANTS))],

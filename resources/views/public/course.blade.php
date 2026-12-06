@@ -220,7 +220,7 @@
     </span>
 </div>
 @endif
-@if($showRegistration && (!$presentation || $course->registration_display !== 'inline'))
+@if($showRegistration && (!$presentation || ($course->requiresStudyRegistration() && $course->registration_display !== 'inline')))
     @include('public.registration-sheet')
 @endif
 @if($trackingNotice)

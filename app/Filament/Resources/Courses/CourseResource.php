@@ -94,8 +94,8 @@ class CourseResource extends Resource
                 Select::make('presentation_style')->label('Estilo')->options(['B' => 'B — Minimalista', 'C' => 'C — Vitrine'])->default('C')->required()->live()
                     ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
                 Select::make('registration_display')->label('Formulário')->options(['inline' => 'Aparente', 'button' => 'Pelo botão'])->default('button')->required()
-                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
-                Toggle::make('registration_required')->label('Exigir cadastro para estudar')->default(false)
+                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled') && (bool) $get('registration_required')),
+                Toggle::make('registration_required')->label('Exigir cadastro para estudar')->default(false)->live()
                     ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
                 Toggle::make('presentation_show_plans')->label('Exibir guia Planos')->default(false)
                     ->visible(fn ($get): bool => $get('presentation_enabled') && $get('presentation_style') === 'C'),

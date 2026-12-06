@@ -51,7 +51,7 @@ class PublicTrackingController extends Controller
             ? $record->showsPresentationPlans()
             : ($studyAllowed && $access->offers($record, $registered));
         $valid = match ($data['event_type']) {
-            'pdf_open', 'video_open', 'premium_click' => $studyAllowed && ! $presentation && (function () use ($record, $data, $subject, $access, $registered): bool {
+            'pdf_open', 'video_open', 'premium_click' => ($data['event_type'] === 'premium_click' && $presentation || $studyAllowed && ! $presentation) && (function () use ($record, $data, $subject, $access, $registered): bool {
                 $content = $record->contents()->where('status', 'published')->find($subject);
                 if ($data['event_type'] === 'premium_click') {
                     return $content?->access_level === 'paid';
