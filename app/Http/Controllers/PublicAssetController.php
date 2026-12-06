@@ -182,6 +182,11 @@ class PublicAssetController extends Controller
             $image = $query->first()?->modelImages()[$position - 1] ?? [];
             $path = $request->query('tamanho') === 'miniatura' ? ($image['thumbnail'] ?? null) : ($image['path'] ?? null);
         }
+        if ($kind === 'testimonial') {
+            $testimonial = $course->presentation_testimonials[$id] ?? [];
+            abort_unless($preview || ($course->presentation_enabled && ($testimonial['authorized'] ?? false)), 404, '', self::RESPONSE_HEADERS);
+            $path = $testimonial['photo'] ?? null;
+        }
         $prefix = $kind === 'logo' ? $this->files->prefix($course->school) : $this->files->prefix($course);
         $version = ! $preview && $kind !== 'pdf' ? $request->query('v') : null;
 

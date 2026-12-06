@@ -84,7 +84,7 @@ export function initializeCourseTracking() {
     }
 
     function record(type, subject) {
-        post(config.events, { ...payload, event_id: uuid(), event_type: type, subject }, config.challenge, true).catch(() => {});
+        post(config.events, { ...payload, configuration_token: config.configurationToken, surface: config.tab === 'apresentacao' ? 'presentation' : 'study', event_id: uuid(), event_type: type, subject }, config.challenge, true).catch(() => {});
     }
 
     function page(tab) {
@@ -92,8 +92,25 @@ export function initializeCourseTracking() {
         if (tab === 'planos') record('plans_view');
     }
 
+    const studyKey = 'eduflow:study:' + document.body.dataset.courseKey;
     const start = () => {
         page(config.tab);
+        if (config.tab === 'apresentacao') {
+            save(studyKey, 'presentation');
+            record('presentation_view');
+            const plans = document.getElementById('planos');
+            if (plans && 'IntersectionObserver' in window) {
+                const observer = new IntersectionObserver(entries => {
+                    if (!entries.some(entry => entry.isIntersecting)) return;
+                    record('plans_view');
+                    observer.disconnect();
+                });
+                observer.observe(plans);
+            }
+        } else if (config.presentationEnabled && read(studyKey) !== 'study') {
+            save(studyKey, 'study');
+            record('study_enter');
+        }
         if (config.media) record(config.media === 'pdf' ? 'pdf_open' : 'video_open', config.item);
     };
     if (document.prerendering) document.addEventListener('prerenderingchange', start, { once: true });
@@ -108,7 +125,7 @@ export function initializeCourseTracking() {
     document.addEventListener('click', trackClick);
     document.addEventListener('auxclick', trackClick);
 
-    return { payload, record };
+    return { payload: { ...payload, configuration_token: config.configurationToken }, record };
 }
 
 function formatWhatsApp(value) {
@@ -156,6 +173,7 @@ export function initializeCourseRegistration(tracking) {
     const dialog = document.querySelector('#course-registration');
     if (!dialog) return;
 
+    const inline = dialog.dataset.inline === 'yes';
     const form = dialog.querySelector('form');
     const close = dialog.querySelector('[data-close-registration]');
     const confirmation = dialog.querySelector('[data-registration-complete]');
@@ -183,6 +201,10 @@ export function initializeCourseRegistration(tracking) {
         const button = event.target.closest?.('[data-register]');
         if (!button || dialog.open) return;
         trigger = button;
+        if (inline) {
+            dialog.querySelector('#registration-title').focus();
+            return;
+        }
         dialog.showModal();
         document.documentElement.classList.add('overflow-hidden');
         if (dialog.dataset.preview === 'no') {
@@ -190,18 +212,28 @@ export function initializeCourseRegistration(tracking) {
             csrf(dialog.dataset.challenge).catch(() => {});
         }
     });
-    close.addEventListener('click', () => dialog.close());
+    close?.addEventListener('click', () => dialog.close());
     dialog.addEventListener('cancel', event => {
         if (close.disabled) event.preventDefault();
     });
     dialog.addEventListener('close', () => {
         document.documentElement.classList.remove('overflow-hidden');
         if (completed && reader) reader.querySelector('header a')?.focus({ preventScroll: true });
+        else if (completed && dialog.dataset.studyUrl) location.assign(dialog.dataset.studyUrl);
         else if (completed) location.reload();
         else trigger?.focus({ preventScroll: true });
     });
 
-    if (!form) return;
+    if (inline && dialog.dataset.preview === 'no' && 'IntersectionObserver' in window) {
+        const observer = new IntersectionObserver(entries => {
+            if (!entries.some(entry => entry.isIntersecting)) return;
+            tracking.record('registration_open');
+            observer.disconnect();
+        });
+        observer.observe(dialog);
+    }
+
+    if (!form || dialog.dataset.preview === 'yes') return;
     initializeWhatsAppMask(form.elements.whatsapp);
     form.addEventListener('submit', async event => {
         event.preventDefault();
@@ -215,7 +247,7 @@ export function initializeCourseRegistration(tracking) {
         }
         const data = new FormData(form);
         submit.disabled = true;
-        close.disabled = true;
+        if (close) close.disabled = true;
         form.setAttribute('aria-busy', 'true');
         try {
             const response = await post(dialog.dataset.submit, {
@@ -259,8 +291,12 @@ export function initializeCourseRegistration(tracking) {
                     dialog.close();
                 }, { once: true });
                 refreshReaderBar();
+            } else if (dialog.dataset.studyUrl) {
+                materials.href = dialog.dataset.studyUrl;
+                materials.textContent = 'Continuar estudando';
+                materials.hidden = false;
             } else if (unlocked.pdf || unlocked.video) {
-                materials.href = trigger.dataset.return || (unlocked.pdf ? materials.dataset.pdfUrl : materials.dataset.videoUrl);
+                materials.href = trigger?.dataset.return || (unlocked.pdf ? materials.dataset.pdfUrl : materials.dataset.videoUrl);
                 materials.hidden = false;
             }
 
@@ -277,7 +313,7 @@ export function initializeCourseRegistration(tracking) {
             errorMessage.hidden = false;
         } finally {
             submit.disabled = false;
-            close.disabled = false;
+            if (close) close.disabled = false;
             form.removeAttribute('aria-busy');
         }
     });

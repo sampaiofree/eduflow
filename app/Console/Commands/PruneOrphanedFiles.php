@@ -92,8 +92,10 @@ class PruneOrphanedFiles extends Command
             $certificateImageColumns[] = "model_images->[{$position}]->thumbnail";
         }
 
+        $testimonialPhotos = array_map(fn (int $index): string => "presentation_testimonials->[{$index}]->photo", range(0, 19));
+
         return School::whereKey($schoolId)->where('logo_path', $path)->exists()
-            || Course::where('school_id', $schoolId)->whereAny(['cover_path', 'cover_variants->files[0]->path', 'cover_variants->files[1]->path'], '=', $path)->exists()
+            || Course::where('school_id', $schoolId)->whereAny(['cover_path', 'cover_variants->files[0]->path', 'cover_variants->files[1]->path', ...$testimonialPhotos], '=', $path)->exists()
             || Content::where('school_id', $schoolId)->where('pdf_path', $path)->exists()
             || ContentPage::where('school_id', $schoolId)->whereAny(['image_path', 'thumbnail_path', 'reading_path'], '=', $path)->exists()
             || Certificate::where('school_id', $schoolId)->whereAny($certificateImageColumns, '=', $path)->exists();

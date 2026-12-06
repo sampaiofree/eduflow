@@ -34,9 +34,12 @@ async function decodeImage(url, signal) {
     }
 }
 
-async function withDeadline(controller, timeout, operation) {
+async function withDeadline(controller, timeout, operation, parentSignal) {
     const { signal } = controller;
+    parentSignal?.throwIfAborted();
     signal.throwIfAborted();
+    const cancel = () => controller.abort(parentSignal.reason);
+    parentSignal?.addEventListener('abort', cancel, { once: true });
     let abort;
     const cancelled = new Promise((_, reject) => {
         abort = () => reject(signal.reason);
@@ -47,8 +50,22 @@ async function withDeadline(controller, timeout, operation) {
         return await Promise.race([cancelled, operation(signal)]);
     } finally {
         clearTimeout(timer);
+        parentSignal?.removeEventListener('abort', cancel);
         signal.removeEventListener('abort', abort);
     }
+}
+
+function releaseImage(entry) {
+    if (typeof entry.url === 'string' && entry.url.startsWith('blob:')) URL.revokeObjectURL(entry.url);
+    entry.url = null;
+}
+
+function failureReason(error) {
+    return error?.name === 'AbortError' ? 'timeout' : 'network';
+}
+
+function elapsedMilliseconds(startedAt) {
+    return Math.round(performance.now() - startedAt);
 }
 
 function centerOf(first, second) {
@@ -84,7 +101,7 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
         const entry = entries.get(page);
         if (!entry) return;
         entry.controller.abort();
-        if (typeof entry.url === 'string' && entry.url.startsWith('blob:')) URL.revokeObjectURL(entry.url);
+        releaseImage(entry);
         entries.delete(page);
     }
 
@@ -97,7 +114,7 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
     function discardDetail() {
         if (!detail) return;
         detail.controller.abort();
-        if (typeof detail.url === 'string' && detail.url.startsWith('blob:')) URL.revokeObjectURL(detail.url);
+        releaseImage(detail);
         detail = undefined;
     }
 
@@ -107,18 +124,36 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
 
         const { url, detailUrl } = config.pages[page - 1];
         const controller = new AbortController();
-        const entry = { controller, timeout: detailUrl ? readingTimeout : originalTimeout, url: null };
-        entry.loaded = withDeadline(controller, entry.timeout, async signal => {
-            try {
-                return await load(url, signal, priority);
-            } catch (error) {
-                if (!detailUrl || signal.aborted) throw error;
-                return load(detailUrl, signal, priority);
+        const entry = { controller, url: null, startedAt: performance.now(), variant: detailUrl ? 'reading' : 'original' };
+        const loadVariant = async (imageUrl, signal) => {
+            entry.onLoadingStage?.('download');
+            const image = await load(imageUrl, signal, priority);
+            signal.throwIfAborted();
+            entry.url = image instanceof Blob ? URL.createObjectURL(image) : image;
+            if (typeof entry.url === 'string') {
+                entry.onLoadingStage?.('decode');
+                await decode(entry.url, signal);
             }
-        }).then(blob => {
-            controller.signal.throwIfAborted();
-            entry.url = blob instanceof Blob ? URL.createObjectURL(blob) : blob;
+            signal.throwIfAborted();
             return entry.url;
+        };
+
+        entry.loaded = withDeadline(controller, originalTimeout, async signal => {
+            if (!detailUrl) return loadVariant(url, signal);
+
+            const readingController = new AbortController();
+            try {
+                return await withDeadline(readingController, readingTimeout, readingSignal => loadVariant(url, readingSignal), signal);
+            } catch (error) {
+                signal.throwIfAborted();
+                entry.readingFailure = {
+                    reading_reason: failureReason(error),
+                    reading_elapsed_ms: elapsedMilliseconds(entry.startedAt),
+                };
+                releaseImage(entry);
+                entry.variant = 'original';
+                return loadVariant(detailUrl, signal);
+            }
         }).catch(error => {
             if (entries.get(page) === entry) evict(page);
             throw error;
@@ -129,7 +164,7 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
 
     async function loadDetail(page, image) {
         const { detailUrl } = config.pages[page - 1];
-        if (!detailUrl || detail) return;
+        if (!detailUrl || detail || entries.get(page)?.variant === 'original') return;
 
         const entry = detail = { controller: new AbortController(), url: null };
         try {
@@ -167,15 +202,14 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
             discardDetail();
             retainWindow(page, this.total);
 
+            let entry;
             try {
                 if (!this.total) throw new Error('Apostila sem páginas.');
-                const entry = prepare(page, 'high');
-                const url = await withDeadline(entry.controller, entry.timeout, async signal => {
-                    const url = await entry.loaded;
-                    if (current === generation) this.loadingStage = 'decode';
-                    if (current === generation && typeof url === 'string') await decode(url, signal);
-                    return url;
-                });
+                entry = prepare(page, 'high');
+                entry.onLoadingStage = stage => {
+                    if (current === generation) this.loadingStage = stage;
+                };
+                const url = await entry.loaded;
                 if (current !== generation) return;
                 displayedImage = displayImage(image, url, page);
                 this.pageReady = true;
@@ -187,8 +221,23 @@ export function createImageReader(config, load = fetchPage, decode = decodeImage
                 if (current !== generation) return;
                 evict(page);
                 this.error = true;
-                const reason = !this.total ? 'empty' : error?.name === 'AbortError' ? 'timeout' : 'network';
-                if (config.failureUrl) fetch(config.failureUrl, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ reason, page, version: config.version }), keepalive: true }).catch(() => {});
+                if (config.failureUrl) {
+                    fetch(config.failureUrl, {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                        body: JSON.stringify({
+                            reason: this.total ? failureReason(error) : 'empty',
+                            page,
+                            version: config.version,
+                            source: config.source,
+                            variant: entry?.variant,
+                            elapsed_ms: entry && elapsedMilliseconds(entry.startedAt),
+                            ...entry?.readingFailure,
+                        }),
+                        keepalive: true,
+                    }).catch(() => {});
+                }
             } finally {
                 if (current === generation) this.loading = false;
             }

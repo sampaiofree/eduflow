@@ -1,6 +1,6 @@
 <?php
 
-use App\Filament\Resources\Courses\Pages\ImportContents;
+use App\Filament\Resources\Courses\Pages\EditMaterial;
 use App\Filament\Resources\Schools\Pages\ManageStorage;
 use App\Models\Content;
 use App\Models\Course;
@@ -344,83 +344,83 @@ test('without R2, uploads and course publication fail while drafts and offers re
     expect($plan->fresh()->name)->toBe('Oferta atualizada');
 });
 
-test('writes, signed reads and pruning are scoped to the current bucket of each school', function (): void {
+test('writes, authorized page reads and pruning are scoped to the current bucket of each school', function (): void {
     $storage = fakeSchoolStorage();
     [$first] = managedCourse();
     $second = Course::factory()->create();
-    $firstPdf = Content::factory()->for($first)->freePdf()->create();
-    $secondPdf = Content::factory()->for($second)->freePdf()->create();
+    $firstPdf = Content::factory()->for($first)->freeVisual()->create();
+    $secondPdf = Content::factory()->for($second)->freeVisual()->create();
     app(CoursePublishing::class)->publish($first);
     app(CoursePublishing::class)->publish($second);
     $firstDisk = schoolMediaDisk($first);
     $secondDisk = schoolMediaDisk($second);
-    $firstDisk->assertMissing($secondPdf->pdf_path);
-    $secondDisk->assertMissing($firstPdf->pdf_path);
+    $firstDisk->assertMissing($secondPdf->pages()->sole()->image_path);
+    $secondDisk->assertMissing($firstPdf->pages()->sole()->image_path);
 
     foreach ([[$first, $firstPdf], [$second, $secondPdf]] as [$course, $pdf]) {
-        $url = route('public.asset', [$course->school->slug, $course->slug, 'pdf', $pdf->id, 'v' => $pdf->file_version]);
-        $this->getJson($url)->assertOk()->assertJsonPath('url', $url);
-        $this->get($url)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $url = visualPageUrl($course, $pdf, $pdf->pages()->sole());
+        $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/webp');
     }
 
     $firstSettings = $storage->settings($first->school_id);
     app(SchoolStorageSettings::class)->save($first->school, r2Candidate(), $firstSettings->version, true);
-    $missing = route('public.asset', [$first->school->slug, $first->slug, 'pdf', $firstPdf->id, 'v' => $firstPdf->file_version]);
+    $missing = visualPageUrl($first, $firstPdf, $firstPdf->pages()->sole());
     $this->getJson($missing)->assertNotFound();
-    expect($firstPdf->fresh()->pdf_path)->toBe($firstPdf->pdf_path);
+    expect($firstPdf->fresh()->pages()->sole()->image_path)->toBe($firstPdf->pages()->sole()->image_path);
 
     $orphan = app(CourseFiles::class)->prefix($second).'pdfs/orphan.pdf';
     $secondDisk->put($orphan, 'orphan');
     touch($secondDisk->path($orphan), now()->subDays(2)->timestamp);
     $this->artisan('eduflow:prune-files')->assertSuccessful();
-    $firstDisk->assertExists($firstPdf->pdf_path);
-    $secondDisk->assertExists($secondPdf->pdf_path);
+    $firstDisk->assertExists($firstPdf->pages()->sole()->image_path);
+    $secondDisk->assertExists($secondPdf->pages()->sole()->image_path);
     $secondDisk->assertMissing($orphan);
 });
 
 test('an R2 outage leaves the public offer available and returns a sanitized media error', function (): void {
     $storage = fakeSchoolStorage();
     [$course] = managedCourse();
-    $pdf = Content::factory()->for($course)->freePdf()->create();
+    $pdf = Content::factory()->for($course)->freeVisual()->create();
     $plan = Plan::factory()->for($course)->active()->create();
     app(CoursePublishing::class)->publish($course);
     $failing = Mockery::mock(schoolMediaDisk($course));
-    $failing->shouldReceive('fileExists')->once()->with($pdf->pdf_path)
+    $page = $pdf->pages()->sole();
+    $failing->shouldReceive('readStream')->once()->with($page->image_path)
+        ->andThrow(UnableToCheckFileExistence::forLocation('sensitive-path'));
+    $failing->shouldReceive('fileExists')->once()->with($page->image_path)
         ->andThrow(UnableToCheckFileExistence::forLocation('sensitive-path'));
     $storage->replaceDisk($storage->settings($course->school_id), $failing);
 
-    $this->getJson(route('public.asset', [$course->school->slug, $course->slug, 'pdf', $pdf->id, 'v' => $pdf->file_version]))
+    $this->getJson(visualPageUrl($course, $pdf, $page))
         ->assertServiceUnavailable()->assertJsonPath('message', 'Arquivo temporariamente indisponível.')->assertDontSee('sensitive-path');
     $this->get(route('public.course', [$course->school->slug, $course->slug, 'planos']))->assertOk()->assertSee($plan->name);
 });
 
-test('a failed write during a reviewed PDF batch can be retried without duplicating successful items', function (): void {
+test('a failed page write can be retried without duplicating successful pages', function (): void {
     $storage = fakeSchoolStorage();
     [$course] = managedCourse();
     setAdminPanel();
-    $file = fn (string $name) => UploadedFile::fake()->createWithContent($name, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/apostila-auxiliar-administrativo.pdf')));
     $disk = schoolMediaDisk($course);
     $failing = Mockery::mock($disk);
     $writes = 0;
-    $failing->shouldReceive('writeStream')->times(3)->andReturnUsing(function (...$arguments) use ($disk, &$writes): bool {
-        if (++$writes === 2) {
+    $failing->shouldReceive('put')->andReturnUsing(function (...$arguments) use ($disk, &$writes): bool {
+        if (++$writes === 3) {
             throw UnableToWriteFile::atLocation('sensitive-path');
         }
 
-        return $disk->writeStream(...$arguments);
+        return $disk->put(...$arguments);
     });
     $storage->replaceDisk($storage->settings($course->school_id), $failing);
 
-    $batch = Livewire::withQueryParams(['type' => 'pdf'])->test(ImportContents::class, ['record' => $course->id])
-        ->set('source', 'files')->set('uploads', [$file('Primeiro.pdf'), $file('Segundo.pdf')])
-        ->call('analyse')->assertCount('rows', 2)
-        ->call('confirm')->assertCount('rows', 1)->assertSet('rows.0.title', 'Segundo')
-        ->assertSee('Reenviar PDF')->assertDontSee('sensitive-path');
-    expect($course->contents()->pluck('title')->all())->toBe(['Primeiro']);
-
-    $batch->set('uploads.1', $file('Segundo.pdf'))->call('confirm')->assertRedirect();
-    expect($course->contents()->orderBy('sort_order')->pluck('title')->all())->toBe(['Primeiro', 'Segundo'])
-        ->and($disk->allFiles())->toHaveCount(2);
+    $form = Livewire::test(EditMaterial::class, ['record' => $course->id])
+        ->set('data.title', 'Apostila')->set('data.status', 'published')
+        ->set('data.access_level', 'public')->set('data.material_format', 'images')
+        ->set('pendingImage', UploadedFile::fake()->image('1.png'))->call('stagePage', '1.png')
+        ->set('pendingImage', UploadedFile::fake()->image('2.png'))->call('stagePage', '2.png');
+    expect($form->get('pages')[1]['error'])->not->toContain('sensitive-path');
+    $form->set('pendingImage', UploadedFile::fake()->image('2.png'))
+        ->call('stagePage', '2.png', $form->get('pages')[1]['key'])->call('save')->assertRedirect();
+    expect($course->contents()->sole()->pages()->pluck('original_filename')->all())->toBe(['1.png', '2.png']);
 });
 
 test('a PDF item that started with a previous storage version cannot save in the new bucket', function (): void {
@@ -454,6 +454,20 @@ test('replaying an already committed PDF item does not send it twice', function 
 
     expect($course->contents()->count())->toBe(1)
         ->and(schoolMediaDisk($course)->allFiles())->toHaveCount(1);
+});
+
+test('media uploads write public cache metadata to R2', function (): void {
+    $storage = fakeSchoolStorage();
+    [$course] = managedCourse();
+    $settings = $storage->requireSettings($course->school_id);
+    $disk = (new SchoolStorage)->disk($settings);
+    $handler = new MockHandler([new Result]);
+    $disk->getClient()->getHandlerList()->setHandler($handler);
+    $storage->replaceDisk($settings, $disk);
+
+    app(CourseFiles::class)->store(UploadedFile::fake()->image('logo.png'), $course->school, 'brand');
+
+    expect($handler->getLastRequest()->getHeaderLine('Cache-Control'))->toBe('public, max-age=2592000, immutable');
 });
 
 test('the SDK signs the R2 endpoint and omits unsupported ACL headers for writes and copies', function (): void {

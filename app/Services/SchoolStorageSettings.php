@@ -52,13 +52,17 @@ class SchoolStorageSettings
                 $this->storage->serialized($school->id, function () use ($school, $candidate, $version): void {
                     $current = $this->storage->settings($school->id);
                     $this->assertVersion($current, $version);
-                    $setting = $current ?? $school->storageSetting()->make();
+                    $setting = $current ? clone $current : $school->storageSetting()->make();
                     $setting->fill($candidate->only(['account_id', 'bucket', 'public_url']));
                     $setting->access_key_id = $candidate->access_key_id;
                     $setting->secret_access_key = $candidate->secret_access_key;
                     $setting->verified_at = now();
                     $setting->version = $version + 1;
                     $setting->save();
+
+                    if ($current && $current->account_id === $setting->account_id && $current->bucket === $setting->bucket) {
+                        app(CoverVariants::class)->refreshStorageVersion($current, $setting);
+                    }
                 });
             }
         } catch (UniqueConstraintViolationException) {

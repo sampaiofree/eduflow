@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\CourseFiles;
+use App\Services\VideoUrl;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Attributes\Scope;
@@ -19,7 +20,9 @@ use Illuminate\Validation\ValidationException;
     'school_id', 'title', 'slug', 'description', 'cover_path', 'meta_pixel_id', 'requires_commercial_review', 'capture_enabled', 'offers_visibility', 'conversion_texts', 'meta_access_token',
     'status', 'bar_plan_id', 'bar_headline', 'bar_button_text', 'recommended_plan_id', 'default_home_variant',
     'default_plan_variant', 'default_certificate_variant', 'plan_page_title', 'plan_page_description',
-    'certificate_page_title', 'certificate_page_description',
+    'certificate_page_title', 'certificate_page_description', 'presentation_enabled', 'presentation_style',
+    'registration_display', 'registration_required', 'presentation_show_plans', 'presentation_description',
+    'presentation_video_url', 'presentation_benefits', 'presentation_testimonials', 'commercial_bar_enabled',
 ])]
 #[Hidden(['cover_variants', 'meta_access_token'])]
 class Course extends Model
@@ -57,11 +60,15 @@ class Course extends Model
         return filled($this->conversion_texts[$key] ?? null) ? $this->conversion_texts[$key] : self::CONVERSION_TEXTS[$key];
     }
 
-    protected $attributes = ['status' => 'draft', 'capture_enabled' => false, 'offers_visibility' => 'after_register', 'requires_commercial_review' => false];
+    protected $attributes = ['status' => 'draft', 'capture_enabled' => false, 'offers_visibility' => 'after_register', 'requires_commercial_review' => false,
+        'presentation_enabled' => false, 'presentation_style' => 'C', 'registration_display' => 'button',
+        'registration_required' => false, 'presentation_show_plans' => false, 'commercial_bar_enabled' => true];
 
     protected function casts(): array
     {
-        return ['requires_commercial_review' => 'boolean', 'cover_variants' => 'array', 'capture_enabled' => 'boolean', 'conversion_texts' => 'array', 'meta_access_token' => 'encrypted'];
+        return ['requires_commercial_review' => 'boolean', 'cover_variants' => 'array', 'capture_enabled' => 'boolean', 'conversion_texts' => 'array', 'meta_access_token' => 'encrypted',
+            'presentation_enabled' => 'boolean', 'registration_required' => 'boolean', 'presentation_show_plans' => 'boolean',
+            'presentation_benefits' => 'array', 'presentation_testimonials' => 'array', 'commercial_bar_enabled' => 'boolean'];
     }
 
     #[Scope]
@@ -78,7 +85,7 @@ class Course extends Model
                     $course->$key = trim($course->$key) === '' ? null : trim($course->$key);
                 }
             }
-            Validator::make(array_replace($course->getAttributes(), ['conversion_texts' => $course->conversion_texts]), [
+            Validator::make(array_replace($course->getAttributes(), $course->only(['conversion_texts', 'presentation_benefits', 'presentation_testimonials'])), [
                 'school_id' => ['required', Rule::exists('schools', 'id')], 'title' => 'required|string|max:255',
                 'slug' => ['required', 'max:150', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses')->where('school_id', $course->school_id)->ignore($course->id)],
                 'status' => 'required|in:draft,published,archived', 'meta_pixel_id' => 'nullable|regex:/^[0-9]{5,25}$/',
@@ -93,11 +100,31 @@ class Course extends Model
                 'certificate_page_description' => 'nullable|string|max:10000',
                 'capture_enabled' => 'required|boolean',
                 'offers_visibility' => 'required|in:after_register,immediate',
+                'presentation_enabled' => 'required|boolean',
+                'presentation_style' => 'required|in:B,C',
+                'registration_display' => 'required|in:inline,button',
+                'registration_required' => 'required|boolean',
+                'presentation_show_plans' => 'required|boolean',
+                'commercial_bar_enabled' => 'required|boolean',
+                'presentation_description' => 'nullable|string|max:3000',
+                'presentation_video_url' => 'nullable|string|max:2048',
+                'presentation_benefits' => 'nullable|array|list|max:20',
+                'presentation_benefits.*' => 'required|string|max:500',
+                'presentation_testimonials' => 'nullable|array|list|max:20',
+                'presentation_testimonials.*' => 'required|array:name,text,rating,authorized,photo',
+                'presentation_testimonials.*.name' => 'required|string|max:120',
+                'presentation_testimonials.*.text' => 'required|string|max:1000',
+                'presentation_testimonials.*.rating' => 'nullable|integer|between:1,5',
+                'presentation_testimonials.*.authorized' => 'required|boolean',
+                'presentation_testimonials.*.photo' => 'nullable|string|max:255',
                 'conversion_texts' => 'nullable|array:'.implode(',', array_keys(self::CONVERSION_TEXTS)),
                 'conversion_texts.bar_headline' => 'nullable|string|max:80',
                 'conversion_texts.unlocked' => 'nullable|string|max:80',
                 'conversion_texts.*' => 'nullable|string|max:500',
             ])->validate();
+            if (filled($course->presentation_video_url) && ! app(VideoUrl::class)->embed($course->presentation_video_url)) {
+                throw ValidationException::withMessages(['presentation_video_url' => 'Informe um link de vídeo de um provedor aceito.']);
+            }
             if ($course->exists && $course->isDirty('school_id')) {
                 throw ValidationException::withMessages(['school_id' => 'A escola de um curso existente não pode ser alterada.']);
             }
@@ -115,6 +142,38 @@ class Course extends Model
                 }
             }
         });
+    }
+
+    public function acceptsRegistration(): bool
+    {
+        return $this->capture_enabled || $this->presentation_enabled;
+    }
+
+    public function requiresStudyRegistration(): bool
+    {
+        return $this->presentation_enabled && $this->registration_required;
+    }
+
+    public function showsPresentationPlans(): bool
+    {
+        return $this->presentation_enabled && $this->presentation_style === 'C' && $this->presentation_show_plans;
+    }
+
+    public function presentationConfiguration(): string
+    {
+        if (! $this->presentation_enabled) {
+            return 'off';
+        }
+
+        $plansVisible = $this->showsPresentationPlans() && ($this->relationLoaded('plans')
+            ? $this->plans->isNotEmpty()
+            : $this->plans()->where('status', 'active')->exists());
+
+        return implode('.', [
+            $this->presentation_style, $this->registration_display,
+            $this->registration_required ? 'required' : 'optional',
+            $plansVisible ? 'plans' : 'hidden',
+        ]);
     }
 
     /** @return array{title: string, description: string} */

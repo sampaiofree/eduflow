@@ -6,6 +6,7 @@ use App\Models\Course;
 use App\Services\SchoolContext;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Tables\Columns\TextColumn;
@@ -30,11 +31,20 @@ class CourseAnalytics extends TableWidget
                 TextColumn::make('title')->label('Curso')->wrap(),
                 TextColumn::make('visits')->label('Visitas')->default(0),
                 TextColumn::make('sessions')->label('Sessões observadas')->default(0),
-                TextColumn::make('opens')->label('Materiais abertos')->default(0),
-                TextColumn::make('interest_clicks')->label('Cliques em pagos ou certificados')->default(0),
+                TextColumn::make('presentation_views')->label('Apresentações vistas')->default(0),
+                TextColumn::make('registration_opens')->label('Formulários vistos')->default(0),
+                TextColumn::make('study_entries')->label('Entradas em estudos')->default(0),
+                TextColumn::make('pdf_opens')->label('Apostilas abertas')->default(0)->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('video_opens')->label('Aulas abertas')->default(0)->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('premium_clicks')->label('Cliques em premium')->default(0)->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('certificate_clicks')->label('Cliques em certificados')->default(0)->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('plans_views')->label('Visualizações de Planos')->default(0),
-                TextColumn::make('new_leads')->label('Novos leads')->default(0),
-                TextColumn::make('new_interests')->label('Novos interesses')->default(0),
+                TextColumn::make('new_leads')->label('Novos contatos')->default(0)
+                    ->visible(fn (): bool => blank($this->getTableFilterState('presentation')['configuration'] ?? null)),
+                TextColumn::make('new_interests')->label('Novos interesses')->default(0)
+                    ->visible(fn (): bool => blank($this->getTableFilterState('presentation')['configuration'] ?? null)),
+                TextColumn::make('registrations')->label('Sessões com inscrição')->default(0),
+                TextColumn::make('presentation_without_progress')->label('Sessões na vitrine sem avanço')->default(0)->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('capture_rate')->label('Taxa de captação')->state(fn (Course $course): string => $this->rate($course->registrations, $course->eligible_sessions)),
                 TextColumn::make('checkout_clicks')->label('Saídas para checkout')->default(0),
                 TextColumn::make('checkout_rate')->label('Taxa de saída')->state(fn (Course $course): string => $this->rate($course->checkout_sessions, $course->sessions)),
@@ -43,6 +53,9 @@ class CourseAnalytics extends TableWidget
                 Filter::make('period')->label('Período')->schema([
                     DatePicker::make('from')->label('De')->default(fn () => now()->subDays(6)->toDateString()),
                     DatePicker::make('until')->label('Até')->default(fn () => now()->toDateString()),
+                ]),
+                Filter::make('presentation')->label('Apresentação exibida')->schema([
+                    Select::make('configuration')->label('Configuração')->options(self::presentationOptions()),
                 ]),
                 Filter::make('origin')->label('Origem')->schema([TextInput::make('source')->label('Origem (UTM)')->maxLength(150)]),
             ])->recordActions([
@@ -57,26 +70,34 @@ class CourseAnalytics extends TableWidget
     private function courseMetrics(): Builder
     {
         $schoolId = app(SchoolContext::class)->current()?->id ?? 0;
-        $events = $this->scope(DB::table('analytics_events'), $schoolId, 'source')
+        $events = $this->events($schoolId)
             ->select('course_id')
             ->selectRaw("SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS visits")
             ->selectRaw("COUNT(DISTINCT CASE WHEN event_type = 'page_view' THEN session_hash END) AS sessions")
-            ->selectRaw("SUM(CASE WHEN event_type IN ('pdf_open', 'video_open') THEN 1 ELSE 0 END) AS opens")
-            ->selectRaw("SUM(CASE WHEN event_type IN ('premium_click', 'certificate_click') THEN 1 ELSE 0 END) AS interest_clicks")
+            ->selectRaw("SUM(CASE WHEN event_type = 'presentation_view' THEN 1 ELSE 0 END) AS presentation_views")
+            ->selectRaw("SUM(CASE WHEN event_type = 'registration_open' THEN 1 ELSE 0 END) AS registration_opens")
+            ->selectRaw("SUM(CASE WHEN event_type = 'study_enter' THEN 1 ELSE 0 END) AS study_entries")
+            ->selectRaw("SUM(CASE WHEN event_type = 'pdf_open' THEN 1 ELSE 0 END) AS pdf_opens")
+            ->selectRaw("SUM(CASE WHEN event_type = 'video_open' THEN 1 ELSE 0 END) AS video_opens")
+            ->selectRaw("SUM(CASE WHEN event_type = 'premium_click' THEN 1 ELSE 0 END) AS premium_clicks")
+            ->selectRaw("SUM(CASE WHEN event_type = 'certificate_click' THEN 1 ELSE 0 END) AS certificate_clicks")
             ->selectRaw("SUM(CASE WHEN event_type = 'plans_view' THEN 1 ELSE 0 END) AS plans_views")
             ->selectRaw("SUM(CASE WHEN event_type = 'checkout_click' THEN 1 ELSE 0 END) AS checkout_clicks")
             ->groupBy('course_id');
-        $sessions = $this->scope(DB::table('analytics_events'), $schoolId, 'source')
+        $sessions = $this->events($schoolId)
             ->select('course_id', 'session_hash')
             ->selectRaw("MAX(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS visited")
             ->selectRaw("MAX(CASE WHEN event_type = 'page_view' AND capture_eligible = 1 THEN 1 ELSE 0 END) AS eligible")
             ->selectRaw("MAX(CASE WHEN event_type = 'registration_success' THEN 1 ELSE 0 END) AS registered")
             ->selectRaw("MAX(CASE WHEN event_type = 'checkout_click' THEN 1 ELSE 0 END) AS checked_out")
+            ->selectRaw("MAX(CASE WHEN event_type = 'presentation_view' THEN 1 ELSE 0 END) AS presented")
+            ->selectRaw("MAX(CASE WHEN event_type = 'study_enter' THEN 1 ELSE 0 END) AS studied")
             ->groupBy('course_id', 'session_hash');
         $rates = DB::query()->fromSub($sessions, 'observed_sessions')->select('course_id')
             ->selectRaw('SUM(eligible) AS eligible_sessions')
             ->selectRaw('SUM(eligible * registered) AS registrations')
             ->selectRaw('SUM(visited * checked_out) AS checkout_sessions')
+            ->selectRaw('SUM(presented * (1 - registered) * (1 - studied) * (1 - checked_out)) AS presentation_without_progress')
             ->groupBy('course_id');
         $leads = $this->scope(DB::table('leads'), $schoolId, 'attribution->utm_source')
             ->select('first_course_id')->selectRaw('COUNT(*) AS new_leads')->groupBy('first_course_id');
@@ -88,9 +109,36 @@ class CourseAnalytics extends TableWidget
             ->leftJoinSub($rates, 'rates', 'rates.course_id', '=', 'courses.id')
             ->leftJoinSub($leads, 'registrations', 'registrations.first_course_id', '=', 'courses.id')
             ->leftJoinSub($interests, 'interests', 'interests.course_id', '=', 'courses.id')
-            ->select('courses.*', 'events.visits', 'events.sessions', 'events.opens', 'events.interest_clicks', 'events.plans_views',
-                'events.checkout_clicks', 'rates.eligible_sessions', 'rates.registrations', 'rates.checkout_sessions',
+            ->select('courses.*', 'events.visits', 'events.sessions', 'events.presentation_views', 'events.registration_opens', 'events.study_entries',
+                'events.pdf_opens', 'events.video_opens', 'events.premium_clicks', 'events.certificate_clicks', 'events.plans_views',
+                'events.checkout_clicks', 'rates.eligible_sessions', 'rates.registrations', 'rates.checkout_sessions', 'rates.presentation_without_progress',
                 'registrations.new_leads', 'interests.new_interests');
+    }
+
+    private function events(int $schoolId): QueryBuilder
+    {
+        $configuration = $this->getTableFilterState('presentation')['configuration'] ?? null;
+
+        return $this->scope(DB::table('analytics_events'), $schoolId, 'source')
+            ->when($configuration, fn (QueryBuilder $query, string $value) => $query->where('presentation_configuration', $value));
+    }
+
+    private static function presentationOptions(): array
+    {
+        $options = ['off' => 'Desativada'];
+        foreach (['B', 'C'] as $style) {
+            foreach (['inline' => 'aparente', 'button' => 'por botão'] as $display => $displayLabel) {
+                foreach (['required' => 'obrigatório', 'optional' => 'opcional'] as $required => $requiredLabel) {
+                    $prefix = "$style.$display.$required";
+                    $options["$prefix.hidden"] = "$style · $displayLabel · $requiredLabel";
+                    if ($style === 'C') {
+                        $options["$prefix.plans"] = "$style · $displayLabel · $requiredLabel · com Planos";
+                    }
+                }
+            }
+        }
+
+        return $options;
     }
 
     private function scope(QueryBuilder $query, int $schoolId, string $sourceColumn): QueryBuilder
@@ -106,7 +154,7 @@ class CourseAnalytics extends TableWidget
 
     private function checkoutByPlan(Course $course): array
     {
-        $events = $this->scope(DB::table('analytics_events'), $course->school_id, 'source')
+        $events = $this->events($course->school_id)
             ->where('course_id', $course->id)->where('event_type', 'checkout_click')
             ->select('subject_id')->selectRaw('COUNT(*) AS clicks')->groupBy('subject_id')->pluck('clicks', 'subject_id');
 

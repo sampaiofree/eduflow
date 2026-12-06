@@ -3,6 +3,7 @@
 namespace Database\Factories;
 
 use App\Models\Content;
+use App\Models\ContentPage;
 use App\Models\Course;
 use App\Services\SchoolStorage;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -19,6 +20,15 @@ class ContentFactory extends Factory
     public function freeVideo(): static
     {
         return $this->state(fn (): array => ['type' => 'video', 'is_free' => true, 'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'status' => 'published']);
+    }
+
+    public function freeVisual(): static
+    {
+        return $this->state(['type' => 'pdf', 'access_level' => 'public', 'material_format' => 'images', 'status' => 'draft'])
+            ->afterCreating(function (Content $content): void {
+                ContentPage::factory()->for($content)->create();
+                $content->update(['status' => 'published']);
+            });
     }
 
     public function freePdf(): static

@@ -36,7 +36,7 @@ class CourseData
         if ($plans->isNotEmpty()) {
             $tabs['planos'] = self::TABS['planos'];
         }
-        $barPlan = $plans->firstWhere('id', $course->bar_plan_id) ?? $plans->first();
+        $barPlan = $course->commercial_bar_enabled ? ($plans->firstWhere('id', $course->bar_plan_id) ?? $plans->first()) : null;
         $barHeadline = $course->bar_headline ?? Course::DEFAULT_BAR_HEADLINE;
         $barButtonText = $course->bar_button_text ?? Course::DEFAULT_BAR_BUTTON_TEXT;
         $planPageIntroduction = $course->planPageIntroduction();

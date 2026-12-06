@@ -23,7 +23,7 @@ class CourseDuplication
             return $storage->serialized($source->school_id, function () use ($source, $storage, $files, &$settings, &$created): Course {
                 $source = Course::lockForUpdate()->findOrFail($source->id);
                 $source->load(['modules', 'contents.pages', 'certificates', 'plans.certificates']);
-                $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token']);
+                $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token', 'presentation_testimonials']);
                 $copy->title = $source->title.' (cópia)';
                 $copy->title = Str::limit($copy->title, 255, '');
                 $copy->slug = Str::limit($source->slug, 125, '').'-copia-'.Str::lower(Str::random(8));

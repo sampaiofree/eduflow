@@ -36,6 +36,23 @@ class CoverVariants
         return null;
     }
 
+    public function refreshStorageVersion(SchoolStorageSetting $previous, SchoolStorageSetting $current): void
+    {
+        Course::where('school_id', $current->school_id)
+            ->whereNotNull('cover_path')->whereNotNull('cover_variants')
+            ->select(['id', 'cover_path', 'cover_variants'])
+            ->eachById(function (Course $course) use ($previous, $current): void {
+                $previousSource = $this->files->imageSourceVersion($course->cover_path, $previous);
+                if (($course->cover_variants['source'] ?? null) !== $previousSource) {
+                    return;
+                }
+
+                Course::whereKey($course->id)->where('cover_path', $course->cover_path)
+                    ->where('cover_variants->source', $previousSource)->toBase()
+                    ->update(['cover_variants->source' => $this->files->imageSourceVersion($course->cover_path, $current)]);
+            });
+    }
+
     public function optimizeExisting(Course $course, bool $includeCertificates): int
     {
         return $this->files->withUploads($course, function (callable $store, callable $optimize) use ($course, $includeCertificates): int {

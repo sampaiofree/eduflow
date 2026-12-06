@@ -375,6 +375,17 @@ class CourseRecordWriter
                 $data['cover_path'] = $cover['path'];
                 $record->cover_variants = $cover['cover_variants'];
             }
+            if (is_array($data['presentation_testimonials'] ?? null)) {
+                foreach ($data['presentation_testimonials'] as &$testimonial) {
+                    $photo = $testimonial['photo'] ?? null;
+                    if ($photo instanceof UploadedFile) {
+                        $testimonial['photo'] = $store($photo, 'testimonials');
+                    } elseif (is_string($photo) && filled($photo)) {
+                        app(CourseFiles::class)->validatePath($photo, $record, 'image');
+                    }
+                }
+                unset($testimonial);
+            }
             $record->fill($data);
             $record->save();
             if ($record->status === 'published') {

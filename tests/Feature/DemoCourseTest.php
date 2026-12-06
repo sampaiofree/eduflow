@@ -43,7 +43,7 @@ test('a converted course remains public with its cover and all four sections', f
         schoolMediaDisk($course)->put($asset, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/'.basename($asset))));
     }
     $course->update(['cover_path' => $cover]);
-    $pdf = Content::factory()->for($course)->freePdf()->create();
+    $pdf = Content::factory()->for($course)->freeVisual()->create();
     $video = Content::factory()->for($course)->freeVideo()->create();
     $plan = Plan::factory()->for($course)->active()->create(['checkout_url' => 'https://example.com/eduflow-demo/profissional']);
     $certificate = Certificate::factory()->for($course)->create(['status' => 'published', 'model_image_path' => $certificateImage, 'requirements' => 'Concluir a formação.']);
@@ -64,16 +64,16 @@ test('a converted course remains public with its cover and all four sections', f
     $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'published', 'cover_path' => $cover, 'bar_plan_id' => $plan->id, 'recommended_plan_id' => $plan->id]);
 });
 
-test('the PDF of a converted course still opens in the reader', function (): void {
+test('the booklet of a converted course still opens in the reader', function (): void {
     fakeSchoolStorage();
     $course = legacyDemoCourse();
-    $pdf = Content::factory()->for($course)->freePdf()->create();
+    $pdf = Content::factory()->for($course)->freeVisual()->create();
 
     removeDemoModeMigration()->up();
 
-    $this->get(convertedCourseUrl($course, 'apostilas', $pdf->id))->assertOk()->assertSee('pdfReader', false);
-    $url = route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'pdf', 'id' => $pdf->id, 'v' => $pdf->file_version]);
-    $this->getJson($url)->assertOk()->assertJsonStructure(['url', 'expiresIn']);
+    $this->get(convertedCourseUrl($course, 'apostilas', $pdf->id))->assertOk()->assertSee('imageReader', false);
+    $this->get(visualPageUrl($course, $pdf, $pdf->pages()->sole()))->assertOk()
+        ->assertHeader('Content-Type', 'image/webp');
 });
 
 test('the editor can enable checkout for one converted plan after migration inactivates unfinished offers', function (): void {

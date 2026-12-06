@@ -10,6 +10,7 @@ use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
@@ -57,6 +58,7 @@ class EditCourse extends EditRecord
                 ->url(fn (): string => route('public.course', [
                     'school' => $this->record->school->slug,
                     'course' => $this->record->slug,
+                    'tab' => $this->record->presentation_enabled ? 'estudar' : null,
                     'inicio' => $variant,
                 ]))
                 ->openUrlInNewTab();
@@ -64,6 +66,11 @@ class EditCourse extends EditRecord
 
         return [
             Action::make('preview')->label('Prévia')->url(fn (): string => route('preview.course', $this->record))->openUrlInNewTab(),
+            Action::make('copyPublicLink')->label('Copiar link público')
+                ->visible(fn (): bool => $this->record->status === 'published')
+                ->fillForm(fn (): array => ['url' => route('public.course', [$this->record->school->slug, $this->record->slug])])
+                ->schema([TextInput::make('url')->label('Link público')->readOnly()->copyable()])
+                ->modalSubmitAction(false)->modalCancelActionLabel('Fechar'),
             ActionGroup::make($publicPageActions)
                 ->label('Abrir página')
                 ->icon(Heroicon::ChevronDown)
@@ -75,6 +82,9 @@ class EditCourse extends EditRecord
                 $this->record->refresh();
                 $this->refreshFormData(['status']);
                 Notification::make()->title('Curso publicado')->success()->send();
+                if (! $this->record->plans()->where('status', 'active')->exists()) {
+                    Notification::make()->title('O curso não possui planos ativos')->warning()->send();
+                }
             }),
             Action::make('unpublish')->label('Despublicar')->requiresConfirmation()->visible(fn (): bool => $this->record->status === 'published')->action(function (): void {
                 app(CoursePublishing::class)->changeStatus($this->record, 'draft');

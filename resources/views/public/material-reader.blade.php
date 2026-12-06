@@ -1,10 +1,15 @@
 @php($visual = $item->material_format === 'images')
 <section x-data="{{ $visual ? 'imageReader' : 'pdfReader' }}(@js($materialReader))"
-    class="material-reader mx-auto max-w-4xl" x-ref="reader" aria-labelledby="material-title"
+    class="material-reader mx-auto max-w-4xl" x-ref="reader" aria-labelledby="material-title" @keydown.escape.window="fullscreen && toggleFullscreen()"
     data-material-reader="{{ $visual ? 'images' : 'pdf' }}" @unless($preview) data-bar-url="{{ $url('apostilas', $item->id, ['fragmento' => 'barra']) }}" @endunless>
     <header class="material-header">
         <a href="{{ $url('apostilas') }}" class="icon-button" aria-label="Voltar às apostilas" title="Voltar às apostilas"><i data-lucide="arrow-left"></i></a>
         <h1 id="material-title" class="min-w-0 flex-1 truncate text-sm leading-tight font-semibold md:text-lg md:font-bold" title="{{ $item->title }}">{{ $item->title }}</h1>
+        <button type="button" x-ref="fullscreenButton" @click="toggleFullscreen()" :disabled="!pageReady && !fullscreen" :aria-pressed="fullscreen"
+            :aria-label="fullscreen ? 'Sair da tela cheia' : 'Tela cheia'" class="icon-button">
+            <i x-show="!fullscreen" data-lucide="maximize" aria-hidden="true"></i>
+            <i x-show="fullscreen" x-cloak data-lucide="minimize" aria-hidden="true"></i>
+        </button>
     </header>
     <div class="h-1 shrink-0 bg-slate-200" role="progressbar" aria-label="Posição na apostila" :aria-valuemax="total || 1" :aria-valuenow="total ? page : 0">
         <div class="h-full bg-brand" :style="{ width: (total ? page / total * 100 : 0) + '%' }"></div>

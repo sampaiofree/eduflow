@@ -44,11 +44,11 @@ class PublicCourseController extends Controller
     {
         $access = app(CourseAccess::class);
         $registered = $preview ? $request->query('acesso') === 'registrado' : $registered;
-        $offers = $access->offers($course, $registered);
-        $showRegistration = $course->capture_enabled && ! $registered;
-        $data = app(CourseData::class)->get($course, $preview, $offers);
-        $registrationBar = $showRegistration && $data['contents']->contains(fn ($content) => $content->access_level === 'registered' && ($content->type !== 'pdf' || $content->material_format === 'images')) && ! $data['barPlan'];
-        $materialAvailable = fn ($content): bool => $access->material($content, $course, $registered);
+        $presentation = $course->presentation_enabled && ($tab === null || $tab === 'apresentacao');
+        abort_if($tab === 'apresentacao' && ! $presentation, 404);
+        abort_if(in_array($tab, ['apresentacao', 'estudar'], true) && $content !== null, 404);
+        $offers = $presentation ? $course->showsPresentationPlans() : $access->offers($course, $registered);
+        $showRegistration = $course->acceptsRegistration() && ! $registered;
         $tracking = app(CourseTracking::class);
         $trackingAllowed = ! $preview && $tracking->allowed($request, $course);
         $trackingNotice = ! $preview && $tracking->noticeVisible($request, $course);
@@ -70,7 +70,7 @@ class PublicCourseController extends Controller
                 $certificateVariant = $requestedCertificateVariant;
             }
             $variants = ['inicio' => $homeVariant, 'planos' => $planVariant, 'certificados' => $certificateVariant];
-            if ($course->capture_enabled) {
+            if ($course->acceptsRegistration()) {
                 $variants['acesso'] = $registered ? 'registrado' : 'visitante';
             }
         }
@@ -85,11 +85,31 @@ class PublicCourseController extends Controller
 
             return route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => $section, 'content' => $id] + $query);
         };
-        if (! $data['tabs'] && ! $preview) {
+        if (! $presentation && ! $preview && $course->requiresStudyRegistration() && ! $registered) {
+            abort_if($request->query('fragmento') === 'barra', 404, '', ['Cache-Control' => 'private, no-store']);
+
+            return redirect()->to($url('apresentacao', query: array_filter([
+                'destino' => $tab, 'material' => $content, 'certificado' => $request->integer('certificado') ?: null,
+            ])));
+        }
+        $data = app(CourseData::class)->get($course, $preview, $offers);
+        $registrationBar = $showRegistration && $data['contents']->contains(fn ($content) => $content->access_level === 'registered' && ($content->type !== 'pdf' || $content->material_format === 'images')) && ! $data['barPlan'];
+        $materialAvailable = fn ($content): bool => $access->material($content, $course, $registered);
+        $studyUrl = $url('estudar');
+        if ($presentation) {
+            $destination = $request->query('destino');
+            $requestedItem = $data['contents']->firstWhere('id', $request->integer('material'));
+            $destinationTab = $requestedItem?->type === 'pdf' ? 'apostilas' : 'aulas';
+            $studyUrl = is_string($destination) && array_key_exists($destination, CourseData::TABS)
+                ? $url($destination, $destinationTab === $destination ? $requestedItem?->id : null, array_filter(['certificado' => $request->integer('certificado') ?: null]))
+                : $studyUrl;
+            $tab = 'apresentacao';
+        }
+        if (! $presentation && ! $data['tabs'] && ! $preview) {
             abort(404);
         }
         $emptyPreviewSection = $preview && $offers && in_array($tab, ['planos', 'certificados'], true) && ! array_key_exists($tab, $data['tabs']);
-        if (! $emptyPreviewSection && ($tab === null || ! array_key_exists($tab, $data['tabs']))) {
+        if (! $presentation && ! $emptyPreviewSection && ($tab === null || ! array_key_exists($tab, $data['tabs']))) {
             $first = array_key_first($data['tabs']);
             if ($first) {
                 return redirect()->to($url($first));
@@ -117,11 +137,21 @@ class PublicCourseController extends Controller
             }
         }
         $selectedCertificate = $data['certificates']->firstWhere('id', $request->integer('certificado'));
-        $imageSettings = fn () => once(fn () => app(SchoolStorage::class)->settings($course->school_id));
-        $asset = function (string $kind, ?int $id = null, array $query = [], ?string $imagePath = null) use ($course, $preview, $imageSettings): string {
+        $storage = app(SchoolStorage::class);
+        $files = app(CourseFiles::class);
+        $imageSettings = fn () => once(fn () => $storage->settings($course->school_id));
+        $coursePrefix = $files->prefix($course);
+        $asset = function (string $kind, ?int $id = null, array $query = [], ?string $imagePath = null) use ($course, $preview, $imageSettings, $storage, $files, $coursePrefix): string {
             $parameters = ['kind' => $kind, 'id' => $id ?? 0] + $query;
             if (! $preview && $imagePath !== null && ($settings = $imageSettings())) {
-                $parameters['v'] = app(CourseFiles::class)->publicImageVersion($imagePath, $settings);
+                if ($settings->public_url) {
+                    $prefix = $kind === 'logo' ? $files->prefix($course->school) : $coursePrefix;
+                    $directUrl = $storage->publicObjectUrl($settings->public_url, $imagePath, $prefix);
+                    if ($directUrl !== null) {
+                        return $directUrl;
+                    }
+                }
+                $parameters['v'] = $files->publicImageVersion($imagePath, $settings);
             }
 
             return $preview ? route('preview.asset', ['course' => $course] + $parameters) : route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug] + $parameters);
@@ -139,12 +169,13 @@ class PublicCourseController extends Controller
                 $parameters = ($preview ? ['course' => $course] : ['school' => $course->school->slug, 'course' => $course->slug])
                     + ['content' => $item->id] + $version;
                 $publicUrl = ! $preview ? $imageSettings()?->public_url : null;
-                $materialReader['pages'] = $item->pages()->get(['id', 'image_path', 'reading_path'])->map(function (ContentPage $page) use ($route, $parameters, $publicUrl): array {
-                    if ($publicUrl) {
-                        $original = $publicUrl.'/'.$page->image_path;
+                $materialReader['source'] = $publicUrl ? 'r2' : 'laravel';
+                $materialReader['pages'] = $item->pages()->get(['id', 'image_path', 'reading_path'])->map(function (ContentPage $page) use ($route, $parameters, $publicUrl, $storage, $coursePrefix): array {
+                    if ($publicUrl && ($original = $storage->publicObjectUrl($publicUrl, $page->image_path, $coursePrefix))) {
+                        $reading = $storage->publicObjectUrl($publicUrl, $page->reading_path, $coursePrefix);
 
-                        return $page->reading_path === null ? ['url' => $original] : [
-                            'url' => $publicUrl.'/'.$page->reading_path,
+                        return $reading === null ? ['url' => $original] : [
+                            'url' => $reading,
                             'detailUrl' => $original,
                         ];
                     }
@@ -158,7 +189,7 @@ class PublicCourseController extends Controller
                 })->all();
             }
         }
-        $hasCourseCover = ! $item && ! in_array($tab, ['planos', 'certificados'], true) && $homeVariant === 'comercial' && filled($course->cover_path);
+        $hasCourseCover = $presentation ? filled($course->cover_path) : (! $item && ! in_array($tab, ['planos', 'certificados'], true) && $homeVariant === 'comercial' && filled($course->cover_path));
         $coverSources = [];
         $coverDimensions = null;
         if ($hasCourseCover && $course->cover_variants && ($settings = $imageSettings())) {
@@ -180,7 +211,10 @@ class PublicCourseController extends Controller
         };
         $schoolPixelId = $course->meta_pixel_id ?? $data['school']->meta_pixel_id;
         $metaPixelId = $trackingAllowed && is_string($schoolPixelId) && preg_match(School::META_PIXEL_ID_PATTERN, $schoolPixelId) ? $schoolPixelId : null;
+        $mediaOrigin = ! $preview && ($hasCourseCover || $materialReader || filled($course->school->logo_path) || $data['certificates']->isNotEmpty())
+            ? $imageSettings()?->public_url
+            : null;
 
-        return view('public.course', $data + compact('tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader'));
+        return view('public.course', $data + compact('presentation', 'studyUrl', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin'));
     }
 }

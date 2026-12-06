@@ -29,7 +29,16 @@ class MaterialFailureController extends Controller
 
     private function record(Request $request, Course $course, int $content): Response
     {
-        $data = $request->validate(['reason' => 'required|in:network,response,timeout,decode,empty,initialization', 'page' => 'nullable|integer|min:1|max:120', 'version' => 'required|integer|min:1']);
+        $data = $request->validate([
+            'reason' => 'required|in:network,response,timeout,decode,empty,initialization',
+            'page' => 'nullable|integer|min:1|max:120',
+            'version' => 'required|integer|min:1',
+            'source' => 'sometimes|in:r2,laravel',
+            'variant' => 'sometimes|in:reading,original',
+            'elapsed_ms' => 'sometimes|integer|min:0',
+            'reading_reason' => 'sometimes|in:network,timeout',
+            'reading_elapsed_ms' => 'sometimes|integer|min:0',
+        ]);
         Log::warning('Falha ao abrir apostila', ['school_id' => $course->school_id, 'course_id' => $course->id, 'content_id' => $content] + $data);
 
         return response()->noContent();

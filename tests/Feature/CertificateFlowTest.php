@@ -58,7 +58,8 @@ test('a certificate can belong to multiple plans and highlights matching offers'
         $certificates->assertSeeText(['Formação Administrativa', 'Certificado digital', '40 horas', 'Quero meu certificado'])
             ->assertSee('alt="Modelo ilustrativo de Formação Administrativa"', false)
             ->assertDontSee(['course-hero-image', 'aria-label="Imagem anterior"'], false)
-            ->assertDontSeeText(['Modelo ilustrativo ·', 'Como obter', 'Concluir a formação externa.', $course->description]);
+            ->assertSeeText('Concluir a formação externa.')
+            ->assertDontSeeText(['Modelo ilustrativo ·', 'Como obter', $course->description]);
 
         $document = new DOMDocument;
         $document->loadHTML($certificates->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
@@ -179,6 +180,11 @@ test('additional certificate images use the same access rules as the cover', fun
     foreach ([0, 3, [2], 'invalid'] as $position) {
         $this->get(route('public.asset', $publicParameters + ['imagem' => $position]))->assertNotFound();
     }
+
+    $origin = 'https://media.example.test';
+    $course->school->storageSetting()->update(['public_url' => $origin]);
+    $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'certificados']))
+        ->assertOk()->assertSee(['src="'.$origin.'/'.$front.'"', 'data-full="'.$origin.'/'.$back.'"'], false);
 
     $certificate->update(['status' => 'draft']);
     $this->get($publicBack)->assertNotFound();

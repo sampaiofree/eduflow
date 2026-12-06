@@ -19,6 +19,7 @@ use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -89,6 +90,43 @@ class CourseResource extends Resource
                     ->formatStateUsing(fn (): ?string => null)->dehydrated(fn (?string $state): bool => filled($state)),
             ])->columns(2)->columnSpanFull()->visibleOn('edit'),
             Section::make('Apresentação')->schema([
+                Toggle::make('presentation_enabled')->label('Ativar apresentação')->default(false)->live(),
+                Select::make('presentation_style')->label('Estilo')->options(['B' => 'B — Minimalista', 'C' => 'C — Vitrine'])->default('C')->required()->live()
+                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
+                Select::make('registration_display')->label('Formulário')->options(['inline' => 'Aparente', 'button' => 'Pelo botão'])->default('button')->required()
+                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
+                Toggle::make('registration_required')->label('Exigir cadastro para estudar')->default(false)
+                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
+                Toggle::make('presentation_show_plans')->label('Exibir guia Planos')->default(false)
+                    ->visible(fn ($get): bool => $get('presentation_enabled') && $get('presentation_style') === 'C'),
+                Textarea::make('presentation_description')->label('Descrição comercial')->maxLength(3000)->columnSpanFull()
+                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
+                TextInput::make('presentation_video_url')->label('Vídeo de apresentação')->url()->maxLength(2048)
+                    ->visible(fn ($get): bool => $get('presentation_enabled') && $get('presentation_style') === 'C'),
+                Repeater::make('presentation_benefits')->label('Benefícios profissionais')->simple(TextInput::make('benefit')->required()->maxLength(500))
+                    ->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull()
+                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
+                Repeater::make('presentation_testimonials')->label('Depoimentos')->schema([
+                    TextInput::make('name')->label('Nome de exibição')->required()->maxLength(120),
+                    Textarea::make('text')->label('Depoimento')->required()->maxLength(1000),
+                    TextInput::make('rating')->label('Nota de 1 a 5')->integer()->minValue(1)->maxValue(5),
+                    FileUpload::make('photo')->label('Foto')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)->storeFiles(false)->fetchFileInformation(false)->preventFilePathTampering()->previewable(false)
+                        ->maxSize(config('eduflow.image_max_kb'))
+                        ->getUploadedFileUsing(function (string $file, ?Course $record): ?array {
+                            foreach ($record?->presentation_testimonials ?? [] as $index => $testimonial) {
+                                if (($testimonial['photo'] ?? null) === $file) {
+                                    return app(CourseFiles::class)->previewFile($file, route('preview.asset', [$record, 'testimonial', $index]));
+                                }
+                            }
+
+                            return null;
+                        }),
+                    Toggle::make('authorized')->label('Publicação autorizada')->default(false),
+                ])->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull()
+                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
+            ])->columns(2)->columnSpanFull()->visibleOn('edit'),
+            Section::make('Layout do ambiente de estudos')->schema([
+                Toggle::make('commercial_bar_enabled')->label('Exibir barra comercial')->default(true),
                 Select::make('default_home_variant')->label('Modelo padrão da página pública')->options(Course::HOME_VARIANTS)->placeholder('Usar padrão da escola'),
                 Select::make('default_plan_variant')->label('Modelo de planos')->options(Course::PLAN_VARIANTS)->placeholder('Usar padrão da escola'),
                 Select::make('default_certificate_variant')->label('Modelo de certificados')->options(Course::CERTIFICATE_VARIANTS)->placeholder('Usar padrão da escola'),

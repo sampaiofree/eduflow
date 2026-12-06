@@ -39,3 +39,17 @@ const tracking = initializeCourseTracking();
 initializeCourseRegistration(tracking);
 initializeMetaPixel();
 initializeCourseNavigation();
+
+const presentationNav = document.querySelector('[data-presentation-nav]');
+if (presentationNav) {
+    const links = [...presentationNav.querySelectorAll('a')];
+    const updatePresentationNav = () => {
+        const section = location.hash || '#sobre';
+        for (const link of links) {
+            if (link.hash === section) link.setAttribute('aria-current', 'location');
+            else link.removeAttribute('aria-current');
+        }
+    };
+    updatePresentationNav();
+    window.addEventListener('hashchange', updatePresentationNav);
+}

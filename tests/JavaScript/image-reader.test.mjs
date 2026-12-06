@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createImageReader } from '../../resources/js/image-reader.js';
 
-function readerHarness({ saved, blocked = false, pages = Array.from({ length: 24 }, (_, i) => ({ url: '/' + (i + 1) })), load, decode } = {}) {
+function readerHarness({ saved, blocked = false, pages = Array.from({ length: 24 }, (_, i) => ({ url: '/' + (i + 1) })), load, decode, reporting } = {}) {
     const requests = [];
     const gestures = new Map();
     const classes = new Set();
@@ -16,7 +16,7 @@ function readerHarness({ saved, blocked = false, pages = Array.from({ length: 24
         addEventListener() {},
         removeEventListener() {},
     } };
-    const reader = createImageReader({ key: 'reading:2', pages }, (url, signal, priority) => {
+    const reader = createImageReader({ key: 'reading:2', pages, ...reporting }, (url, signal, priority) => {
         requests.push({ url, signal, priority });
         return load?.(url, signal, priority) ?? Promise.resolve(new Blob([url], { type: 'image/webp' }));
     }, decode ?? (async () => {}));
@@ -116,13 +116,14 @@ test('turning to a page already downloading reuses the in-flight request', async
     h.reader.destroy();
 });
 
-test('a stalled reading image times out and can be retried', async context => {
+test('the reader opens the original after the reading image times out', async context => {
     context.mock.timers.enable({ apis: ['setTimeout'] });
+    const report = context.mock.method(globalThis, 'fetch', async () => {});
     const stalled = Promise.withResolvers();
-    let fail = true;
     const h = readerHarness({
         pages: [{ url: '/reading', detailUrl: '/original' }],
-        load: () => fail ? stalled.promise : undefined,
+        load: url => url === '/reading' ? stalled.promise : undefined,
+        reporting: { failureUrl: '/failure', source: 'r2', version: 3 },
     });
 
     const loading = h.reader.init();
@@ -130,12 +131,73 @@ test('a stalled reading image times out and can be retried', async context => {
     await loading;
 
     assert.equal(h.requests[0].signal.aborted, true);
+    assert.equal(h.reader.pageReady, true);
+    assert.equal(h.reader.error, false);
+    h.reader.setZoom(2);
+    assert.deepEqual(h.requests.map(request => request.url), ['/reading', '/original']);
+    assert.equal(report.mock.callCount(), 0);
+    h.reader.destroy();
+});
+
+test('stalled variants share a 25-second deadline and report the failed attempts before retry', async context => {
+    context.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+    context.mock.method(performance, 'now', () => Date.now());
+    const report = context.mock.method(globalThis, 'fetch', async () => {});
+    const stalled = Promise.withResolvers();
+    let fail = true;
+    const h = readerHarness({
+        pages: [{ url: '/reading', detailUrl: '/original' }],
+        load: () => fail ? stalled.promise : undefined,
+        reporting: { failureUrl: '/failure', source: 'r2', version: 3 },
+    });
+
+    const loading = h.reader.init();
+    context.mock.timers.tick(12_000);
+    await new Promise(setImmediate);
+    const original = h.requests[1];
+    assert.equal(original.url, '/original');
+    assert.equal(original.signal.aborted, false);
+    assert.equal(h.reader.error, false);
+    assert.equal(report.mock.callCount(), 0);
+
+    context.mock.timers.tick(13_000);
+    await loading;
+
+    assert.equal(original.signal.aborted, true);
     assert.equal(h.reader.loading, false);
     assert.equal(h.reader.error, true);
+    assert.equal(report.mock.callCount(), 1);
+    const [url, options] = report.mock.calls[0].arguments;
+    assert.equal(url, '/failure');
+    assert.deepEqual(JSON.parse(options.body), {
+        reason: 'timeout', page: 1, version: 3, source: 'r2', variant: 'original', elapsed_ms: 25_000,
+        reading_reason: 'timeout', reading_elapsed_ms: 12_000,
+    });
     fail = false;
     await h.reader.retry();
     stalled.resolve(new Blob(['too late']));
     assert.equal(h.reader.error, false);
+    assert.equal(h.reader.pageReady, true);
+    h.reader.destroy();
+});
+
+test('leaving a page cancels its reading attempt without starting the original or reporting a failure', async context => {
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    const report = context.mock.method(globalThis, 'fetch', async () => {});
+    const stalled = Promise.withResolvers();
+    const h = readerHarness({
+        pages: [{ url: '/reading', detailUrl: '/original' }, { url: '/next' }, { url: '/last' }],
+        load: url => url === '/reading' ? stalled.promise : undefined,
+        reporting: { failureUrl: '/failure', source: 'laravel', version: 2 },
+    });
+
+    const loading = h.reader.init();
+    await h.reader.go(3);
+    await loading;
+
+    assert.equal(h.requests[0].signal.aborted, true);
+    assert.deepEqual(h.requests.map(request => request.url), ['/reading', '/last', '/next']);
+    assert.equal(report.mock.callCount(), 0);
     assert.equal(h.reader.pageReady, true);
     h.reader.destroy();
 });

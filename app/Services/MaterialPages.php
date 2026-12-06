@@ -68,7 +68,7 @@ class MaterialPages
                 $settings = $this->storage->requireSettings($course->school_id);
                 $disk = $this->storage->disk($settings);
                 foreach ($files as $variant => $path) {
-                    if (! $this->storage->perform(fn () => $disk->put($path, $encoded[$variants[$variant]], ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
+                    if (! $this->storage->perform(fn () => $disk->put($path, $encoded[$variants[$variant]], ['ContentType' => 'image/webp', 'CacheControl' => SchoolStorage::PUBLIC_CACHE_CONTROL]))) {
                         throw new MediaUnavailable;
                     }
                 }
@@ -142,7 +142,7 @@ class MaterialPages
             }
 
             $path = $prefix.'material-pages/'.Str::uuid().'-reading.webp';
-            if (! $this->storage->perform(fn () => $disk->put($path, $reading, ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
+            if (! $this->storage->perform(fn () => $disk->put($path, $reading, ['ContentType' => 'image/webp', 'CacheControl' => SchoolStorage::PUBLIC_CACHE_CONTROL]))) {
                 throw new MediaUnavailable;
             }
 

@@ -19,10 +19,10 @@ Route::middleware(['auth', EnsureAdministratorIsActive::class])->group(function 
     Route::post('/admin/context', SchoolContextController::class)->name('admin.context');
     Route::post('/admin/preview/{course}/apostilas/{content}/falha', [MaterialFailureController::class, 'previewFailure'])->whereNumber('content')->middleware('throttle:30,1')->name('preview.material.failure');
     Route::get('/admin/preview/schools/{school}/logo', [PublicAssetController::class, 'previewSchoolLogo'])->name('preview.school-logo');
-    Route::get('/admin/preview/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'previewFile'])->whereIn('kind', ['logo', 'cover', 'certificate'])->whereNumber('id')->name('preview.asset');
+    Route::get('/admin/preview/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'previewFile'])->whereIn('kind', ['logo', 'cover', 'certificate', 'testimonial'])->whereNumber('id')->name('preview.asset');
     Route::get('/admin/preview/{course}/apostilas/temporaria', [PublicAssetController::class, 'previewStagedPage'])->name('preview.material.staged');
     Route::get('/admin/preview/{course}/apostilas/{content}/paginas/{page}', [PublicAssetController::class, 'previewMaterialPage'])->whereNumber(['content', 'page'])->name('preview.material.page');
-    Route::get('/admin/preview/{course}/{tab?}/{content?}', PreviewCourseController::class)->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos'])->whereNumber('content')->name('preview.course');
+    Route::get('/admin/preview/{course}/{tab?}/{content?}', PreviewCourseController::class)->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos', 'apresentacao', 'estudar'])->whereNumber('content')->name('preview.course');
 });
 Route::get('/{school}/{course}/cadastro/validacao', [PublicRegistrationController::class, 'challenge'])->middleware('throttle:public-challenge')->name('public.registration.challenge');
 Route::post('/{school}/{course}/apostilas/{content}/falha', [MaterialFailureController::class, 'publicFailure'])->whereNumber('content')->middleware('throttle:30,1')->name('public.material.failure');
@@ -34,8 +34,9 @@ Route::get('/{school}/{course}/rastreamento/validacao', [PublicTrackingControlle
 Route::withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class])->group(function (): void {
     Route::get('/{school}/legal/termos', [PublicSchoolLegalController::class, 'terms'])->name('public.school.terms');
     Route::get('/{school}/legal/privacidade', [PublicSchoolLegalController::class, 'privacy'])->name('public.school.privacy');
+    Route::get('/{school}/{course}/apresentacao/planos/{plan}/ir', [PublicTrackingController::class, 'checkout'])->whereNumber('plan')->name('public.presentation.checkout');
     Route::get('/{school}/{course}/planos/{plan}/ir', [PublicTrackingController::class, 'checkout'])->whereNumber('plan')->name('public.checkout');
-    Route::get('/{school}/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'publicFile'])->whereIn('kind', ['logo', 'cover', 'certificate'])->whereNumber('id')->name('public.asset');
+    Route::get('/{school}/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'publicFile'])->whereIn('kind', ['logo', 'cover', 'certificate', 'testimonial'])->whereNumber('id')->name('public.asset');
     Route::get('/{school}/{course}/apostilas/{content}/paginas/{page}', [PublicAssetController::class, 'publicMaterialPage'])->whereNumber(['content', 'page'])->name('public.material.page');
-    Route::get('/{school}/{course}/{tab?}/{content?}', PublicCourseController::class)->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos'])->whereNumber('content')->where('school', '(?!admin(?:/|$)|up(?:/|$)|storage(?:/|$)|livewire(?:/|$))[a-z0-9-]+')->name('public.course');
+    Route::get('/{school}/{course}/{tab?}/{content?}', PublicCourseController::class)->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos', 'apresentacao', 'estudar'])->whereNumber('content')->where('school', '(?!admin(?:/|$)|up(?:/|$)|storage(?:/|$)|livewire(?:/|$))[a-z0-9-]+')->name('public.course');
 });

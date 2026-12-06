@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Jobs\SendMetaLead;
 use App\Models\Course;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -65,6 +67,28 @@ class CourseTracking
         return $attribution;
     }
 
+    public function configurationToken(Course $course): string
+    {
+        return Crypt::encryptString($course->id.':'.$course->presentationConfiguration());
+    }
+
+    private function recordedConfiguration(Request $request, Course $course): string
+    {
+        $token = $request->input('configuration_token');
+        if (is_string($token) && strlen($token) <= 512) {
+            try {
+                [$courseId, $configuration] = array_pad(explode(':', Crypt::decryptString($token), 2), 2, null);
+                if ($courseId === (string) $course->id && $configuration !== null) {
+                    return $configuration;
+                }
+            } catch (DecryptException) {
+                // Older pages and invalid tokens use the current configuration.
+            }
+        }
+
+        return $course->presentationConfiguration();
+    }
+
     public function record(Request $request, Course $course, string $type, string $eventId, ?int $subject = null, bool $eligible = false): void
     {
         $session = $request->input('session');
@@ -75,6 +99,7 @@ class CourseTracking
         DB::table('analytics_events')->upsert([[
             'school_id' => $course->school_id, 'course_id' => $course->id, 'event_id' => $eventId,
             'event_type' => $type, 'session_hash' => hash('sha256', $course->school_id.':'.$session),
+            'presentation_configuration' => $this->recordedConfiguration($request, $course),
             'capture_eligible' => $eligible, 'subject_id' => $subject,
             'source' => $this->attribution($request, $course)['utm_source'] ?? null, 'created_at' => now(),
         ]], ['school_id', 'event_id'], ['event_id']);
@@ -88,7 +113,8 @@ class CourseTracking
 
         try {
             $eventId = (string) Str::uuid();
-            $this->record($request, $course, 'registration_success', $eventId, eligible: true);
+            $type = $course->presentation_enabled && ! $new ? 'registration_reused' : 'registration_success';
+            $this->record($request, $course, $type, $eventId, eligible: true);
             $pixel = $course->meta_pixel_id ?? $course->school->meta_pixel_id;
             $hasToken = $course->meta_pixel_id ? filled($course->meta_access_token) : filled($course->school->meta_access_token);
             $browser = $request->cookie('_fbp');

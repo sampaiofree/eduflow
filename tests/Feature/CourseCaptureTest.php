@@ -24,25 +24,25 @@ function captureRoute(Course $course, string $route, array $parameters = []): st
     return route('public.'.$route, ['school' => $course->school->slug, 'course' => $course->slug] + $parameters);
 }
 
-test('capture hides offers and protected ranges until registration and remembers the school', function (): void {
+test('capture hides offers and protected pages until registration and remembers the school', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->school->update(['privacy_url' => 'https://example.test/privacidade']);
     $course->update(['capture_enabled' => true]);
-    $pdf = Content::factory()->for($course)->freePdf()->create(['title' => 'Apostila reservada']);
+    $pdf = Content::factory()->for($course)->freeVisual()->create(['title' => 'Apostila reservada']);
     $pdf->update(['access_level' => 'registered']);
-    Content::factory()->for($course)->freePdf()->create(['access_level' => 'registered']);
+    Content::factory()->for($course)->freeVisual()->create(['access_level' => 'registered']);
     Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered', 'status' => 'draft']);
     $plan = Plan::factory()->for($course)->active()->create(['name' => 'Oferta reservada']);
     app(CoursePublishing::class)->publish($course);
 
     $list = captureRoute($course, 'course', ['tab' => 'apostilas']);
     $reader = captureRoute($course, 'course', ['tab' => 'apostilas', 'content' => $pdf->id]);
-    $asset = captureRoute($course, 'asset', ['kind' => 'pdf', 'id' => $pdf->id, 'v' => $pdf->file_version]);
+    $asset = visualPageUrl($course, $pdf, $pdf->pages()->sole());
     $checkout = captureRoute($course, 'checkout', ['plan' => $plan->id]);
     $this->get($list)->assertOk()->assertSee('Apostila reservada')->assertDontSee('Oferta reservada')
         ->assertDontSee('Liberado pelo cadastro')->assertDontSee('data-course-tab="planos"', false);
-    $this->get($reader)->assertOk()->assertDontSee('pdfReader', false);
+    $this->get($reader)->assertOk()->assertDontSee('imageReader', false);
     $this->getJson($asset)->assertNotFound();
     $this->get($asset.'&download=1', ['Range' => 'bytes=0-7'])->assertNotFound();
     $this->get($checkout)->assertNotFound();
@@ -61,8 +61,8 @@ test('capture hides offers and protected ranges until registration and remembers
     expect($cookie->isHttpOnly())->toBeTrue()->and($cookie->getPath())->toBe('/'.$course->school->slug.'/');
     $this->withCookie($cookieName, $cookie->getValue());
     $this->get($list)->assertOk()->assertSee('Liberado pelo cadastro');
-    $this->get($reader)->assertOk()->assertSee('pdfReader', false);
-    $this->get($asset, ['Range' => 'bytes=0-7'])->assertStatus(206)->assertHeader('Content-Length', '8');
+    $this->get($reader)->assertOk()->assertSee('imageReader', false);
+    $this->get($asset, ['Range' => 'bytes=0-7'])->assertOk()->assertHeader('Content-Type', 'image/webp');
     $this->get($checkout.'?utm_source=campanha')->assertRedirect('https://checkout.example.test/offer?fixed=one&utm_source=campanha#payment');
 
     $otherCourse = Course::factory()->for($course->school)->create(['status' => 'published']);
@@ -70,9 +70,9 @@ test('capture hides offers and protected ranges until registration and remembers
     $this->get(captureRoute($otherCourse, 'course', ['tab' => 'planos']))->assertOk();
     $this->assertDatabaseHas('lead_course_interests', ['course_id' => $otherCourse->id, 'lead_id' => Lead::sole()->id]);
     $secondSchoolCourse = Course::factory()->create(['capture_enabled' => true, 'status' => 'published']);
-    $secondPdf = Content::factory()->for($secondSchoolCourse)->freePdf()->create();
+    $secondPdf = Content::factory()->for($secondSchoolCourse)->freeVisual()->create();
     $secondPdf->update(['access_level' => 'registered']);
-    $this->get(captureRoute($secondSchoolCourse, 'asset', ['kind' => 'pdf', 'id' => $secondPdf->id, 'v' => $secondPdf->file_version]))->assertNotFound();
+    $this->get(visualPageUrl($secondSchoolCourse, $secondPdf, $secondPdf->pages()->sole()))->assertNotFound();
 
     DB::table('lead_access_tokens')->update(['revoked_at' => now()]);
     $this->get($asset)->assertNotFound();
@@ -85,11 +85,11 @@ test('hybrid shows checkout with reserved materials and publication accepts the 
     $plan = Plan::factory()->for($course)->active()->create();
     expect(fn () => app(CoursePublishing::class)->publish($course))->toThrow(ValidationException::class);
 
-    $pdf = Content::factory()->for($course)->freePdf()->create();
+    $pdf = Content::factory()->for($course)->freeVisual()->create();
     $pdf->update(['access_level' => 'registered']);
     app(CoursePublishing::class)->publish($course);
     $checkout = captureRoute($course, 'checkout', ['plan' => $plan->id]);
-    $asset = captureRoute($course, 'asset', ['kind' => 'pdf', 'id' => $pdf->id, 'v' => $pdf->file_version]);
+    $asset = visualPageUrl($course, $pdf, $pdf->pages()->sole());
     $this->get($checkout)->assertRedirect($plan->checkout_url);
     $this->get($asset)->assertNotFound();
     $course->update(['capture_enabled' => false]);
@@ -105,7 +105,7 @@ test('tracking waits for the configured choice and Meta receives only new lead j
         'meta_pixel_id' => '123456789', 'meta_access_token' => 'fake-token',
     ]);
     $course->update(['capture_enabled' => true]);
-    $pdf = Content::factory()->for($course)->freePdf()->create();
+    $pdf = Content::factory()->for($course)->freeVisual()->create();
     $pdf->update(['access_level' => 'registered']);
     app(CoursePublishing::class)->publish($course);
     $page = captureRoute($course, 'course', ['tab' => 'apostilas']);
@@ -132,7 +132,7 @@ test('campaign links survive the pending tracking choice and attribution respect
         'privacy_url' => 'https://example.test/privacidade', 'tracking_requires_consent' => true,
     ]);
     $course->update(['capture_enabled' => true]);
-    Content::factory()->for($course)->freePdf()->create();
+    Content::factory()->for($course)->freeVisual()->create();
     $reservedVideo = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
     $plan = Plan::factory()->for($course)->active()->create([
         'checkout_url' => 'https://checkout.example.test/offer?utm_medium=fixo#payment',
@@ -218,7 +218,7 @@ test('course preview simulates both access states and capture can be saved in th
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->school->update(['privacy_url' => 'https://example.test/privacidade']);
-    $pdf = Content::factory()->for($course)->freePdf()->create();
+    $pdf = Content::factory()->for($course)->freeVisual()->create();
     $pdf->update(['access_level' => 'registered']);
     Plan::factory()->for($course)->active()->create();
     app(CoursePublishing::class)->publish($course);
@@ -236,8 +236,8 @@ test('course preview simulates both access states and capture can be saved in th
     $this->get($previewList)->assertOk()->assertDontSee($unlockedLabel);
     $this->get($previewList.'?acesso=registrado')->assertOk()->assertSee($unlockedLabel);
     $preview = route('preview.course', ['course' => $course, 'tab' => 'apostilas', 'content' => $pdf->id]);
-    $this->get($preview)->assertOk()->assertSee('Antes do cadastro')->assertDontSee('pdfReader', false);
-    $this->get($preview.'?acesso=registrado')->assertOk()->assertSee('pdfReader', false);
+    $this->get($preview)->assertOk()->assertSee('Antes do cadastro')->assertDontSee('imageReader', false);
+    $this->get($preview.'?acesso=registrado')->assertOk()->assertSee('imageReader', false);
     $this->assertDatabaseCount('leads', 0);
     $this->assertDatabaseCount('analytics_events', 0);
 });

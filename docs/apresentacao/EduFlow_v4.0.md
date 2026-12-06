@@ -7,6 +7,8 @@
 
 Este é o documento único de referência. Substitui a especificação v3.0, o anexo administrativo v3.1 e o Design System v1.0. As regras anteriores foram preservadas quando compatíveis; as alterações explícitas desta versão prevalecem. A parte I reúne requisitos funcionais; as partes II e III consolidam administração e interface. As imagens são referências, não contratos pixel a pixel. O código atual não foi auditado.
 
+**Decisões de implementação:** as apostilas usam o leitor WebP e o envio de páginas em imagem. A importação em lote por texto continua disponível para títulos. O cadastro e a entrega de links são controlados pelo EduFlow. O acesso direto a uma URL pública do R2 conhecida ou compartilhada continua disponível. Cursos com apresentação usam inscrição por curso. Nos demais, permanece a credencial escolar. As ofertas no ambiente de estudos seguem a configuração do curso, e a guia Planos de C habilita compra direta. A política atual de retenção foi mantida.
+
 **Legenda:** regras aprovadas = decisões de produto; recomendações/propostas = definições técnicas sugeridas que o desenvolvedor deve validar; pendências = decisões ainda não fechadas. Não interpretar exemplos, números ilustrativos ou elementos incidentais dos mockups como requisitos novos.
 
 # Parte I — Especificação funcional e técnica
@@ -333,7 +335,7 @@ A apresentação é uma vitrine autogerada, não um construtor de páginas. Mant
 
 Não exigir que o administrador recadastre listas ou quantidades. Atualizar automaticamente após mudanças no conteúdo publicado. O total inclui todos os níveis publicados; identificar quantos são gratuitos públicos, mediante cadastro e premium, com texto compacto e sem confundir conteúdo disponível na oferta com conteúdo liberado na inscrição. Se não houver registros elegíveis, ocultar seção e guia correspondente (Sobre permanece). Não usar duração de aula se o cadastro não possui esse dado. A grade na vitrine pode ser consultada sem inscrição; abertura de arquivo/player respeita bloqueios. Na vitrine, se a guia Planos estiver oculta, mostrar certificados como informação, sem CTA comercial que contorne essa opção; o CTA de inscrição/continuação permanece. No ambiente de estudos, manter o CTA de certificação original. Se Planos estiver visível, o CTA de certificação pode levar à respectiva seção com o destaque usual (proposta). Certificados pagos não são benefícios automáticos da inscrição, e podem corresponder a formações distintas de um combo.
 
-**Imagens aprovadas:** [B/C e controles](imagens/09_apresentacao_B_C_configuracao.png) e [C — segunda dobra](imagens/10_apresentacao_C_segunda_dobra.png). O painel desenhado é conceitual; usar controles nativos do admin. Durações, números, depoimentos, capas, logos e certificados ilustrados não são dados de produção. Não adicionar ícones/menu sem função, nem download que contorne cadastro. As referências anteriores do ambiente de estudos estão no índice visual.
+**Imagens aprovadas:** [B/C e controles](09_apresentacao_B_C_configuracao.png) e [C — segunda dobra](10_apresentacao_C_segunda_dobra.png). O painel desenhado é conceitual; usar controles nativos do admin. Durações, números, depoimentos, capas, logos e certificados ilustrados não são dados de produção. Não adicionar ícones/menu sem função, nem download que contorne cadastro. As referências anteriores do ambiente de estudos estão no índice visual.
 
 ### 7.1 Layout-base do ambiente de estudos
 
@@ -1107,7 +1109,7 @@ Princípio final: capturar quando houver valor claro, demonstrar o conteúdo pro
 
 # Parte IV — Referências visuais e histórico de alterações
 
-Consultar [Índice de imagens](imagens/README.md). O pacote contém as oito referências do ambiente de estudos fornecidas no projeto e duas imagens aprovadas para a nova apresentação. Propostas rejeitadas e a comparação inicial que incluía A não fazem parte da referência final.
+Consultar [Referências do ambiente de estudos](../referencias/). O pacote contém as oito referências do ambiente de estudos fornecidas no projeto e duas imagens aprovadas para a nova apresentação. Propostas rejeitadas e a comparação inicial que incluía A não fazem parte da referência final.
 
 ## Alterações da v4.0
 

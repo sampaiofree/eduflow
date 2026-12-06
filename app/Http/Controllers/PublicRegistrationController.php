@@ -12,7 +12,7 @@ class PublicRegistrationController extends Controller
     public function challenge(Request $request, CourseAccess $access, string $school, string $course): JsonResponse
     {
         $record = $access->resolve($school, $course);
-        abort_unless($record->capture_enabled, 404);
+        abort_unless($record->acceptsRegistration(), 404);
 
         return response()->json(['csrf' => $request->session()->token()], headers: ['Cache-Control' => 'private, no-store']);
     }
@@ -20,7 +20,7 @@ class PublicRegistrationController extends Controller
     public function store(Request $request, CourseAccess $access, CourseTracking $tracking, string $school, string $course): JsonResponse
     {
         $record = $access->resolve($school, $course);
-        abort_unless($record->capture_enabled, 404);
+        abort_unless($record->acceptsRegistration(), 404);
         $data = $request->validate(['name' => 'required|string|max:255', 'whatsapp' => 'required|string|max:40', 'commercial_contact_allowed' => 'sometimes|boolean']);
         $result = null;
         if (! $access->leadId($request, $record)) {
@@ -36,7 +36,7 @@ class PublicRegistrationController extends Controller
             'unlocked' => ['pdf' => (int) ($unlocked['pdf'] ?? 0), 'video' => (int) ($unlocked['video'] ?? 0)],
         ], headers: ['Cache-Control' => 'private, no-store']);
         if ($result) {
-            $response->cookie($access->cookieName($record), $result['token'], 365 * 24 * 60, '/'.$school.'/', null, $request->isSecure(), true, false, 'lax');
+            $response->cookie($access->cookieName($record), $result['token'], 365 * 24 * 60, ($record->presentation_enabled ? '/'.$school.'/'.$course : '/'.$school.'/'), null, $request->isSecure(), true, false, 'lax');
         }
 
         return $response;

@@ -22,7 +22,7 @@ class CourseAccess
 
     public function cookieName(Course $course): string
     {
-        return 'eduflow_access_'.$course->school_id;
+        return 'eduflow_access_'.$course->school_id.($course->presentation_enabled ? '_'.$course->id : '');
     }
 
     public function leadId(Request $request, Course $course): ?int
@@ -33,6 +33,7 @@ class CourseAccess
         }
 
         return DB::table('lead_access_tokens')->where('school_id', $course->school_id)
+            ->where('course_id', $course->presentation_enabled ? $course->id : null)
             ->where('token_hash', hash('sha256', $token))->whereNull('revoked_at')
             ->where('expires_at', '>', now())->value('lead_id');
     }
@@ -44,8 +45,12 @@ class CourseAccess
 
     public function material(Content $content, Course $course, bool $registered): bool
     {
+        if ($course->requiresStudyRegistration() && ! $registered) {
+            return false;
+        }
+
         return $content->access_level === 'public'
-            || ($content->access_level === 'registered' && (! $course->capture_enabled || $registered));
+            || ($content->access_level === 'registered' && (! $course->acceptsRegistration() || $registered));
     }
 
     public function whatsapp(string $phone): string
@@ -75,7 +80,7 @@ class CourseAccess
 
         return DB::transaction(function () use ($course, $data, $phone, $attribution): array {
             $course = Course::whereKey($course->id)->publiclyVisible()->sharedLock()->firstOrFail();
-            abort_unless($course->capture_enabled && $course->school->status === 'active', 404);
+            abort_unless($course->acceptsRegistration() && $course->school->status === 'active', 404);
 
             $lead = Lead::query()->createOrFirst(
                 ['school_id' => $course->school_id, 'whatsapp_normalized' => $phone],
@@ -85,13 +90,17 @@ class CourseAccess
                     'last_seen_at' => now()],
             );
             $this->recordInterest($course, $lead->id, $attribution);
+            $firstRegistration = DB::table('lead_course_interests')->where('lead_id', $lead->id)
+                ->where('course_id', $course->id)->whereNull('registered_at')
+                ->update(['registered_at' => now(), 'attribution' => json_encode($attribution, JSON_THROW_ON_ERROR)]);
             $token = Str::random(64);
             DB::table('lead_access_tokens')->insert([
-                'school_id' => $course->school_id, 'lead_id' => $lead->id, 'token_hash' => hash('sha256', $token),
+                'school_id' => $course->school_id, 'lead_id' => $lead->id,
+                'course_id' => $course->presentation_enabled ? $course->id : null, 'token_hash' => hash('sha256', $token),
                 'expires_at' => now()->addDays(365), 'created_at' => now(), 'updated_at' => now(),
             ]);
 
-            return ['token' => $token, 'new' => $lead->wasRecentlyCreated];
+            return ['token' => $token, 'new' => $course->presentation_enabled ? $firstRegistration === 1 : $lead->wasRecentlyCreated];
         }, 3);
     }
 

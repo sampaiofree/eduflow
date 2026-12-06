@@ -17,6 +17,8 @@ use League\Flysystem\FilesystemException;
 
 class SchoolStorage
 {
+    public const string PUBLIC_CACHE_CONTROL = 'public, max-age=2592000, immutable';
+
     public const string SETUP_REQUIRED = 'Configure e valide o Cloudflare R2 em Escolas → Armazenamento.';
 
     public function settings(int $schoolId): ?SchoolStorageSetting
@@ -72,6 +74,11 @@ class SchoolStorage
         return $path !== null && str_starts_with($path, $prefix)
             && preg_match('~^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*/[a-zA-Z0-9_.-]+\z~', $path) === 1
             && ! str_contains($path, '..');
+    }
+
+    public function publicObjectUrl(string $origin, ?string $path, string $prefix): ?string
+    {
+        return $this->authorizedPath($path, $prefix) ? $origin.'/'.$path : null;
     }
 
     /** @return array{mime: string, size: int}|null */

@@ -18,11 +18,15 @@
         @endif
     </div>
 
-    @php($certificatePlanUrl = $url('planos', null, ['certificado' => $certificate->id]))
+    @if(filled($certificate->requirements))
+        <p class="mt-3 text-sm leading-relaxed whitespace-pre-line text-slate-600">{{ $certificate->requirements }}</p>
+    @endif
+
+    @php($certificatePlanUrl = ($presentation ?? false) ? $url('apresentacao', null, ['certificado' => $certificate->id]).'#planos' : $url('planos', null, ['certificado' => $certificate->id]))
     @php($certificateClass = 'button-primary mt-5 w-full'.($sideBySide ? '' : ' min-h-14 rounded-xl text-base'))
-    @if($offers)
+    @if($offers && (!($presentation ?? false) || $plans->isNotEmpty()))
         <a href="{{ $certificatePlanUrl }}" class="{{ $certificateClass }}" data-event="certificate_click" data-subject="{{ $certificate->id }}">{{ $course->conversionText('certificate') }} <i data-lucide="arrow-right" class="size-4 shrink-0" aria-hidden="true"></i></a>
-    @else
+    @elseif(!($presentation ?? false))
         <button type="button" class="{{ $certificateClass }}" data-register data-event="certificate_click" data-subject="{{ $certificate->id }}">{{ $course->conversionText('certificate') }} <i data-lucide="arrow-right" class="size-4 shrink-0" aria-hidden="true"></i></button>
     @endif
 </article>

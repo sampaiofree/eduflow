@@ -138,7 +138,7 @@ class CourseFiles
                         foreach (app(CourseImageEncoder::class)->encode($bytes, $folder === 'certificates') as $width => $encoded) {
                             $path = $this->prefix($owner).$folder.'/'.Str::uuid().'.webp';
                             $paths[] = $path;
-                            if (! $this->storage->perform(fn () => $disk->put($path, $encoded, ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
+                            if (! $this->storage->perform(fn () => $disk->put($path, $encoded, ['ContentType' => 'image/webp', 'CacheControl' => SchoolStorage::PUBLIC_CACHE_CONTROL]))) {
                                 throw new MediaUnavailable;
                             }
                             $variants[] = ['width' => $width, 'height' => getimagesizefromstring($encoded)[1], 'path' => $path];
@@ -181,7 +181,7 @@ class CourseFiles
         }
 
         try {
-            if (! $this->storage->perform(fn () => $disk->writeStream($path, $stream, ['ContentType' => $mime, 'CacheControl' => 'private, no-store']))) {
+            if (! $this->storage->perform(fn () => $disk->writeStream($path, $stream, ['ContentType' => $mime, 'CacheControl' => SchoolStorage::PUBLIC_CACHE_CONTROL]))) {
                 throw new MediaUnavailable;
             }
         } finally {

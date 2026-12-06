@@ -24,7 +24,7 @@ test('a course needs content or an active plan before publishing', function (): 
 test('free content without offers can be published', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
-    Content::factory()->for($course)->freePdf()->create();
+    Content::factory()->for($course)->freeVisual()->create();
     app(CoursePublishing::class)->publish($course);
     expect($course->fresh()->status)->toBe('published');
     expect(app(CourseData::class)->get($course)['barPlan'])->toBeNull();
@@ -96,7 +96,7 @@ test('duplicating copies files and remaps associations without changing the sour
     fakeSchoolStorage();
     [$course] = managedCourse();
     $module = Module::factory()->for($course)->create();
-    $pdf = Content::factory()->for($course)->freePdf()->create(['module_id' => $module->id]);
+    $pdf = Content::factory()->for($course)->freeVisual()->create(['module_id' => $module->id]);
     $files = app(CourseFiles::class);
     $images = [
         ['path' => $files->store(UploadedFile::fake()->image('frente.png'), $course, 'certificates'), 'label' => 'Frente'],
@@ -111,8 +111,8 @@ test('duplicating copies files and remaps associations without changing the sour
     expect($copy->requires_commercial_review)->toBeTrue();
     expect($copy->slug)->not->toBe($course->slug);
     expect($copy->contents()->first()->module_id)->toBe($copy->modules()->first()->id);
-    expect($copy->contents()->first()->pdf_path)->not->toBe($pdf->pdf_path);
-    schoolMediaDisk($course)->assertExists($copy->contents()->first()->pdf_path);
+    expect($copy->contents()->first()->pages()->sole()->image_path)->not->toBe($pdf->pages()->sole()->image_path);
+    schoolMediaDisk($course)->assertExists($copy->contents()->first()->pages()->sole()->image_path);
     expect($copy->plans()->first()->certificates()->first()->id)->toBe($copy->certificates()->first()->id);
     $copiedImages = $copy->certificates()->first()->modelImages();
     expect(array_column($copiedImages, 'label'))->toBe(['Frente', 'Verso']);
@@ -127,15 +127,15 @@ test('duplicating copies files and remaps associations without changing the sour
 test('duplication cleans copied files when storage fails midway', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
-    $first = Content::factory()->for($course)->freePdf()->create();
-    $pdf = Content::factory()->for($course)->freePdf()->create();
+    $first = Content::factory()->for($course)->freeVisual()->create();
+    $pdf = Content::factory()->for($course)->freeVisual()->create();
     $course->update(['cover_path' => null]);
     $disk = schoolMediaDisk($course);
     // An interrupted source file must leave neither a partial copy nor a database draft.
-    $disk->delete($pdf->pdf_path);
+    $disk->delete($pdf->pages()->sole()->image_path);
     expect(fn () => app(CourseDuplication::class)->duplicate($course))->toThrow(ValidationException::class);
     expect(Course::count())->toBe(1);
-    expect($disk->allFiles())->toBe([$first->pdf_path]);
+    expect($disk->allFiles())->toBe([$first->pages()->sole()->image_path]);
 });
 test('video embedding only accepts supported HTTPS provider URLs', function (string $url, ?string $expected): void {
     expect(app(VideoUrl::class)->embed($url))->toBe($expected);

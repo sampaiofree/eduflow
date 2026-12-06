@@ -9,12 +9,15 @@
     @if($metaPixelId !== null)
         <meta name="meta-pixel-id" content="{{ $metaPixelId }}" @if(!$item) data-course-id="{{ $course->id }}" @endif>
     @endif
+    @if($mediaOrigin)
+        <link rel="preconnect" href="{{ $mediaOrigin }}">
+    @endif
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
 @php
     $trackingConfiguration = $preview ? [] : [
         "school" => $school->id, "allowed" => $trackingAllowed, "tab" => $tab, "item" => $item?->id,
-        "media" => $item?->type, "events" => route("public.tracking.store", [$school->slug, $course->slug]),
+        "presentationEnabled" => $course->presentation_enabled, "configurationToken" => app(\App\Services\CourseTracking::class)->configurationToken($course), "media" => $item?->type, "events" => route("public.tracking.store", [$school->slug, $course->slug]),
         "challenge" => route("public.tracking.challenge", [$school->slug, $course->slug]),
         "preference" => route("public.tracking.preference", [$school->slug, $course->slug]),
     ];
@@ -28,9 +31,12 @@
         <div class="page-width flex flex-wrap items-center justify-between gap-3 py-3">
             <span class="text-sm font-semibold">Prévia · compras desabilitadas</span>
             <div class="flex flex-wrap gap-2 text-xs font-semibold">
-                @if($course->capture_enabled)
-                    <a class="preview-option" href="{{ $url(array_key_first($tabs) ?? 'apostilas', null, ['acesso' => 'visitante']) }}" @if(!$registered) aria-current="true" @endif>Antes do cadastro</a>
-                    <a class="preview-option" href="{{ $url(array_key_first($tabs) ?? 'apostilas', null, ['acesso' => 'registrado']) }}" @if($registered) aria-current="true" @endif>Após cadastro</a>
+                @if($course->acceptsRegistration())
+                    <a class="preview-option" href="{{ $url($presentation ? 'apresentacao' : (array_key_first($tabs) ?? 'apostilas'), null, ['acesso' => 'visitante']) }}" @if(!$registered) aria-current="true" @endif>Antes do cadastro</a>
+                    <a class="preview-option" href="{{ $url($presentation ? 'apresentacao' : (array_key_first($tabs) ?? 'apostilas'), null, ['acesso' => 'registrado']) }}" @if($registered) aria-current="true" @endif>Após cadastro</a>
+                @endif
+                @if($course->presentation_enabled)
+                    <a class="preview-option" href="{{ $url($presentation ? 'estudar' : 'apresentacao') }}">{{ $presentation ? 'Ambiente de estudos' : 'Apresentação' }}</a>
                 @endif
                 @php($previewHomeTab = $item || $isOfferTab ? array_key_first(array_diff_key($tabs, ['planos' => true])) : $tab)
                 @if($previewHomeTab)
@@ -49,6 +55,9 @@
         </div>
     </aside>
 @endif
+@if($presentation)
+    @include('public.course-presentation')
+@else
 @if($item?->type === 'video')
     <header class="site-header border-b border-slate-200 bg-white">
         <div class="page-width">
@@ -56,17 +65,7 @@
         </div>
     </header>
 @elseif($hasCourseCover)
-    <div class="course-hero-frame" x-data="courseImage">
-        <picture>
-            @if($coverSources !== [])
-                <source type="image/webp" srcset="{{ implode(', ', $coverSources) }}" sizes="100vw" x-ref="webp">
-            @endif
-            <img src="{{ $asset('cover', imagePath: $course->cover_path) }}" alt="" class="course-hero-image"
-                @if($coverDimensions) width="{{ $coverDimensions['width'] }}" height="{{ $coverDimensions['height'] }}" @endif
-                fetchpriority="high" x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()" x-show="imageState !== 'failed'">
-        </picture>
-        @include('public.image-loader')
-    </div>
+    @include('public.course-cover')
 @endif
 <main id="main-content" @class(['page-width', 'material-main' => $materialReader, 'pb-10' => $item?->type === 'video', 'pb-10 pt-4 md:pt-7' => !$materialReader && $isOfferTab && $compactPlans, 'pb-10 pt-7 md:pt-10' => !$materialReader && $item?->type !== 'video' && !($isOfferTab && $compactPlans)])>
     @if(!$item && !$isOfferTab)
@@ -201,14 +200,10 @@
             @endif
         </section>
     @endif
-    <footer class="mt-10 grid gap-2 border-t border-slate-200 pt-5 text-xs leading-relaxed text-slate-500">
-        @if(filled($school->legal_info))<p class="whitespace-pre-line">{{ $school->legal_info }}</p>@endif
-        @if(filled($school->footer_notice))<p class="whitespace-pre-line">{{ $school->footer_notice }}</p>@endif
-        <div class="flex flex-wrap gap-4">
-            <a class="underline underline-offset-4" href="{{ $school->effectiveTermsUrl() }}" target="_blank" rel="noopener noreferrer">Termos</a>
-            <a class="underline underline-offset-4" href="{{ $school->effectivePrivacyUrl() }}" target="_blank" rel="noopener noreferrer">Privacidade</a>
-        </div>
-    </footer>
+    @if($course->presentation_enabled)
+        <a href="{{ $url('apresentacao') }}" class="mt-6 inline-block text-sm font-semibold text-brand-ink underline">Ver apresentação do curso</a>
+    @endif
+    @include('public.course-legal-footer')
 </main>
 <div id="course-bar" class="site-footer">
     @include('public.course-bar')
@@ -224,7 +219,8 @@
         Carregando…
     </span>
 </div>
-@if($showRegistration)
+@endif
+@if($showRegistration && (!$presentation || $course->registration_display !== 'inline'))
     @include('public.registration-sheet')
 @endif
 @if($trackingNotice)

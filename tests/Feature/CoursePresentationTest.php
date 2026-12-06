@@ -8,9 +8,11 @@ use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
 use App\Services\CourseDuplication;
+use App\Services\CourseFiles;
 use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
 use App\Services\SchoolStorage;
+use App\Services\SchoolStorageSettings;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
@@ -266,7 +268,7 @@ test('the bar is absent without active plans and remains available in both reade
     fakeSchoolStorage();
     [$course] = managedCourse();
     $video = Content::factory()->for($course)->freeVideo()->create();
-    $pdf = Content::factory()->for($course)->freePdf()->create();
+    $pdf = Content::factory()->for($course)->freeVisual()->create();
     app(CoursePublishing::class)->publish($course);
     $this->get(presentationUrl($course))->assertOk()->assertDontSee('aria-label="Oferta do curso"', false);
     Plan::factory()->for($course)->active()->create();
@@ -307,9 +309,9 @@ test('the commercial banner has a card with the course details and WhatsApp supp
     expect($xpath->query('//nav[@aria-label="Seções do curso"]')->length)->toBe(1);
 })->with([
     'public lessons' => ['aulas', 'freeVideo', false],
-    'public handouts' => ['apostilas', 'freePdf', false],
+    'public handouts' => ['apostilas', 'freeVisual', false],
     'preview lessons' => ['aulas', 'freeVideo', true],
-    'preview handouts' => ['apostilas', 'freePdf', true],
+    'preview handouts' => ['apostilas', 'freeVisual', true],
 ]);
 
 test('a commercial course without a cover starts with its title and omits unconfigured support', function (): void {
@@ -331,7 +333,7 @@ test('the public cover shares one versioned URL with mandatory browser revalidat
     fakeSchoolStorage();
     [$course] = managedCourse();
     Content::factory()->for($course)->freeVideo()->create();
-    Content::factory()->for($course)->freePdf()->create();
+    Content::factory()->for($course)->freeVisual()->create();
     $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/banner.png';
     $disk = schoolMediaDisk($course);
     $disk->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
@@ -392,6 +394,31 @@ test('an unavailable image response cannot be cached by the browser', function (
     $this->get($url)->assertServiceUnavailable()->assertHeader('Cache-Control', 'no-store, private')->assertHeaderMissing('Expires');
 });
 
+test('the public domain serves responsive covers and logos directly after updating the same bucket', function (): void {
+    $storage = fakeSchoolStorage();
+    [$course] = managedCourse();
+    Content::factory()->for($course)->freeVideo()->create();
+    $files = app(CourseFiles::class);
+    $logo = $files->store(UploadedFile::fake()->image('logo.png'), $course->school, 'brand');
+    $course->school->update(['logo_path' => $logo, 'default_home_variant' => 'comercial']);
+    $cover = $files->withUploads($course, fn (callable $store, callable $optimize): array => $optimize(UploadedFile::fake()->image('capa.png', 960, 540), 'covers'));
+    $course->forceFill(['cover_path' => $cover['path'], 'cover_variants' => $cover['cover_variants']])->save();
+    app(CoursePublishing::class)->publish($course);
+    $settings = $storage->requireSettings($course->school_id);
+
+    $origin = 'https://media.example.test';
+    app(SchoolStorageSettings::class)->save($course->school, $settings->only(['account_id', 'bucket']) + ['public_url' => $origin], $settings->version, true);
+    $storage->replaceDisk($settings, Mockery::mock(schoolMediaDisk($course)));
+    $small = $cover['cover_variants']['files'][0]['path'];
+
+    $this->get(presentationUrl($course, 'aulas').'?inicio=comercial')->assertOk()->assertSee([
+        'rel="preconnect" href="'.$origin.'"',
+        'src="'.$origin.'/'.$cover['path'].'"',
+        $origin.'/'.$small.' 480w',
+    ], false);
+    $this->get(presentationUrl($course, 'aulas').'?inicio=minimalista')->assertOk()->assertSee('src="'.$origin.'/'.$logo.'"', false);
+});
+
 test('the video player returns to its course section without displaying the cover', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
@@ -412,7 +439,7 @@ test('the video player returns to its course section without displaying the cove
 test('the PDF reader shows only the fixed commercial footer when an offer exists', function (bool $preview): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
-    $pdf = Content::factory()->for($course)->freePdf()->create();
+    $pdf = Content::factory()->for($course)->freeVisual()->create();
     app(CoursePublishing::class)->publish($course);
     $url = $preview
         ? route('preview.course', ['course' => $course, 'tab' => 'apostilas', 'content' => $pdf->id])

@@ -1,5 +1,7 @@
 <?php
 
+use App\Models\Content;
+use App\Models\ContentPage;
 use App\Models\Course;
 use App\Models\School;
 use App\Models\SchoolStorageSetting;
@@ -88,4 +90,9 @@ function schoolMediaDisk(Course|School $owner): FilesystemAdapter
     $storage = app(SchoolStorage::class);
 
     return $storage->disk($storage->requireSettings($owner instanceof Course ? $owner->school_id : $owner->id));
+}
+
+function visualPageUrl(Course $course, Content $content, ContentPage $page, array $query = []): string
+{
+    return route('public.material.page', ['school' => $course->school->slug, 'course' => $course->slug, 'content' => $content->id, 'page' => $page->id] + $query + ['v' => $content->file_version]);
 }

@@ -147,3 +147,16 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     ::view-transition-old(*),
     ::view-transition-new(*) { animation: none !important; }
 }
+
+.reader-fullscreen { padding-bottom: 0; overflow: hidden; }
+.reader-fullscreen .site-footer { display: none; }
+.reader-fullscreen .material-reader {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    background: white;
+}

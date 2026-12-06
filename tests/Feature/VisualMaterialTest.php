@@ -14,14 +14,10 @@ use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
 use App\Services\MaterialPages;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
-
-function visualPageUrl(Course $course, Content $content, ContentPage $page, array $query = []): string
-{
-    return route('public.material.page', ['school' => $course->school->slug, 'course' => $course->slug, 'content' => $content->id, 'page' => $page->id] + $query + ['v' => $content->file_version]);
-}
 
 function stageVisualPages(Course $course, array $names, ?Content $content = null): array
 {
@@ -67,6 +63,7 @@ test('a registered reader uses direct public image URLs when a domain is configu
     $response = $this->get($url)->assertOk();
 
     expect($response->viewData('materialReader')['pages'][0]['url'])->toBe('https://media.example.test/'.($page->reading_path ?? $page->image_path));
+    expect($response->viewData('materialReader')['source'])->toBe('r2');
 });
 
 test('the course administration previews individual failures and saves a naturally ordered visual booklet', function (): void {
@@ -255,67 +252,41 @@ test('published image edits preserve identity, order and the previous revision o
     expect($material->pages()->count())->toBe(3);
 });
 
-test('the material editor creates and edits a single PDF without requiring a second upload', function (): void {
+test('the material editor renames a booklet without requiring its pages again', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     setAdminPanel();
-    $file = UploadedFile::fake()->createWithContent('Apostila.pdf', file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/apostila-auxiliar-administrativo.pdf')));
-
-    Livewire::test(EditMaterial::class, ['record' => $course->id])
-        ->set('data.title', 'PDF original')
-        ->set('data.access_level', 'public')
-        ->set('data.status', 'published')
-        ->set('data.pdf_path', [$file])
-        ->call('save')
-        ->assertRedirect();
-
-    $material = $course->contents()->sole();
-    $path = $material->pdf_path;
-    expect($material->material_format)->toBe('pdf');
-    schoolMediaDisk($course)->assertExists($path);
+    $material = Content::factory()->for($course)->freeVisual()->create();
+    $page = $material->pages()->sole();
 
     Livewire::test(EditMaterial::class, ['record' => $course->id, 'material' => (string) $material->id])
-        ->set('data.title', 'PDF renomeado')
-        ->call('save')
-        ->assertRedirect();
+        ->set('data.title', 'Apostila renomeada')->call('save')->assertRedirect();
 
-    $this->assertDatabaseHas('contents', ['id' => $material->id, 'title' => 'PDF renomeado', 'pdf_path' => $path, 'file_version' => 1]);
+    expect($material->fresh()->title)->toBe('Apostila renomeada')
+        ->and($material->pages()->sole()->id)->toBe($page->id)
+        ->and($material->fresh()->file_version)->toBe($material->file_version);
 });
 
-test('format changes keep the same public address and premium previews withdraw files', function (): void {
+test('replacing pages keeps the booklet address and switching to premium withdraws its pages', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
-    $pdf = Content::factory()->for($course)->freePdf()->create();
+    $material = Content::factory()->for($course)->freeVisual()->create();
     Plan::factory()->for($course)->active()->create();
     app(CoursePublishing::class)->publish($course);
-    $reader = route('public.course', [$course->school->slug, $course->slug, 'apostilas', $pdf->id]);
-    $original = $pdf->pdf_path;
-    $data = ['material_format' => 'images', 'material_revision' => 1] + stageVisualPages($course, ['1.png'], $pdf);
+    $reader = route('public.course', [$course->school->slug, $course->slug, 'apostilas', $material->id]);
+    $previousUrl = visualPageUrl($course, $material, $material->pages()->sole());
     $writer = app(CourseRecordWriter::class);
 
-    expect(fn () => $writer->save($course, Content::class, $data, $pdf))->toThrow(ValidationException::class);
-    expect($pdf->fresh()->pdf_path)->toBe($original);
-    $visual = $writer->save($course, Content::class, $data + ['confirm_format_change' => true], $pdf);
+    $updated = $writer->save($course, Content::class, stageVisualPages($course, ['nova.png'], $material), $material);
+    expect($updated->id)->toBe($material->id);
+    $this->get($reader)->assertOk()->assertSee('imageReader', false);
+    $this->get($previousUrl)->assertNotFound();
+    $pageUrl = visualPageUrl($course, $updated, $updated->pages()->sole());
+    $this->get($pageUrl)->assertOk();
 
-    expect($visual->id)->toBe($pdf->id);
-    $this->get($reader)->assertOk()->assertSee('imageReader', false)->assertSee('data-material-reader="images"', false);
-    expect(fn () => $writer->save($course, Content::class, ['material_format' => 'pdf', 'material_revision' => 2, 'confirm_format_change' => true], $visual))
-        ->toThrow(ValidationException::class);
-    $page = $visual->pages()->sole();
-    $secondPdf = $writer->save($course, Content::class, [
-        'material_format' => 'pdf', 'material_revision' => 2, 'confirm_format_change' => true,
-        'pdf_path' => UploadedFile::fake()->createWithContent('nova.pdf', schoolMediaDisk($course)->get($original)),
-    ], $visual);
-    expect($secondPdf->file_version)->toBe(3);
-    $this->get($reader)->assertOk()->assertSee('pdfReader', false);
-    $this->get(visualPageUrl($course, $visual, $page))->assertNotFound();
-
-    $visual = $writer->save($course, Content::class, ['material_format' => 'images', 'confirm_format_change' => true] + stageVisualPages($course, ['1.png'], $secondPdf), $secondPdf);
-    $page = $visual->pages()->sole();
-    $paid = $writer->save($course, Content::class, ['access_level' => 'paid'], $visual);
-    expect($paid->material_format)->toBeNull();
-    expect($paid->pages()->count())->toBe(0);
-    $this->get(visualPageUrl($course, $visual, $page))->assertNotFound();
+    $paid = $writer->save($course, Content::class, ['access_level' => 'paid'], $updated);
+    expect($paid->material_format)->toBeNull()->and($paid->pages()->exists())->toBeFalse();
+    $this->get($pageUrl)->assertNotFound();
     $this->get($reader)->assertRedirect();
 });
 
@@ -324,7 +295,7 @@ test('a private page uses school registration and an authorized preview without 
     [$course] = managedCourse();
     $course->school->update(['privacy_url' => 'https://example.test/privacidade']);
     $module = Module::factory()->for($course)->create(['type' => 'pdf', 'title' => 'Fundamentos']);
-    $pdf = Content::factory()->for($course)->freePdf()->create(['title' => 'Versão em PDF', 'module_id' => $module->id]);
+    $pdf = Content::factory()->for($course)->freeVisual()->create(['title' => 'Versão pública', 'module_id' => $module->id]);
     $material = createVisualMaterial($course, ['access_level' => 'registered', 'module_id' => $module->id, 'title' => 'Versão visual']);
     $page = $material->pages()->firstOrFail();
     $course->update(['capture_enabled' => true]);
@@ -381,12 +352,50 @@ test('the reader serves a smaller WebP and falls back to the original when the r
     $response = $this->get(route('public.course', [$course->school->slug, $course->slug, 'apostilas', $material->id]))
         ->assertOk()->assertDontSee($page->reading_path, false);
     expect($response->viewData('materialReader')['pages'])->toBe([['url' => $readingUrl, 'detailUrl' => $detailUrl]]);
+    expect($response->viewData('materialReader')['source'])->toBe('laravel');
     $this->get($readingUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertHeader('Cache-Control', 'no-store, private')->assertStreamedContent($reading);
     $this->get($detailUrl)->assertOk()->assertStreamedContent($original);
     $this->get(visualPageUrl($course, $material, $page, ['v' => $material->file_version + 1, 'tamanho' => 'leitura']))->assertNotFound();
 
     $disk->delete($page->reading_path);
     $this->get($readingUrl)->assertOk()->assertStreamedContent($original);
+});
+
+test('a visual material failure logs the supplied diagnostics and accepts reports from older readers', function (array $diagnostics): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $material = createVisualMaterial($course);
+    $course->update(['status' => 'published']);
+    $report = ['reason' => 'timeout', 'page' => 1, 'version' => $material->file_version] + $diagnostics;
+    Log::spy();
+
+    $this->postJson(route('public.material.failure', [$course->school->slug, $course->slug, $material->id]), $report)->assertNoContent();
+
+    Log::shouldHaveReceived('warning')->once()->with('Falha ao abrir apostila', [
+        'school_id' => $course->school_id, 'course_id' => $course->id, 'content_id' => $material->id,
+    ] + $report);
+})->with([
+    'with fallback diagnostics' => [[
+        'source' => 'r2', 'variant' => 'original', 'elapsed_ms' => 25000,
+        'reading_reason' => 'timeout', 'reading_elapsed_ms' => 12000,
+    ]],
+    'from an older reader' => [[]],
+]);
+
+test('invalid material failure diagnostics return 422 without logging the report', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $material = createVisualMaterial($course);
+    $course->update(['status' => 'published']);
+    Log::spy();
+
+    $this->postJson(route('public.material.failure', [$course->school->slug, $course->slug, $material->id]), [
+        'reason' => 'timeout', 'page' => 1, 'version' => $material->file_version,
+        'source' => 'https://media.example.test/private', 'variant' => 'unexpected', 'elapsed_ms' => -1,
+        'reading_reason' => 'unexpected', 'reading_elapsed_ms' => -1,
+    ])->assertUnprocessable()->assertJsonValidationErrors(['source', 'variant', 'elapsed_ms', 'reading_reason', 'reading_elapsed_ms']);
+
+    Log::shouldNotHaveReceived('warning');
 });
 
 test('backfilling a booklet is scoped, resumes after a failed page and preserves its revision', function (): void {
