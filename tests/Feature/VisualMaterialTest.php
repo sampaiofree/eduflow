@@ -18,6 +18,11 @@ use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
+function visualPageUrl(Course $course, Content $content, ContentPage $page, array $query = []): string
+{
+    return route('public.material.page', ['school' => $course->school->slug, 'course' => $course->slug, 'content' => $content->id, 'page' => $page->id] + $query + ['v' => $content->file_version]);
+}
+
 function stageVisualPages(Course $course, array $names, ?Content $content = null): array
 {
     $edition = (string) Str::uuid();
@@ -207,15 +212,14 @@ test('published image edits preserve identity, order and the previous revision o
     $material = createVisualMaterial($course);
     $course->update(['status' => 'published']);
     [$first, $second, $third] = $material->pages()->get()->all();
-    $oldUrl = cdnUrl($first->image_path);
-    $reader = route('public.course', [$course->school->slug, $course->slug, 'apostilas', $material->id]);
+    $oldUrl = visualPageUrl($course, $material, $first);
     $writer = app(CourseRecordWriter::class);
 
     expect(fn () => $writer->save($course, Content::class, ['material_pages' => [['id' => $third->id], ['id' => $first->id, 'token' => 'invalid']], 'material_revision' => 1], $material))
         ->toThrow(ValidationException::class);
     expect($material->fresh()->file_version)->toBe(1);
     expect($material->pages()->pluck('id')->all())->toBe([$first->id, $second->id, $third->id]);
-    expect(array_column($this->get($reader)->assertOk()->viewData('materialReader')['pages'], 'url'))->toContain($oldUrl);
+    $this->get($oldUrl)->assertOk();
 
     $staged = stageVisualPages($course, ['substituta.png', 'nova.png'], $material);
     [$replacement, $new] = $staged['material_pages'];
@@ -225,9 +229,8 @@ test('published image edits preserve identity, order and the previous revision o
     expect($result->file_version)->toBe(2);
     expect($result->pages()->pluck('original_filename')->all())->toBe(['10.png', 'substituta.png', 'nova.png']);
     expect($result->pages()->get()[1]->id)->toBe($first->id);
-    expect(array_column($this->get($reader)->assertOk()->viewData('materialReader')['pages'], 'url'))
-        ->not->toContain($oldUrl)->toContain(cdnUrl($first->fresh()->image_path));
-    schoolMediaDisk($course)->assertExists($first->image_path);
+    $this->get($oldUrl)->assertNotFound();
+    $this->get(visualPageUrl($course, $result, $first))->assertOk()->assertHeader('Cache-Control', 'no-store, private');
     expect(fn () => $writer->save($course, Content::class, ['material_pages' => [], 'material_revision' => 1], $material))->toThrow(ValidationException::class);
     expect(fn () => $writer->save($course, Content::class, ['material_pages' => [], 'material_revision' => 2], $material))->toThrow(ValidationException::class);
     expect($material->pages()->count())->toBe(3);
@@ -260,7 +263,7 @@ test('the material editor creates and edits a single PDF without requiring a sec
     $this->assertDatabaseHas('contents', ['id' => $material->id, 'title' => 'PDF renomeado', 'pdf_path' => $path, 'file_version' => 1]);
 });
 
-test('format changes keep the reader address and premium items lead to plans', function (): void {
+test('format changes keep the same public address and premium previews withdraw files', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $pdf = Content::factory()->for($course)->freePdf()->create();
@@ -286,18 +289,18 @@ test('format changes keep the reader address and premium items lead to plans', f
     ], $visual);
     expect($secondPdf->file_version)->toBe(3);
     $this->get($reader)->assertOk()->assertSee('pdfReader', false);
-    schoolMediaDisk($course)->assertExists($page->image_path);
+    $this->get(visualPageUrl($course, $visual, $page))->assertNotFound();
 
     $visual = $writer->save($course, Content::class, ['material_format' => 'images', 'confirm_format_change' => true] + stageVisualPages($course, ['1.png'], $secondPdf), $secondPdf);
     $page = $visual->pages()->sole();
     $paid = $writer->save($course, Content::class, ['access_level' => 'paid'], $visual);
     expect($paid->material_format)->toBeNull();
     expect($paid->pages()->count())->toBe(0);
-    schoolMediaDisk($course)->assertExists($page->image_path);
+    $this->get(visualPageUrl($course, $visual, $page))->assertNotFound();
     $this->get($reader)->assertRedirect();
 });
 
-test('a registered booklet keeps reader access rules while rendering CDN URLs', function (): void {
+test('a private page uses school registration and an authorized preview without exposing storage paths', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->school->update(['privacy_url' => 'https://example.test/privacidade']);
@@ -308,35 +311,40 @@ test('a registered booklet keeps reader access rules while rendering CDN URLs', 
     $course->update(['capture_enabled' => true]);
     app(CoursePublishing::class)->publish($course);
     $preview = route('preview.course', ['course' => $course, 'tab' => 'apostilas', 'content' => $material->id, 'acesso' => 'registrado']);
+    $previewPage = route('preview.material.page', [$course, $material->id, $page->id, 'v' => $material->file_version, 'tamanho' => 'miniatura']);
 
     $this->get($preview)->assertOk()->assertSee('imageReader', false)->assertSee('data-material-reader="images"', false)->assertDontSee('data-course-tracking', false);
+    $this->get($previewPage)->assertOk()->assertHeader('Content-Type', 'image/webp');
     $otherCourse = Course::factory()->create(['status' => 'published']);
     $otherAdmin = User::factory()->create();
     $otherAdmin->schools()->attach($otherCourse->school);
     $this->actingAs($otherAdmin);
-    $this->get($preview)->assertNotFound();
+    $this->get($previewPage)->assertNotFound();
 
     $publicBase = [$course->school->slug, $course->slug];
     $reader = route('public.course', [...$publicBase, 'apostilas', $material->id]);
-    $pageUrl = cdnUrl($page->image_path);
-    $readingUrl = cdnUrl($page->reading_path ?? $page->image_path);
+    $pageUrl = visualPageUrl($course, $material, $page);
+    $readingUrl = visualPageUrl($course, $material, $page, ['tamanho' => 'leitura']);
     $this->get(route('public.course', [...$publicBase, 'apostilas']))->assertSeeInOrder(['Fundamentos', $pdf->title, $material->title]);
     $this->get($reader)->assertOk()->assertDontSee(['imageReader', $pageUrl, $page->image_path], false);
+    $this->get($pageUrl)->assertNotFound();
+    $this->get($readingUrl)->assertNotFound();
     $this->get($reader.'?fragmento=barra')->assertNotFound();
 
+    $this->get(visualPageUrl($otherCourse, $material, $page, ['tamanho' => 'leitura']))->assertNotFound();
     $registration = $this->postJson(route('public.registration.store', $publicBase), ['name' => 'Visitante', 'whatsapp' => '(62) 9577-2922']);
     $registration->assertOk()->assertJsonPath('unlocked.pdf', 1);
     $name = 'eduflow_access_'.$course->school_id;
     $this->withCookie($name, $registration->getCookie($name)->getValue());
-    $response = $this->get($reader)->assertOk()->assertSee('imageReader', false)->assertDontSee('<nav class="bottom-navigation"', false);
-    expect($response->viewData('materialReader')['pages'][0]['url'])->toBe($readingUrl);
+    $this->get($reader)->assertOk()->assertSee('imageReader', false)->assertDontSee([$page->image_path, '<nav class="bottom-navigation"'], false);
+    $this->get($pageUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertStreamedContent(schoolMediaDisk($course)->get($page->image_path));
+    $this->get($readingUrl)->assertOk()->assertStreamedContent(schoolMediaDisk($course)->get($page->reading_path ?? $page->image_path));
     $this->get($reader.'?fragmento=barra')->assertOk()->assertDontSee(['imageReader', 'data-register'], false);
     $course->refresh()->update(['status' => 'draft']);
-    $this->get($reader)->assertNotFound();
-    schoolMediaDisk($course)->assertExists($page->image_path);
+    $this->get($pageUrl)->assertNotFound();
 });
 
-test('the reader receives both the optimized WebP and the original CDN URL', function (): void {
+test('the reader serves a smaller WebP and falls back to the original when the reading image is missing', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $material = createDetailedVisualMaterial($course);
@@ -346,15 +354,20 @@ test('the reader receives both the optimized WebP and the original CDN URL', fun
     expect($page->reading_path)->not->toBeNull();
     $reading = $disk->get($page->reading_path);
     $original = $disk->get($page->image_path);
-    $detailUrl = cdnUrl($page->image_path);
-    $readingUrl = cdnUrl($page->reading_path);
+    $detailUrl = visualPageUrl($course, $material, $page);
+    $readingUrl = visualPageUrl($course, $material, $page, ['v' => $material->file_version, 'tamanho' => 'leitura']);
 
     expect(strlen($reading))->toBeLessThan(strlen($original));
     expect(getimagesizefromstring($reading))->toMatchArray([0 => 1672, 1 => 941, 'mime' => 'image/webp']);
     $response = $this->get(route('public.course', [$course->school->slug, $course->slug, 'apostilas', $material->id]))
-        ->assertOk();
+        ->assertOk()->assertDontSee($page->reading_path, false);
     expect($response->viewData('materialReader')['pages'])->toBe([['url' => $readingUrl, 'detailUrl' => $detailUrl]]);
+    $this->get($readingUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertHeader('Cache-Control', 'no-store, private')->assertStreamedContent($reading);
+    $this->get($detailUrl)->assertOk()->assertStreamedContent($original);
+    $this->get(visualPageUrl($course, $material, $page, ['v' => $material->file_version + 1, 'tamanho' => 'leitura']))->assertNotFound();
 
+    $disk->delete($page->reading_path);
+    $this->get($readingUrl)->assertOk()->assertStreamedContent($original);
 });
 
 test('backfilling a booklet is scoped, resumes after a failed page and preserves its revision', function (): void {

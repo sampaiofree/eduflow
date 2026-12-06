@@ -141,7 +141,7 @@ test('the grade displays the complete gallery and the side-by-side layout uses o
     $previewParameters = ['course' => $course];
 
     foreach (['public' => $publicParameters, 'preview' => $previewParameters] as $scope => $parameters) {
-        $secondImageUrl = cdnUrl($images[1]['path']);
+        $secondImageUrl = route($scope.'.asset', $parameters + ['kind' => 'certificate', 'id' => $certificate->id, 'imagem' => 2]);
         $response = $this->get(route($scope.'.course', $parameters + ['tab' => 'certificados']))->assertOk()
             ->assertSee(['aria-label="Exibir Frente"', 'aria-label="Exibir Verso"', $secondImageUrl], false)
             ->assertDontSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"', 'aria-label="Exibir imagem 1"'], false)
@@ -156,7 +156,7 @@ test('the grade displays the complete gallery and the side-by-side layout uses o
         ->assertDontSee(['aria-label="Próxima imagem"', 'imagem=2', 'Verso'], false);
 });
 
-test('additional certificate images use CDN URLs and draft galleries are hidden', function (): void {
+test('additional certificate images use the same access rules as the cover', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create();
@@ -168,16 +168,24 @@ test('additional certificate images use CDN URLs and draft galleries are hidden'
         'requirements' => 'Concluir o curso.', 'status' => 'published', 'plan_ids' => [$plan->id],
     ]);
     app(CoursePublishing::class)->publish($course);
-    $public = route('public.course', [$course->school->slug, $course->slug, 'certificados']);
-    $preview = route('preview.course', [$course, 'certificados']);
-    $this->get($public)->assertSee(cdnUrl($front), false)->assertSee(cdnUrl($back), false);
+    $assetParameters = ['kind' => 'certificate', 'id' => $certificate->id];
+    $publicParameters = ['school' => $course->school->slug, 'course' => $course->slug] + $assetParameters;
+    $previewBack = route('preview.asset', ['course' => $course, 'imagem' => 2] + $assetParameters);
+
+    $disk = schoolMediaDisk($course);
+    $this->get(route('public.asset', $publicParameters))->assertRedirect($disk->temporaryUrl($front, now()->addMinutes(10), ['ResponseCacheControl' => 'private, no-store']));
+    $publicBack = route('public.asset', $publicParameters + ['imagem' => 2]);
+    $this->get($publicBack)->assertRedirect($disk->temporaryUrl($back, now()->addMinutes(10), ['ResponseCacheControl' => 'private, no-store']));
+    foreach ([0, 3, [2], 'invalid'] as $position) {
+        $this->get(route('public.asset', $publicParameters + ['imagem' => $position]))->assertNotFound();
+    }
 
     $certificate->update(['status' => 'draft']);
-    $this->get($public)->assertDontSee(cdnUrl($back), false);
-    schoolMediaDisk($course)->assertExists([$front, $back]);
+    $this->get($publicBack)->assertNotFound();
+    $this->get($previewBack)->assertRedirect();
     $outsideAdmin = User::factory()->create();
     $outsideAdmin->schools()->attach(School::factory()->create());
-    $this->actingAs($outsideAdmin)->get($preview)->assertNotFound();
+    $this->actingAs($outsideAdmin)->get($previewBack)->assertNotFound();
 });
 
 test('a published certificate cannot lose its last image', function (): void {
@@ -211,7 +219,7 @@ test('deactivating the last associated plan hides the certificate while other of
         ->assertSee('>Certificados</h1>', false)
         ->assertSeeText('Vincule um certificado a um plano ativo para conferir este layout.')
         ->assertDontSeeText('Quero meu certificado');
-    schoolMediaDisk($course)->assertExists($path);
+    $this->get(route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'certificate', 'id' => $certificate->id]))->assertNotFound();
 });
 test('a certificate cannot be published without an active associated plan', function (): void {
     fakeSchoolStorage();
@@ -261,9 +269,10 @@ test('certificate images stay in their gallery without a global image queue or d
     $full = $slides->getAttribute('data-full');
     $plans->assertDontSee([$thumbnail, $full], false);
     $gallery->assertDontSeeText($draft->title);
-    expect($thumbnail)->toBe(cdnUrl($public->modelImages()[0]['thumbnail']));
-    expect($full)->toBe(cdnUrl($public->modelImages()[0]['path']));
-    $gallery->assertDontSee(cdnUrl($draft->modelImages()[0]['thumbnail']), false);
+    expect($thumbnail)->toContain('/certificate/'.$public->id.'?tamanho=miniatura');
+    $this->get($thumbnail)->assertOk()->assertHeader('Content-Type', 'image/webp')->assertHeader('Cache-Control', 'max-age=0, must-revalidate, no-cache, private');
+    $this->get($full)->assertOk()->assertHeader('Content-Type', 'image/webp');
+    $this->get(str_replace('/certificate/'.$public->id.'?', '/certificate/'.$draft->id.'?', $thumbnail))->assertNotFound();
     $public->update(['status' => 'draft']);
-    schoolMediaDisk($course)->assertExists($public->modelImages()[0]['thumbnail']);
+    $this->get($thumbnail)->assertNotFound()->assertHeader('Cache-Control', 'no-store, private');
 });

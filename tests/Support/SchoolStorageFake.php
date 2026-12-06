@@ -4,29 +4,43 @@ namespace Tests\Support;
 
 use App\Models\SchoolStorageSetting;
 use App\Services\SchoolStorage;
+use DateTimeInterface;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Storage;
 
 class SchoolStorageFake extends SchoolStorage
 {
-    private ?FilesystemAdapter $disk = null;
+    private array $disks = [];
 
-    private array $legacyDisks = [];
-
-    public function disk(): FilesystemAdapter
+    public function disk(SchoolStorageSetting $settings): FilesystemAdapter
     {
-        $this->requireReady();
+        $name = $settings->account_id.'-'.$settings->bucket;
 
-        return $this->disk ??= Storage::fake('r2_media', ['throw' => true]);
+        if (! isset($this->disks[$name])) {
+            $disk = Storage::fake('r2-'.$name, ['throw' => true]);
+            $disk->buildTemporaryUrlsUsing(
+                fn (string $path, DateTimeInterface $expiration, array $options): string => 'https://'.$settings->account_id.'.r2.cloudflarestorage.com/'.$settings->bucket.'/'.$path.'?'.http_build_query(['expires' => $expiration->getTimestamp()] + array_map(
+                    fn (mixed $value): mixed => $value instanceof DateTimeInterface ? $value->format(DATE_RFC7231) : $value,
+                    $options,
+                )),
+            );
+            $this->disks[$name] = $disk;
+        }
+
+        return $this->disks[$name];
     }
 
-    public function replaceDisk(FilesystemAdapter $disk): void
+    public function replaceDisk(SchoolStorageSetting $settings, FilesystemAdapter $disk): void
     {
-        $this->disk = $disk;
+        $this->disks[$settings->account_id.'-'.$settings->bucket] = $disk;
     }
 
-    public function legacyDisk(SchoolStorageSetting $settings): FilesystemAdapter
+    public function metadata(SchoolStorageSetting $settings, string $path): ?array
     {
-        return $this->legacyDisks[$settings->id] ??= Storage::fake('legacy-r2-'.$settings->id, ['throw' => true]);
+        $disk = $this->disk($settings);
+
+        return $this->perform(fn (): ?array => $disk->fileExists($path)
+            ? ['mime' => $disk->mimeType($path), 'size' => $disk->size($path)]
+            : null);
     }
 }

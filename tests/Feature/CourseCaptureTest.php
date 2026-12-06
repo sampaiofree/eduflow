@@ -24,7 +24,7 @@ function captureRoute(Course $course, string $route, array $parameters = []): st
     return route('public.'.$route, ['school' => $course->school->slug, 'course' => $course->slug] + $parameters);
 }
 
-test('capture hides the reader and offers until registration and remembers the school', function (): void {
+test('capture hides offers and protected ranges until registration and remembers the school', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->school->update(['privacy_url' => 'https://example.test/privacidade']);
@@ -38,11 +38,13 @@ test('capture hides the reader and offers until registration and remembers the s
 
     $list = captureRoute($course, 'course', ['tab' => 'apostilas']);
     $reader = captureRoute($course, 'course', ['tab' => 'apostilas', 'content' => $pdf->id]);
-    $asset = cdnUrl($pdf->pdf_path);
+    $asset = captureRoute($course, 'asset', ['kind' => 'pdf', 'id' => $pdf->id, 'v' => $pdf->file_version]);
     $checkout = captureRoute($course, 'checkout', ['plan' => $plan->id]);
     $this->get($list)->assertOk()->assertSee('Apostila reservada')->assertDontSee('Oferta reservada')
         ->assertDontSee('Liberado pelo cadastro')->assertDontSee('data-course-tab="planos"', false);
     $this->get($reader)->assertOk()->assertDontSee('pdfReader', false);
+    $this->getJson($asset)->assertNotFound();
+    $this->get($asset.'&download=1', ['Range' => 'bytes=0-7'])->assertNotFound();
     $this->get($checkout)->assertNotFound();
     $registration = captureRoute($course, 'registration.store');
     $this->postJson($registration, ['name' => 'Visitante', 'whatsapp' => '0000'])->assertUnprocessable()->assertJsonValidationErrors('whatsapp');
@@ -60,7 +62,7 @@ test('capture hides the reader and offers until registration and remembers the s
     $this->withCookie($cookieName, $cookie->getValue());
     $this->get($list)->assertOk()->assertSee('Liberado pelo cadastro');
     $this->get($reader)->assertOk()->assertSee('pdfReader', false);
-    expect($this->get($reader)->viewData('materialReader')['url'])->toBe($asset);
+    $this->get($asset, ['Range' => 'bytes=0-7'])->assertStatus(206)->assertHeader('Content-Length', '8');
     $this->get($checkout.'?utm_source=campanha')->assertRedirect('https://checkout.example.test/offer?fixed=one&utm_source=campanha#payment');
 
     $otherCourse = Course::factory()->for($course->school)->create(['status' => 'published']);
@@ -70,11 +72,10 @@ test('capture hides the reader and offers until registration and remembers the s
     $secondSchoolCourse = Course::factory()->create(['capture_enabled' => true, 'status' => 'published']);
     $secondPdf = Content::factory()->for($secondSchoolCourse)->freePdf()->create();
     $secondPdf->update(['access_level' => 'registered']);
-    $this->get(captureRoute($secondSchoolCourse, 'course', ['tab' => 'apostilas', 'content' => $secondPdf->id]))->assertOk()->assertDontSee('pdfReader', false);
+    $this->get(captureRoute($secondSchoolCourse, 'asset', ['kind' => 'pdf', 'id' => $secondPdf->id, 'v' => $secondPdf->file_version]))->assertNotFound();
 
     DB::table('lead_access_tokens')->update(['revoked_at' => now()]);
-    $this->get($reader)->assertOk()->assertDontSee('pdfReader', false);
-    schoolMediaDisk($course)->assertExists($pdf->pdf_path);
+    $this->get($asset)->assertNotFound();
 });
 
 test('hybrid shows checkout with reserved materials and publication accepts the internal privacy policy', function (): void {
@@ -88,12 +89,11 @@ test('hybrid shows checkout with reserved materials and publication accepts the 
     $pdf->update(['access_level' => 'registered']);
     app(CoursePublishing::class)->publish($course);
     $checkout = captureRoute($course, 'checkout', ['plan' => $plan->id]);
-    $asset = cdnUrl($pdf->pdf_path);
+    $asset = captureRoute($course, 'asset', ['kind' => 'pdf', 'id' => $pdf->id, 'v' => $pdf->file_version]);
     $this->get($checkout)->assertRedirect($plan->checkout_url);
-    $reader = captureRoute($course, 'course', ['tab' => 'apostilas', 'content' => $pdf->id]);
-    $this->get($reader)->assertOk()->assertDontSee('pdfReader', false);
+    $this->get($asset)->assertNotFound();
     $course->update(['capture_enabled' => false]);
-    expect($this->get($reader)->assertOk()->viewData('materialReader')['url'])->toBe($asset);
+    $this->get($asset)->assertOk();
 });
 
 test('tracking waits for the configured choice and Meta receives only new lead jobs', function (): void {

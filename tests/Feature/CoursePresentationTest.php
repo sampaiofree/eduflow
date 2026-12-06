@@ -1,6 +1,5 @@
 <?php
 
-use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Courses\Pages\CreateCourse;
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Models\Content;
@@ -11,10 +10,12 @@ use App\Models\User;
 use App\Services\CourseDuplication;
 use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
+use App\Services\SchoolStorage;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
+use League\Flysystem\UnableToCheckFileExistence;
+use League\Flysystem\UnableToReadFile;
 use Livewire\Livewire;
 
 function presentationUrl(Course $course, string $tab = 'aulas', ?int $content = null): string
@@ -151,19 +152,19 @@ test('the minimal home uses the school logo above the title and falls back to th
     $course->school->update(['default_home_variant' => 'minimalista']);
     app(CoursePublishing::class)->publish($course);
     $url = presentationUrl($course);
-    $this->get($url)->assertOk()->assertSeeInOrder([$course->school->name, $course->title])->assertDontSee('assets.example.test', false);
+    $logoUrl = route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'logo', 'id' => 0]);
+    $this->get($url)->assertOk()->assertSeeInOrder([$course->school->name, $course->title])->assertDontSee($logoUrl, false);
 
     $path = 'schools/'.$course->school_id.'/brand/logo.png';
     schoolMediaDisk($course)->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
     $course->school->update(['logo_path' => $path]);
-    $logoUrl = cdnUrl($path);
 
     $response = $this->get($url)->assertOk();
     $xpath = presentationDocument($response->getContent());
     $logo = $xpath->query('//main//h1/parent::div/preceding-sibling::div//img')->item(0);
-    expect($logo?->getAttribute('src'))->toBe($logoUrl)
+    expect($logo?->getAttribute('src'))->toStartWith($logoUrl.'?v=')
         ->and($logo?->getAttribute('alt'))->toBe($course->school->name);
-    schoolMediaDisk($course)->assertExists($path);
+    $this->get($logoUrl)->assertRedirect();
     $this->get($url.'?inicio=comercial')->assertOk()->assertDontSee($logoUrl, false);
 });
 
@@ -284,7 +285,9 @@ test('the commercial banner has a card with the course details and WhatsApp supp
     $url = $preview
         ? route('preview.course', ['course' => $course, 'tab' => $tab, 'inicio' => 'comercial'])
         : presentationUrl($course, $tab).'?inicio=comercial';
-    $assetUrl = cdnUrl($path);
+    $assetUrl = $preview
+        ? route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0])
+        : route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'cover', 'id' => 0]);
     if (! $preview) {
         app(CoursePublishing::class)->publish($course);
     }
@@ -323,7 +326,7 @@ test('a commercial course without a cover starts with its title and omits unconf
     expect($xpath->query('//main')->item(0)?->textContent)->not->toContain($course->school->name);
 });
 
-test('the public cover shares one immutable CDN URL across course sections', function (): void {
+test('the public cover shares one versioned URL with mandatory browser revalidation', function (): void {
     $this->freezeTime();
     fakeSchoolStorage();
     [$course] = managedCourse();
@@ -345,32 +348,48 @@ test('the public cover shares one immutable CDN URL across course sections', fun
     $apostilas = presentationDocument($this->get(presentationUrl($course, 'apostilas').'?inicio=comercial')->assertOk()->getContent());
     expect($apostilas->query('//section[@data-list-tab="apostilas" and not(@hidden)]'))->toHaveCount(1)
         ->and($apostilas->query('//section[@data-list-tab="aulas" and @hidden]'))->toHaveCount(1);
-    expect($url)->toBe(cdnUrl($path));
-    $this->get(route('preview.course', ['course' => $course, 'tab' => 'aulas']).'?inicio=comercial')->assertSee($url, false);
+    $response = $this->get($url)->assertOk()->assertHeaderMissing('Location')->assertHeader('Content-Type', 'image/png');
+    expect($response->headers->get('Cache-Control'))->toBe('max-age=0, must-revalidate, no-cache, private');
+    expect($response->getContent())->toBe($disk->get($path));
+
+    $preview = route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0]);
+    $this->get($preview)->assertRedirect()->assertHeader('Cache-Control', 'no-store, private')->assertHeaderMissing('Expires');
+
+    app(SchoolStorage::class)->settings($course->school_id)->increment('version');
+    $newStorageUrl = $coverUrl('aulas');
+    expect($newStorageUrl)->not->toBe($url);
+    $this->get($url)->assertNotFound()->assertHeader('Cache-Control', 'no-store, private');
 
     $newPath = str_replace('banner.png', 'new-banner.png', $path);
     $disk->copy($path, $newPath);
     $course->update(['cover_path' => $newPath]);
-    expect($coverUrl('aulas'))->toBe(cdnUrl($newPath))->not->toBe($url);
-    $disk->assertExists([$path, $newPath]);
+    $newUrl = $coverUrl('aulas');
+    expect($newUrl)->not->toBe($newStorageUrl);
+    $this->get($newStorageUrl)->assertNotFound();
+    $this->get($newUrl)->assertOk();
 
+    $this->travel(7)->days();
     app(CoursePublishing::class)->changeStatus($course->fresh(), 'draft');
-    $this->get(presentationUrl($course, 'aulas'))->assertNotFound();
-    $disk->assertExists($newPath);
+    $this->get($newUrl)->assertNotFound()->assertHeader('Cache-Control', 'no-store, private');
 });
 
-test('rendering a course cover requires no storage request', function (): void {
+test('an unavailable image response cannot be cached by the browser', function (): void {
     $storage = fakeSchoolStorage();
     [$course] = managedCourse();
     Content::factory()->for($course)->freeVideo()->create();
+    $disk = schoolMediaDisk($course);
     $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/banner.png';
-    schoolMediaDisk($course)->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
+    $disk->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
     $course->update(['cover_path' => $path]);
     app(CoursePublishing::class)->publish($course);
-    $unavailable = Mockery::mock(FilesystemAdapter::class);
-    $storage->replaceDisk($unavailable);
+    $html = $this->get(presentationUrl($course).'?inicio=comercial')->assertOk()->getContent();
+    $url = presentationDocument($html)->evaluate('string(//picture/img/@src)');
+    $failingDisk = Mockery::mock($disk);
+    $failingDisk->shouldReceive('readStream')->once()->with($path)->andThrow(UnableToReadFile::fromLocation($path));
+    $failingDisk->shouldReceive('fileExists')->once()->with($path)->andThrow(UnableToCheckFileExistence::forLocation($path));
+    $storage->replaceDisk($storage->settings($course->school_id), $failingDisk);
 
-    $this->get(presentationUrl($course, 'aulas').'?inicio=comercial')->assertOk()->assertSee(cdnUrl($path), false);
+    $this->get($url)->assertServiceUnavailable()->assertHeader('Cache-Control', 'no-store, private')->assertHeaderMissing('Expires');
 });
 
 test('the video player returns to its course section without displaying the cover', function (): void {
@@ -406,7 +425,7 @@ test('the PDF reader shows only the fixed commercial footer when an offer exists
     expect(presentationDocument($response->getContent())->query('//div[@class="site-footer"]/aside[@aria-label="Oferta do curso"]/div/a'))->toHaveCount(1);
 })->with(['public' => false, 'preview' => true]);
 
-test('the course editor previews the saved CDN cover and restricts its editor', function (): void {
+test('the course editor previews the saved private cover through the authorized route', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/banner.png';
@@ -418,20 +437,20 @@ test('the course editor previews the saved CDN cover and restricts its editor', 
     $field = $editor->instance()->getSchemaComponent('form.cover_path');
     $files = $field->getUploadedFiles();
     $file = array_values($files)[0];
-    $url = cdnUrl($path);
+    $url = route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0]);
     $thumbnail = presentationDocument($editor->html())->query('//img[@alt="Capa salva do curso"]')->item(0);
 
-    expect($thumbnail?->getAttribute('src'))->toBe($url);
+    expect($thumbnail?->getAttribute('src'))->toBe(route('preview.asset', [$course, 'cover', 0, 'largura' => 480, 'v' => hash('sha256', $path)]));
     expect($field->isPreviewable())->toBeTrue()
         ->and($file['url'])->toBe($url)
         ->and($file['type'])->toBe('image/png');
-    schoolMediaDisk($course)->assertExists($path);
+    $this->get($url)->assertRedirect();
 
     $otherAdmin = User::factory()->create();
     $otherAdmin->schools()->attach(School::factory()->create());
-    $this->actingAs($otherAdmin)->get(CourseResource::getUrl('edit', ['record' => $course]))->assertNotFound();
+    $this->actingAs($otherAdmin)->get($url)->assertNotFound();
     auth()->logout();
-    $this->get(CourseResource::getUrl('edit', ['record' => $course]))->assertRedirect();
+    $this->get($url)->assertRedirect();
 });
 
 test('the course editor replaces and removes the cover', function (): void {
@@ -463,6 +482,7 @@ test('the course editor replaces and removes the cover', function (): void {
     expect($newPath)->not->toBe($firstPath);
     expect(array_column($course->fresh()->cover_variants['files'], 'path'))->not->toBe(array_column($firstVariants, 'path'));
     schoolMediaDisk($course)->assertExists($newPath);
+    $this->get(route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0]))->assertRedirect();
 
     Livewire::test(EditCourse::class, ['record' => $course->id])
         ->fillForm(['cover_path' => null])
@@ -471,9 +491,10 @@ test('the course editor replaces and removes the cover', function (): void {
 
     expect($course->fresh()->cover_path)->toBeNull();
     expect($course->fresh()->cover_variants)->toBeNull();
+    $this->get(route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0]))->assertNotFound();
 });
 
-test('existing covers are optimized once and rendered with responsive CDN URLs', function (): void {
+test('existing covers are optimized once and served through the appropriate asset route', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     Content::factory()->for($course)->freeVideo()->create();
@@ -500,11 +521,12 @@ test('existing covers are optimized once and rendered with responsive CDN URLs',
     expect($sources)->toHaveCount(2);
     [$smallUrl, $descriptor] = explode(' ', $sources[0]);
     expect($descriptor)->toBe('480w');
-    expect($smallUrl)->toBe(cdnUrl($variants[0]['path']));
+    expect($this->get($smallUrl)->assertOk()->assertHeader('Content-Type', 'image/webp')->getContent())->toBe($disk->get($variants[0]['path']));
     $fallback = $document->evaluate('string(//picture/img/@src)');
-    expect($fallback)->toBe(cdnUrl($course->fresh()->cover_path));
+    expect($this->get($fallback)->assertOk()->assertHeader('Content-Type', 'image/webp')->getContent())->toBe($disk->get($course->fresh()->cover_path));
 
+    $preview = route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0, 'largura' => 480]);
+    $this->get($preview)->assertRedirectContains($variants[0]['path'])->assertHeader('Cache-Control', 'no-store, private');
     app(CoursePublishing::class)->changeStatus($course->fresh(), 'draft');
-    $this->get(presentationUrl($course))->assertNotFound();
-    $disk->assertExists($variants[0]['path']);
+    $this->get($smallUrl)->assertNotFound();
 });

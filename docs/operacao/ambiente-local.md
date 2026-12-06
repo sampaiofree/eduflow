@@ -17,7 +17,7 @@ php artisan key:generate --no-interaction
 
 Não sobrescreva um `.env` existente nem regenere a chave ao reutilizar um banco com credenciais criptografadas. Crie um banco vazio e ajuste conexão, usuário, senha e permissões. No `.env`, revise `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` e, se necessário, `DB_SOCKET`. Configure `APP_URL` para o endereço efetivo do Herd ou servidor local.
 
-O exemplo usa locale pt-BR, MySQL e banco para sessão, cache e fila. `FILESYSTEM_DISK=local` atende necessidades locais/temporárias; mídias de escolas usam o R2 central configurado no ambiente. Redis não é obrigatório.
+O exemplo usa locale pt-BR, MySQL e banco para sessão, cache e fila. `FILESYSTEM_DISK=local` atende necessidades locais/temporárias; mídias de escolas usam R2 configurado no painel. Redis não é obrigatório.
 
 ```sh
 php artisan migrate --no-interaction
@@ -39,8 +39,8 @@ Esse comando solicita a senha em prompt oculto; por isso o exemplo não usa `--n
 
 Com Herd atendendo PHP, execute `npm run dev` para assets. Como alternativa, use `composer run dev`, que chama o ambiente de desenvolvimento do projeto. Para gerar os assets estáticos, use `npm run build`. Se uma tela mostrar erro de manifesto Vite ou não refletir assets, confira se o servidor de desenvolvimento está ativo ou gere o build.
 
-1. Configure um bucket de desenvolvimento e as variáveis `EDUFLOW_R2_*` e `EDUFLOW_MEDIA_*` do ambiente. Siga o [guia de deploy](deploy.md) para domínio, credenciais e CORS.
-2. Entre no painel e crie ou selecione a escola.
+1. Entre no painel, crie/selecione a escola e configure seu bucket R2 privado em **Armazenamento**.
+2. Teste a conexão e salve as credenciais. Configure CORS no bucket conforme a orientação do painel.
 3. Cadastre marca e conteúdo. Se ativar captação, informe privacidade e publique ao menos um material após cadastro.
 4. Complete os planos com checkout HTTPS e entrega reais; confira os valores na plataforma externa.
 5. Use a prévia antes/depois do cadastro e publique. A publicação exige armazenamento validado, mesmo em um curso sem mídias próprias.
@@ -58,7 +58,7 @@ Os comandos abaixo são procedimentos para o operador; não foram executados con
 | Listar tarefas | `php artisan schedule:list --no-interaction` | Consulta agenda. |
 | Conferir migrations | `php artisan migrate:status --no-interaction` | Consulta estado do banco. |
 | Inspecionar órfãos | `php artisan eduflow:prune-files --dry-run --no-interaction` | Lista candidatos com mais de 24 horas, sem remover. Requer R2. |
-| Remover órfãos | `php artisan eduflow:prune-files --no-interaction` | Agenda a remoção física e o purge de objetos sem referência. |
+| Remover órfãos | `php artisan eduflow:prune-files --no-interaction` | Remove objetos sem referência no bucket vigente. |
 | Otimizar mídias existentes | `php artisan eduflow:optimize-covers --certificates --course=123 --no-interaction` | Grava WebP/miniaturas de capa e certificados do curso indicado; troque o ID. Sem filtros pode processar vários cursos. |
 | Consultar falhas de fila | `php artisan queue:failed --no-interaction` | Ajuda a investigar entregas externas com falha. |
 

@@ -25,21 +25,21 @@ export async function enhanceYouTubeLessonPlayer(shell) {
         delete shell.dataset.playerReady;
         delete shell.dataset.playerEnded;
 
-        if (fallbackIframe) {
-            try {
-                if (player?.ready) {
-                    player.destroy();
-                } else {
-                    player?.embed?.destroy();
-                }
-            } catch {
-                // Plyr may have failed before finishing setup.
-            }
-
-            shell.replaceChildren(fallbackIframe);
+        if (!fallbackIframe) {
+            return;
         }
 
-        shell.dataset.playerFallback = '';
+        try {
+            if (player?.ready) {
+                player.destroy();
+            } else {
+                player?.embed?.destroy();
+            }
+        } catch {
+            // Plyr may have failed before finishing setup.
+        }
+
+        shell.replaceChildren(fallbackIframe);
     };
 
     const timeout = window.setTimeout(restoreNativePlayer, 8000);
@@ -66,11 +66,7 @@ export async function enhanceYouTubeLessonPlayer(shell) {
         });
 
         player.on('error', restoreNativePlayer);
-        player.on('ended', () => {
-            if (!usingFallback) {
-                shell.dataset.playerEnded = '';
-            }
-        });
+        player.on('ended', () => { shell.dataset.playerEnded = ''; });
         player.on('play seeking', () => { delete shell.dataset.playerEnded; });
         player.on('ready', () => {
             if (usingFallback) {
@@ -78,7 +74,7 @@ export async function enhanceYouTubeLessonPlayer(shell) {
             }
 
             const enhancedIframe = target.querySelector('.plyr--full-ui .plyr__video-wrapper iframe');
-            if (!enhancedIframe || !target.querySelector('.plyr__controls')) {
+            if (!enhancedIframe) {
                 restoreNativePlayer();
 
                 return;

@@ -3,19 +3,15 @@
     if ($sideBySide) {
         $images = array_slice($images, 0, 1);
     }
+    $hasCarousel = count($images) > 1;
     $slides = [];
     foreach ($images as $index => $image) {
-        $urls = $certificateUrls($image);
-        if ($urls['url'] === null) {
-            continue;
-        }
         $label = $image['label'] ?? null;
-        $slides[] = $urls + [
+        $slides[] = $certificateUrls($certificate, $index, $image) + [
             'label' => filled($label) ? $label : 'Imagem '.($index + 1),
             'alt' => filled($label) ? $label.' de '.$certificate->title : 'Modelo ilustrativo de '.$certificate->title,
         ];
     }
-    $hasCarousel = count($slides) > 1;
 @endphp
 
 <figure class="min-w-0 self-start" @if($slides !== []) x-data="certificateGallery({{ count($slides) }})" @endif>

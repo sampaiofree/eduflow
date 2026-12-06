@@ -6,7 +6,7 @@
 
 O EduFlow é uma plataforma de páginas de conversão educacional multi-escola. O visitante chega por anúncio, WhatsApp ou link, explora materiais, pode cadastrar nome e WhatsApp para liberar materiais adicionais e encontra planos com compra externa.
 
-Uma aplicação e um banco compartilham a estrutura; cada escola possui marca, administradores autorizados, cursos e prefixos próprios no bucket público central. Curso e produto são a mesma entidade. A CR Cursos é o piloto, sem fluxo exclusivo de produto.
+Uma aplicação e um banco compartilham a estrutura; cada escola possui marca, administradores autorizados, cursos e bucket privado próprios. Curso e produto são a mesma entidade. A CR Cursos é o piloto, sem fluxo exclusivo de produto.
 
 | Implementado | Fora do produto atual |
 |---|---|
@@ -101,11 +101,11 @@ Profissional é o recomendado e Básico o plano da barra. As 240h são duas form
 
 As seções aparecem na ordem Apostilas, Aulas, Certificados e Planos, somente quando elegíveis. A entrada sem seção abre a primeira disponível. Não existe configuração manual de abas. Há variantes de inicial, planos e certificados; são escolhas manuais, sem distribuição A/B automática.
 
-O leitor usa PDF.js para PDFs e imagens WebP para apostilas visuais. Os arquivos validados são públicos no CDN, inclusive em cursos em rascunho. Publicação e cadastro controlam a página e a disponibilidade do leitor no site. Há navegação por página, indicador de posição, retomada local por escola/curso/material/versão, zoom por gesto e estados de erro com nova tentativa, retorno e suporte. PDFs oferecem campo para ir a uma página; apostilas visuais também aceitam gesto horizontal de troca. Sem menu inferior nos leitores ou no player; a barra aplicável permanece. Download e tela cheia dos materiais têm divergências registradas em [P02](../pendencias.md#p02--controles-e-alternativa-de-leitura).
+O leitor usa PDF.js para PDFs e imagens WebP para apostilas visuais. Há navegação por página, indicador de posição, retomada local por escola/curso/material/versão, zoom por gesto e estados de erro com nova tentativa, retorno e suporte. PDFs oferecem campo para ir a uma página; apostilas visuais também aceitam gesto horizontal de troca. Sem menu inferior nos leitores ou no player; a barra aplicável permanece. Download e tela cheia dos materiais têm divergências registradas em [P02](../pendencias.md#p02--controles-e-alternativa-de-leitura).
 
 YouTube usa incorporação com melhoria via Plyr e retorno ao iframe nativo se o carregamento falhar; Vimeo usa incorporação nativa. O player mostra as demais aulas e identifica a atual. O provedor de vídeo controla sua própria tela cheia.
 
-A publicação exige escola ativa, R2 configurado, conteúdo publicado ou plano ativo, mídias válidas, consistência de associações e revisão comercial de cópias. Conteúdo pago publicado exige plano ativo. Um curso exclusivamente gratuito ou somente com planos é permitido; não é necessário preencher todas as seções.
+A publicação exige escola ativa, R2 validado, conteúdo publicado ou plano ativo, mídias válidas, consistência de associações e revisão comercial de cópias. Conteúdo pago publicado exige plano ativo. Um curso exclusivamente gratuito ou somente com planos é permitido; não é necessário preencher todas as seções.
 
 A prévia é autenticada, permite comparar layouts e simular antes/depois do cadastro. Não dispara rastreamento de produção nem permite compra. A duplicação fica na mesma escola, cria rascunho e novo slug, copia arquivos e relações e exige revisão comercial; não clona métricas, leads ou o token Meta do curso. Despublicar/arquivar retira as páginas e novos acessos às mídias; arquivos já recebidos pelo navegador não podem ser recolhidos.
 

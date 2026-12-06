@@ -2,12 +2,12 @@
 
 use App\Models\Course;
 use App\Models\School;
+use App\Models\SchoolStorageSetting;
 use App\Models\User;
 use App\Services\SchoolStorage;
 use Filament\Facades\Filament;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
-use Illuminate\Support\Facades\Http;
 use Tests\Support\SchoolStorageFake;
 use Tests\TestCase;
 
@@ -72,41 +72,20 @@ function setAdminPanel(): void
     Filament::bootCurrentPanel();
 }
 
-function fakeSchoolStorage(bool $configure = true, bool $fakePurge = true): SchoolStorageFake
+function fakeSchoolStorage(bool $configureNewSchools = true): SchoolStorageFake
 {
     $storage = new SchoolStorageFake;
     app()->instance(SchoolStorage::class, $storage);
-    if ($configure) {
-        config([
-            'eduflow.media_url' => 'https://assets.example.test',
-            'eduflow.media_zone_id' => str_repeat('a', 32),
-            'eduflow.media_purge_token' => 'fake-purge-token',
-            'filesystems.disks.r2_media.bucket' => 'public-media',
-            'filesystems.disks.r2_media.endpoint' => 'https://central.r2.cloudflarestorage.com',
-            'filesystems.disks.r2_media.key' => 'fake-key',
-            'filesystems.disks.r2_media.secret' => 'fake-secret',
-        ]);
-        if ($fakePurge) {
-            Http::fake([mediaPurgeEndpoint() => Http::response(['success' => true])]);
-        }
-    } else {
-        config(['eduflow.media_url' => null]);
+    if ($configureNewSchools) {
+        School::created(fn (School $school) => SchoolStorageSetting::factory()->for($school)->create());
     }
 
     return $storage;
 }
 
-function mediaPurgeEndpoint(): string
-{
-    return 'https://api.cloudflare.com/client/v4/zones/'.str_repeat('a', 32).'/purge_cache';
-}
-
 function schoolMediaDisk(Course|School $owner): FilesystemAdapter
 {
-    return app(SchoolStorage::class)->disk();
-}
+    $storage = app(SchoolStorage::class);
 
-function cdnUrl(string $path): string
-{
-    return 'https://assets.example.test/'.$path;
+    return $storage->disk($storage->requireSettings($owner instanceof Course ? $owner->school_id : $owner->id));
 }

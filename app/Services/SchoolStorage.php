@@ -2,103 +2,67 @@
 
 namespace App\Services;
 
-use App\Jobs\DeleteMediaObjects;
 use App\Models\School;
 use App\Models\SchoolStorageSetting;
 use Aws\CommandInterface;
 use Aws\Exception\AwsException;
 use Aws\S3\Exception\S3Exception;
 use Illuminate\Contracts\Encryption\DecryptException;
-use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use League\Flysystem\FilesystemException;
-use Throwable;
 
 class SchoolStorage
 {
-    public const string SETUP_REQUIRED = 'O armazenamento de mídia do EduFlow ainda não foi configurado.';
+    public const string SETUP_REQUIRED = 'Configure e valide o Cloudflare R2 em Escolas → Armazenamento.';
 
-    public const string CACHE_CONTROL = 'public, max-age=31536000, immutable, no-transform';
-
-    public function ready(): bool
+    public function settings(int $schoolId): ?SchoolStorageSetting
     {
-        return $this->baseUrl() !== null
-            && filled(config('filesystems.disks.r2_media.endpoint'))
-            && filled(config('filesystems.disks.r2_media.bucket'))
-            && filled(config('filesystems.disks.r2_media.key'))
-            && filled(config('filesystems.disks.r2_media.secret'));
+        return SchoolStorageSetting::where('school_id', $schoolId)->whereNotNull('verified_at')->first();
     }
 
-    public function requireReady(): void
+    public function requireSettings(int $schoolId): SchoolStorageSetting
     {
-        if (! $this->ready()) {
-            throw ValidationException::withMessages(['storage' => self::SETUP_REQUIRED]);
-        }
+        return $this->settings($schoolId) ?? throw ValidationException::withMessages(['storage' => self::SETUP_REQUIRED]);
     }
 
-    public function version(): string
-    {
-        $this->requireReady();
-
-        return hash('sha256', config('filesystems.disks.r2_media.endpoint').'|'.config('filesystems.disks.r2_media.bucket').'|'.$this->baseUrl());
-    }
-
-    public function url(?string $path, string $prefix): ?string
-    {
-        $base = $this->baseUrl();
-
-        return $base !== null && $this->authorizedPath($path, $prefix) ? $base.'/'.$path : null;
-    }
-
-    private function baseUrl(): ?string
-    {
-        $url = config('eduflow.media_url');
-
-        if (! is_string($url) || ! preg_match('~\Ahttps://[a-z0-9.-]+/?\z~i', $url)) {
-            return null;
-        }
-
-        return rtrim($url, '/');
-    }
-
-    public function disk(): FilesystemAdapter
-    {
-        $this->requireReady();
-
-        return $this->withoutAcl(Storage::disk('r2_media'));
-    }
-
-    public function legacyDisk(SchoolStorageSetting $settings): FilesystemAdapter
+    public function disk(SchoolStorageSetting $settings): FilesystemAdapter
     {
         try {
-            return $this->withoutAcl(Storage::build(array_replace(config('filesystems.disks.r2_media'), [
-                'endpoint' => 'https://'.$settings->account_id.'.r2.cloudflarestorage.com',
-                'bucket' => $settings->bucket,
-                'key' => $settings->access_key_id,
-                'secret' => $settings->secret_access_key,
-            ])));
+            $key = $settings->access_key_id;
+            $secret = $settings->secret_access_key;
         } catch (DecryptException) {
             throw new MediaUnavailable;
         }
-    }
 
-    private function withoutAcl(FilesystemAdapter $disk): FilesystemAdapter
-    {
-        if ($disk instanceof AwsS3V3Adapter) {
-            $handlers = $disk->getClient()->getHandlerList();
-            $handlers->remove('eduflow-r2-acl');
-            $handlers->appendInit(
-                static fn (callable $next): callable => static function (CommandInterface $command, $request = null) use ($next) {
-                    unset($command['ACL']);
+        $disk = Storage::build([
+            'driver' => 's3',
+            'key' => $key,
+            'secret' => $secret,
+            'region' => 'auto',
+            'bucket' => $settings->bucket,
+            'endpoint' => 'https://'.$settings->account_id.'.r2.cloudflarestorage.com',
+            'use_path_style_endpoint' => true,
+            'visibility' => 'private',
+            'stream_reads' => true,
+            'throw' => true,
+            'report' => false,
+            'request_checksum_calculation' => 'when_required',
+            'response_checksum_validation' => 'when_required',
+            'retries' => 0,
+            'http' => ['connect_timeout' => 3, 'timeout' => 15, 'allow_redirects' => false],
+        ]);
 
-                    return $next($command, $request);
-                },
-                'eduflow-r2-acl',
-            );
-        }
+        $disk->getClient()->getHandlerList()->appendInit(
+            static fn (callable $next): callable => static function (CommandInterface $command, $request = null) use ($next) {
+                unset($command['ACL']);
+
+                return $next($command, $request);
+            },
+        );
 
         return $disk;
     }
@@ -111,16 +75,11 @@ class SchoolStorage
     }
 
     /** @return array{mime: string, size: int}|null */
-    public function metadata(string $path): ?array
+    public function metadata(SchoolStorageSetting $settings, string $path): ?array
     {
-        return $this->perform(function () use ($path): ?array {
-            $disk = $this->disk();
-            if (! $disk instanceof AwsS3V3Adapter) {
-                return $disk->fileExists($path) ? ['mime' => $disk->mimeType($path), 'size' => $disk->size($path)] : null;
-            }
-
+        return $this->perform(function () use ($settings, $path): ?array {
             try {
-                $object = $disk->getClient()->headObject(['Bucket' => config('filesystems.disks.r2_media.bucket'), 'Key' => $path]);
+                $object = $this->disk($settings)->getClient()->headObject(['Bucket' => $settings->bucket, 'Key' => $path]);
             } catch (S3Exception $exception) {
                 if ($exception->getStatusCode() === 404) {
                     return null;
@@ -151,16 +110,22 @@ class SchoolStorage
         }
     }
 
-    /** @param list<string> $paths */
-    public function deleteUncommitted(int $schoolId, array $paths): void
+    public function deleteUncommitted(int $schoolId, int $version, array $paths): void
     {
-        foreach (array_chunk($paths, 100) as $batch) {
-            $job = new DeleteMediaObjects($schoolId, $this->version(), $batch);
-            try {
-                $job->handle($this, app(MediaReferences::class));
-            } catch (Throwable) {
-                dispatch($job);
+        $this->serialized($schoolId, function () use ($schoolId, $version, $paths): void {
+            $settings = $this->settings($schoolId);
+            if ($settings?->version !== $version) {
+                return;
             }
-        }
+
+            $disk = $this->disk($settings);
+            foreach ($paths as $path) {
+                try {
+                    $this->perform(fn () => $disk->delete($path));
+                } catch (MediaUnavailable) {
+                    Log::warning('Falha ao limpar objeto de mídia', ['school_id' => $schoolId]);
+                }
+            }
+        });
     }
 }

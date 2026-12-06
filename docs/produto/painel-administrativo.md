@@ -10,6 +10,7 @@ O painel único fica em `/admin`, em português, com valores em reais. Use uma c
 |---|---|
 | Dashboard | Situação dos cursos e indicadores de conversão da escola selecionada. |
 | Escolas | Marca, contatos, avisos, rastreamento e padrões de apresentação. |
+| Armazenamento | Credenciais e teste do bucket R2 da escola em contexto; também acessível pela edição da escola. |
 | Cursos / Produtos | Conteúdos, certificados, planos, apresentação, captação e publicação. |
 | Leads | Consulta, filtros, WhatsApp autorizado e exportação CSV. |
 | Administradores | Contas, tipo, status e vínculos; gestão restrita ao superadministrador. |
@@ -20,9 +21,11 @@ Evidências: [painel](../../app/Providers/Filament/AdminPanelProvider.php), [con
 
 ## 2. Configurar uma escola
 
-Cadastre nome, slug, cores, suporte, dados legais, termos e privacidade. O armazenamento central é configurado pelo responsável pelo ambiente. O slug aceita letras minúsculas, números e hífen; nomes reservados em [configuração](../../config/eduflow.php) não podem ser usados.
+Cadastre nome, slug, cores, suporte, dados legais, termos e privacidade. Depois configure o armazenamento para enviar logo e mídias. O slug aceita letras minúsculas, números e hífen; nomes reservados em [configuração](../../config/eduflow.php) não podem ser usados.
 
-A URL direta de um arquivo enviado e validado é pública, inclusive em rascunho. Use somente imagens e PDFs destinados à divulgação. O cadastro continua controlando a abertura do leitor no site. A escrita e a exclusão seguem as permissões administrativas da escola. O responsável pelo ambiente configura o R2 e o CDN conforme o [guia de deploy](../operacao/deploy.md).
+Em **Armazenamento**, informe Account ID, bucket, Access Key ID e Secret Access Key de um token S3 restrito ao bucket privado. Use **Testar conexão** e então salve. Credenciais ficam criptografadas; alterações só se aplicam após validação e confirmação. Uma edição antiga não pode substituir silenciosamente uma configuração mais recente. O painel orienta o CORS; ele deve ser aplicado no Cloudflare.
+
+O app usa o bucket vigente da escola. Trocar o bucket não copia objetos antigos. Antes da troca, prepare a cópia mantendo as chaves ou planeje reenviar as mídias e valide os arquivos. Sem configuração validada, é possível editar rascunhos e ofertas, mas uploads e novas publicações ficam bloqueados.
 
 ### Apresentação e textos
 

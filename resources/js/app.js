@@ -24,7 +24,7 @@ document.addEventListener('course:bar-updated', () => createIcons({ icons }));
 const youtubeLessonPlayer = document.querySelector('[data-youtube-lesson-player]');
 if (youtubeLessonPlayer) {
     import('./lesson-player').then(({ enhanceYouTubeLessonPlayer }) => enhanceYouTubeLessonPlayer(youtubeLessonPlayer))
-        .catch(() => { youtubeLessonPlayer.dataset.playerFallback = ''; });
+        .catch(() => {});
 }
 
 const footer = window.document.querySelector('.site-footer');

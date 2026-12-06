@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Course;
 use App\Models\School;
+use App\Models\SchoolStorageSetting;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -26,20 +27,26 @@ class CourseFiles
             : 'schools/'.$owner->school_id.'/courses/'.$owner->id.'/';
     }
 
-    public function url(Course|School $owner, ?string $path): ?string
+    public function publicImageVersion(string $path, SchoolStorageSetting $settings): string
     {
-        return $this->storage->url($path, $this->prefix($owner));
+        return hash('sha256', 'revalidate-v1|'.$this->imageSourceVersion($path, $settings));
+    }
+
+    public function imageSourceVersion(string $path, SchoolStorageSetting $settings): string
+    {
+        return hash('sha256', $settings->id.'|'.$settings->version.'|'.$path);
     }
 
     public function validatePath(string $path, Course|School $owner, string $type): void
     {
+        $schoolId = $owner instanceof School ? $owner->id : $owner->school_id;
         $invalid = fn (): ValidationException => ValidationException::withMessages(['file' => 'O arquivo não pertence a este cadastro ou não está disponível.']);
         if (! $this->storage->authorizedPath($path, $this->prefix($owner))) {
             throw $invalid();
         }
 
         try {
-            $metadata = $this->storage->metadata($path);
+            $metadata = $this->storage->metadata($this->storage->requireSettings($schoolId), $path);
             $mimeTypes = match ($type) {
                 'pdf' => ['application/pdf'],
                 'material-page' => ['image/webp'],
@@ -70,18 +77,20 @@ class CourseFiles
     /**
      * @param callable(
      *     callable(UploadedFile, string): string,
-     *     callable(UploadedFile|string, string): array{path: string, thumbnail: string, cover_variants: array{files: list<array{width: int, height: int, path: string}>}}
+     *     callable(UploadedFile|string, string): array{path: string, thumbnail: string, cover_variants: array{source: string, files: list<array{width: int, height: int, path: string}>}}
      * ): mixed $operation
      */
     public function withUploads(Course|School $owner, callable $operation): mixed
     {
         $schoolId = $owner instanceof School ? $owner->id : $owner->school_id;
         $paths = [];
+        $settings = null;
 
         try {
-            return $this->storage->serialized($schoolId, function () use ($owner, $operation, &$paths): mixed {
-                $store = function (UploadedFile $file, string $folder) use ($owner, &$paths): string {
+            return $this->storage->serialized($schoolId, function () use ($schoolId, $owner, $operation, &$settings, &$paths): mixed {
+                $store = function (UploadedFile $file, string $folder) use ($schoolId, $owner, &$settings, &$paths): string {
                     try {
+                        $settings ??= $this->storage->requireSettings($schoolId);
                         $type = $folder === 'pdfs' ? 'pdf' : 'image';
                         $this->validateFile($file, $type);
                         $mime = $file->getMimeType();
@@ -93,7 +102,7 @@ class CourseFiles
                         };
                         $path = $this->prefix($owner).($owner instanceof Course ? $folder.'/' : '').Str::uuid().'.'.$extension;
                         $paths[] = $path;
-                        $this->upload($file, $path, $mime);
+                        $this->upload($settings, $file, $path, $mime);
 
                         return $path;
                     } finally {
@@ -102,8 +111,9 @@ class CourseFiles
                         }
                     }
                 };
-                $optimize = function (UploadedFile|string $source, string $folder) use ($owner, &$paths): array {
-                    $disk = $this->storage->disk();
+                $optimize = function (UploadedFile|string $source, string $folder) use ($schoolId, $owner, &$settings, &$paths): array {
+                    $settings ??= $this->storage->requireSettings($schoolId);
+                    $disk = $this->storage->disk($settings);
                     try {
                         if ($source instanceof UploadedFile) {
                             $this->validateFile($source, 'image');
@@ -128,14 +138,14 @@ class CourseFiles
                         foreach (app(CourseImageEncoder::class)->encode($bytes, $folder === 'certificates') as $width => $encoded) {
                             $path = $this->prefix($owner).$folder.'/'.Str::uuid().'.webp';
                             $paths[] = $path;
-                            if (! $this->storage->perform(fn () => $disk->put($path, $encoded, ['ContentType' => 'image/webp', 'CacheControl' => SchoolStorage::CACHE_CONTROL]))) {
+                            if (! $this->storage->perform(fn () => $disk->put($path, $encoded, ['ContentType' => 'image/webp', 'CacheControl' => 'private, no-store']))) {
                                 throw new MediaUnavailable;
                             }
                             $variants[] = ['width' => $width, 'height' => getimagesizefromstring($encoded)[1], 'path' => $path];
                         }
                         $path = $variants[array_key_last($variants)]['path'];
 
-                        return ['path' => $path, 'thumbnail' => $variants[0]['path'], 'cover_variants' => ['files' => $variants]];
+                        return ['path' => $path, 'thumbnail' => $variants[0]['path'], 'cover_variants' => ['source' => $this->imageSourceVersion($path, $settings), 'files' => $variants]];
                     } finally {
                         if ($source instanceof TemporaryUploadedFile) {
                             $source->delete();
@@ -148,7 +158,7 @@ class CourseFiles
         } catch (Throwable $exception) {
             if ($paths !== []) {
                 try {
-                    $this->storage->deleteUncommitted($schoolId, $paths);
+                    $this->storage->deleteUncommitted($schoolId, $settings->version, $paths);
                 } catch (Throwable) {
                     Log::warning('Falha ao limpar upload incompleto', ['school_id' => $schoolId]);
                 }
@@ -162,16 +172,16 @@ class CourseFiles
         }
     }
 
-    private function upload(UploadedFile $file, string $path, string $mime): void
+    private function upload(SchoolStorageSetting $settings, UploadedFile $file, string $path, string $mime): void
     {
-        $disk = $this->storage->disk();
+        $disk = $this->storage->disk($settings);
         $stream = $file instanceof TemporaryUploadedFile ? $file->readStream() : fopen($file->getPathname(), 'rb');
         if (! is_resource($stream)) {
             throw ValidationException::withMessages(['file' => 'Não foi possível ler o arquivo enviado.']);
         }
 
         try {
-            if (! $this->storage->perform(fn () => $disk->writeStream($path, $stream, ['ContentType' => $mime, 'CacheControl' => SchoolStorage::CACHE_CONTROL] + ($mime === 'application/pdf' ? ['ContentDisposition' => 'inline'] : [])))) {
+            if (! $this->storage->perform(fn () => $disk->writeStream($path, $stream, ['ContentType' => $mime, 'CacheControl' => 'private, no-store']))) {
                 throw new MediaUnavailable;
             }
         } finally {
@@ -182,13 +192,8 @@ class CourseFiles
     }
 
     /** @return array{name: string, size: int, type: ?string, url: string} */
-    public function previewFile(string $path, Course|School $owner): ?array
+    public function previewFile(string $path, string $url): array
     {
-        $url = $this->url($owner, $path);
-        if ($url === null) {
-            return null;
-        }
-
         return [
             'name' => basename($path),
             'size' => 0,

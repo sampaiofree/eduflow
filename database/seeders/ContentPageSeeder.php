@@ -19,7 +19,7 @@ class ContentPageSeeder extends Seeder
             return;
         }
         $storage = app(SchoolStorage::class);
-        if (! $storage->ready()) {
+        if (! $storage->settings($course->school_id)) {
             $this->command?->warn(SchoolStorage::SETUP_REQUIRED);
 
             return;

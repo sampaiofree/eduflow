@@ -13,6 +13,7 @@ use App\Models\School;
 use App\Models\User;
 use App\Services\ContentImport;
 use App\Services\CourseFiles;
+use Dom\HTMLDocument;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Repeater;
@@ -34,11 +35,25 @@ test('an administrator can only see and select authorized schools', function ():
     $this->post(route('admin.context'), ['school_id' => $school->id])->assertRedirect('/admin/courses');
 });
 
-test('school administration leaves central storage settings outside the panel', function (): void {
-    $school = School::factory()->create();
-    $user = User::factory()->hasAttached($school)->create();
-    $this->actingAs($user)->get('/admin/schools')->assertOk()->assertDontSee('Armazenamento');
-    $this->get('/admin/schools/'.$school->id.'/storage')->assertNotFound();
+test('the storage menu links to the selected school after the schools menu', function (): void {
+    [$firstSchool, $secondSchool] = School::factory()->count(2)->create();
+    $user = User::factory()->hasAttached([$firstSchool, $secondSchool])->create();
+    $schoolsUrl = route('filament.admin.resources.schools.index');
+    $firstStorageUrl = route('filament.admin.resources.schools.storage', $firstSchool);
+    $secondStorageUrl = route('filament.admin.resources.schools.storage', $secondSchool);
+
+    $response = $this->actingAs($user)->withSession(['school_context_id' => $secondSchool->id])
+        ->get($secondStorageUrl)->assertOk()
+        ->assertDontSee('href="'.$firstStorageUrl.'"', false);
+
+    $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
+    $schoolsLink = $document->querySelector('.fi-sidebar-nav a[href="'.$schoolsUrl.'"]');
+    $storageLink = $schoolsLink?->parentElement?->nextElementSibling?->querySelector('a');
+
+    expect($storageLink?->getAttribute('href'))->toBe($secondStorageUrl);
+    expect(trim($storageLink->textContent))->toBe('Armazenamento');
+    expect($storageLink->getAttribute('aria-current'))->toBe('page');
+    expect($schoolsLink->hasAttribute('aria-current'))->toBeFalse();
 });
 
 test('the storage menu is hidden until a school is selected', function (): void {

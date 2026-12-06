@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Course;
+use App\Models\SchoolStorageSetting;
 use Illuminate\Validation\ValidationException;
 
 class CoverVariants
@@ -10,20 +11,20 @@ class CoverVariants
     public function __construct(private CourseFiles $files, private SchoolStorage $storage) {}
 
     /** @return array<int, string> */
-    public function paths(Course $course): array
+    public function paths(Course $course, SchoolStorageSetting $settings): array
     {
         $variants = $course->cover_variants;
-        if (! $course->cover_path || ! in_array($course->cover_path, array_column($variants['files'] ?? [], 'path'), true)) {
+        if (! $course->cover_path || ($variants['source'] ?? null) !== $this->files->imageSourceVersion($course->cover_path, $settings)) {
             return [];
         }
 
-        return array_column(array_filter($variants['files'], fn (array $file): bool => $this->storage->authorizedPath($file['path'] ?? null, $this->files->prefix($course))), 'path', 'width');
+        return array_column($variants['files'], 'path', 'width');
     }
 
     /** @return array{width: int, height: int}|null */
-    public function dimensions(Course $course): ?array
+    public function dimensions(Course $course, SchoolStorageSetting $settings): ?array
     {
-        if (! in_array($course->cover_path, $this->paths($course), true)) {
+        if (! in_array($course->cover_path, $this->paths($course, $settings), true)) {
             return null;
         }
         foreach ($course->cover_variants['files'] as $file) {
@@ -47,13 +48,17 @@ class CoverVariants
                 $record->save();
                 $count++;
             } elseif ($record->cover_path) {
+                $settings = $this->storage->requireSettings($record->school_id);
                 $variants = $record->cover_variants;
+                $source = $this->files->imageSourceVersion($record->cover_path, $settings);
+                $refreshSource = ($variants['source'] ?? null) !== $source;
                 foreach ($variants['files'] as &$file) {
-                    if (! isset($file['height'])) {
-                        $file = array_replace($file, $this->storedDimensions($record, $file['path']));
+                    if ($refreshSource || ! isset($file['height'])) {
+                        $file = array_replace($file, $this->storedDimensions($record, $settings, $file['path']));
                     }
                 }
                 unset($file);
+                $variants['source'] = $source;
                 if ($variants !== $record->cover_variants) {
                     $record->cover_variants = $variants;
                     $record->save();
@@ -83,13 +88,13 @@ class CoverVariants
     }
 
     /** @return array{width: int, height: int} */
-    private function storedDimensions(Course $course, string $path): array
+    private function storedDimensions(Course $course, SchoolStorageSetting $settings, string $path): array
     {
         $invalid = fn (): ValidationException => ValidationException::withMessages(['file' => 'Não foi possível identificar as dimensões da capa.']);
         if (! $this->storage->authorizedPath($path, $this->files->prefix($course))) {
             throw $invalid();
         }
-        $stream = $this->storage->perform(fn () => $this->storage->disk()->readStream($path));
+        $stream = $this->storage->perform(fn () => $this->storage->disk($settings)->readStream($path));
         if (! is_resource($stream)) {
             throw new MediaUnavailable;
         }
