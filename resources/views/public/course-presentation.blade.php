@@ -67,7 +67,7 @@
                 <h2 id="learning-title" class="flex items-center gap-2 text-xl font-bold"><i data-lucide="target" class="size-6 text-brand-ink" aria-hidden="true"></i>{{ $course->learning_title ?: 'O que você vai aprender' }}</h2>
                 @if(filled($course->learning_description))<p class="whitespace-pre-line text-sm text-slate-600">{{ $course->learning_description }}</p>@endif
                 @if(! empty($course->presentation_benefits))
-                <ul class="divide-y divide-slate-200 rounded-xl bg-slate-100 px-4">
+                <ul class="divide-y divide-slate-200 rounded-xl px-4">
                     @foreach($course->presentation_benefits as $benefit)
                         <li class="flex items-start gap-3 py-3 text-sm font-semibold"><i data-lucide="circle-check" class="size-5 shrink-0 text-cta-ink" aria-hidden="true"></i>{{ $benefit }}</li>
                     @endforeach

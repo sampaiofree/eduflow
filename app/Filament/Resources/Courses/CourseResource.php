@@ -106,7 +106,14 @@ class CourseResource extends Resource
                     TextInput::make('name')->label('Nome de exibição')->required()->maxLength(120),
                     Textarea::make('text')->label('Depoimento')->required()->maxLength(1000),
                     TextInput::make('rating')->label('Nota de 1 a 5')->integer()->minValue(1)->maxValue(5),
-                    FileUpload::make('photo')->label('Foto')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)->storeFiles(false)->fetchFileInformation(false)->preventFilePathTampering()->previewable(false)
+                    FileUpload::make('photo')->label('Foto')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)->storeFiles(false)->fetchFileInformation(false)->previewable(false)
+                        ->preventFilePathTampering(
+                            allowFilePathUsing: fn (string $file, ?Course $record): bool => in_array(
+                                $file,
+                                array_column($record?->getOriginal('presentation_testimonials') ?? [], 'photo'),
+                                strict: true,
+                            ),
+                        )
                         ->maxSize(config('eduflow.image_max_kb'))
                         ->getUploadedFileUsing(function (string $file, ?Course $record): ?array {
                             foreach ($record?->presentation_testimonials ?? [] as $index => $testimonial) {

@@ -41,7 +41,7 @@
                     <i data-lucide="circle-play" class="size-5 shrink-0 text-brand-ink" aria-hidden="true"></i><span></span>
                 </li>
             </ul>
-            <a data-open-materials data-pdf-url="{{ $url('apostilas') }}" data-video-url="{{ $url('aulas') }}" class="button-primary w-full" hidden>Ver materiais liberados</a>
+            <a data-open-materials data-pdf-url="{{ $url('apostilas') }}" data-video-url="{{ $url('aulas') }}" class="button-primary w-full" hidden>Começar agora!</a>
         </section>
     @endunless
 </{{ $registrationElement }}>

@@ -46,7 +46,7 @@ class EditCourse extends EditRecord
     protected function afterSave(): void
     {
         $this->record->refresh();
-        $this->refreshFormData(['cover_path']);
+        $this->refreshFormData(['cover_path', 'presentation_testimonials']);
     }
 
     protected function getHeaderActions(): array

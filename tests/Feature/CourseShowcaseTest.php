@@ -261,6 +261,84 @@ test('the showcase only publishes authorized testimonials and their files', func
     $this->get($asset)->assertNotFound();
 });
 
+test('the course editor keeps a newly uploaded testimonial photo on the next save', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $course->update([
+        'presentation_enabled' => true,
+        'presentation_testimonials' => [
+            ['name' => 'Ana', 'text' => 'Depoimento autorizado', 'authorized' => true],
+        ],
+    ]);
+    setAdminPanel();
+
+    $editor = Livewire::test(EditCourse::class, ['record' => $course->id]);
+    $item = array_key_first($editor->get('data.presentation_testimonials'));
+    $editor->set("data.presentation_testimonials.{$item}.photo", [UploadedFile::fake()->image('foto.png')])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    $photo = $course->fresh()->presentation_testimonials[0]['photo'];
+    schoolMediaDisk($course)->assertExists($photo);
+
+    $editor->fillForm(['description' => 'Descrição atualizada'])->call('save')->assertHasNoFormErrors();
+
+    $updated = $course->fresh();
+    expect($updated->description)->toBe('Descrição atualizada');
+    expect($updated->presentation_testimonials[0]['photo'])->toBe($photo);
+});
+
+test('the course editor keeps saved photos when reopened and testimonials are reordered', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $saved = app(CourseRecordWriter::class)->updateCourse($course, [
+        'presentation_enabled' => true,
+        'presentation_testimonials' => [
+            ['name' => 'Ana', 'text' => 'Primeiro depoimento', 'authorized' => true, 'photo' => UploadedFile::fake()->image('ana.png')],
+            ['name' => 'João', 'text' => 'Segundo depoimento', 'authorized' => true, 'photo' => UploadedFile::fake()->image('joao.png')],
+        ],
+    ]);
+    $photos = array_column($saved->presentation_testimonials, 'photo');
+
+    $editor = Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->fillForm(['description' => 'Descrição revisada'])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($course->fresh()->description)->toBe('Descrição revisada');
+    expect(array_column($course->fresh()->presentation_testimonials, 'photo'))->toBe($photos);
+
+    $editor->set('data.presentation_testimonials', array_reverse($editor->get('data.presentation_testimonials'), preserve_keys: true))
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    $testimonials = $course->fresh()->presentation_testimonials;
+    expect(array_column($testimonials, 'name'))->toBe(['João', 'Ana']);
+    expect(array_column($testimonials, 'photo'))->toBe(array_reverse($photos));
+});
+
+test('the course editor rejects an existing image that was never attached to a testimonial', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $course->update([
+        'presentation_enabled' => true,
+        'presentation_testimonials' => [
+            ['name' => 'Ana', 'text' => 'Depoimento autorizado', 'authorized' => true],
+        ],
+    ]);
+    setAdminPanel();
+    $unattachedPhoto = app(CourseFiles::class)->store(UploadedFile::fake()->image('outra.png'), $course, 'testimonials');
+
+    $editor = Livewire::test(EditCourse::class, ['record' => $course->id]);
+    $item = array_key_first($editor->get('data.presentation_testimonials'));
+    $editor->set("data.presentation_testimonials.{$item}.photo", [$unattachedPhoto])
+        ->call('save')
+        ->assertHasFormErrors(["presentation_testimonials.{$item}.photo"]);
+
+    expect($course->fresh()->presentation_testimonials[0]['photo'] ?? null)->toBeNull();
+});
+
 test('the showcase reuses study links and the registration dialog', function (): void {
     $course = Course::factory()->create(['status' => 'published', 'presentation_enabled' => true, 'capture_enabled' => true]);
     $public = Content::factory()->for($course)->freeVideo()->create();
