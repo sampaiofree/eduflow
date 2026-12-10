@@ -2,9 +2,8 @@
 
 namespace App\Filament\Resources\Leads\RelationManagers;
 
-use App\Models\IssuedCertificate;
+use App\Filament\Resources\IssuedCertificates\IssuedCertificateResource;
 use App\Services\SchoolContext;
-use Filament\Actions\Action;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -26,18 +25,15 @@ class IssuedCertificatesRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table->modifyQueryUsing(fn (Builder $query): Builder => $query
-            ->where('school_id', app(SchoolContext::class)->current()?->id)->issued())
+            ->where('school_id', app(SchoolContext::class)->current()?->id)->finalized())
             ->defaultSort('issued_at', 'desc')
             ->columns([
                 TextColumn::make('certificate_title_snapshot')->label('Certificado'),
                 TextColumn::make('course_title_snapshot')->label('Curso'),
                 TextColumn::make('issued_at')->label('Emissão')->dateTime('d/m/Y H:i', config('app.timezone')),
-                TextColumn::make('status')->label('Status')->badge()->formatStateUsing(fn (): string => 'Emitido'),
+                IssuedCertificateResource::statusColumn(),
             ])
-            ->recordActions([
-                Action::make('verify')->label('Verificação pública')
-                    ->url(fn (IssuedCertificate $record): string => $record->verificationUrl(), shouldOpenInNewTab: true),
-            ])
+            ->recordActions(IssuedCertificateResource::certificateActions())
             ->emptyStateHeading('Nenhum certificado emitido');
     }
 }

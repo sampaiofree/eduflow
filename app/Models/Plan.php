@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['school_id', 'course_id', 'name', 'subtitle', 'price_cents', 'benefits', 'checkout_url', 'button_text', 'delivery_info', 'highlight_text', 'status', 'sort_order'])]
+#[Fillable(['upsell_enabled', 'upsell_plan_id', 'school_id', 'course_id', 'name', 'subtitle', 'price_cents', 'benefits', 'checkout_url', 'button_text', 'delivery_info', 'highlight_text', 'status', 'sort_order'])]
 class Plan extends CourseRecord
 {
     use HasFactory;
@@ -16,7 +16,7 @@ class Plan extends CourseRecord
 
     protected function casts(): array
     {
-        return ['price_cents' => 'integer', 'benefits' => 'array'];
+        return ['upsell_enabled' => 'boolean', 'price_cents' => 'integer', 'benefits' => 'array'];
     }
 
     public function paymentOfferMappings(): HasMany

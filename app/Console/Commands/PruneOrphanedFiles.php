@@ -100,6 +100,6 @@ class PruneOrphanedFiles extends Command
             || Content::where('school_id', $schoolId)->where('pdf_path', $path)->exists()
             || ContentPage::where('school_id', $schoolId)->whereAny(['image_path', 'thumbnail_path', 'reading_path'], '=', $path)->exists()
             || Certificate::where('school_id', $schoolId)->whereAny($certificateImageColumns, '=', $path)->exists()
-            || IssuedCertificate::where('school_id', $schoolId)->issued()->whereAny(['front_image_path', 'back_image_path'], '=', $path)->exists();
+            || IssuedCertificate::where('school_id', $schoolId)->finalized()->whereAny(['front_image_path', 'back_image_path'], '=', $path)->exists();
     }
 }

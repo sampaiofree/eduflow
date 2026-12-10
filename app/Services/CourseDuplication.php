@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Course;
+use App\Models\Plan;
 use App\Models\SchoolStorageSetting;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -105,7 +106,7 @@ class CourseDuplication
                     $certificateIds[$certificate->id] = $item->id;
                 }
                 foreach ($source->plans as $plan) {
-                    $item = $plan->replicate();
+                    $item = $plan->replicate(['upsell_enabled', 'upsell_plan_id']);
                     $item->course_id = $copy->id;
                     $item->save();
                     $planIds[$plan->id] = $item->id;
@@ -114,6 +115,11 @@ class CourseDuplication
                         $links[$certificateIds[$certificate->id]] = ['school_id' => $copy->school_id, 'course_id' => $copy->id];
                     }
                     $item->certificates()->sync($links);
+                }
+                foreach ($source->plans as $plan) {
+                    if (isset($planIds[$plan->upsell_plan_id])) {
+                        Plan::findOrFail($planIds[$plan->id])->update(['upsell_plan_id' => $planIds[$plan->upsell_plan_id], 'upsell_enabled' => $plan->upsell_enabled]);
+                    }
                 }
                 foreach ($source->contents as $content) {
                     $links = [];

@@ -81,6 +81,12 @@ class CourseRecordWriter
             $this->validateCertificateImages($record, $course, $validateStoredMedia);
         }
         if ($record instanceof Plan) {
+            if ($record->upsell_enabled && ($record->isDirty(['upsell_enabled', 'upsell_plan_id']) || ! $record->exists)) {
+                $target = Plan::where('school_id', $record->school_id)->where('course_id', $record->course_id)->find($record->upsell_plan_id);
+                if (! $target || $target->id === $record->id || $target->status !== 'active' || $target->price_cents <= $record->price_cents || ! filter_var($target->checkout_url, FILTER_VALIDATE_URL) || parse_url($target->checkout_url, PHP_URL_SCHEME) !== 'https') {
+                    throw ValidationException::withMessages(['upsell_plan_id' => 'Selecione outro plano ativo deste curso, com preço superior e checkout HTTPS válido.']);
+                }
+            }
             $rules += ['name' => 'required|string|max:255', 'subtitle' => 'nullable|string|max:255', 'price_cents' => 'required|integer|min:1|max:999999999', 'benefits' => 'nullable|array|max:50', 'benefits.*' => 'required|string|max:500', 'status' => 'required|in:active,inactive', 'button_text' => 'required|string|max:100', 'highlight_text' => 'required|string|max:100', 'delivery_info' => 'nullable|string|max:10000', 'checkout_url' => ['nullable', 'url:https', 'max:2048']];
             if ($record->status === 'active' && blank($record->checkout_url)) {
                 throw ValidationException::withMessages(['checkout_url' => 'Informe o checkout HTTPS para ativar o plano.']);
@@ -279,6 +285,9 @@ class CourseRecordWriter
                 $copy = $source->replicate(['sort_order'])->unsetRelations();
                 $copy->$field = $name;
                 $copy->status = $source instanceof Plan ? 'inactive' : 'draft';
+                if ($copy instanceof Plan) {
+                    $copy->upsell_enabled = false;
+                }
                 $copy->sort_order = (int) $source::where('course_id', $locked->id)->where('school_id', $locked->school_id)->max('sort_order') + 1;
 
                 if ($source instanceof Certificate) {
@@ -405,7 +414,7 @@ class CourseRecordWriter
                 }
             }
             if ($record instanceof Certificate) {
-                if ($record->issuedCertificates()->issued()->exists()) {
+                if ($record->issuedCertificates()->finalized()->exists()) {
                     throw ValidationException::withMessages(['certificate' => 'Este certificado possui emissões registradas. Arquive sua publicação para manter o histórico.']);
                 }
                 $record->issuedCertificates()->where('status', 'draft')->delete();

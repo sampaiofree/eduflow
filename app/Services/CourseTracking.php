@@ -89,7 +89,7 @@ class CourseTracking
         return $course->presentationConfiguration();
     }
 
-    public function record(Request $request, Course $course, string $type, string $eventId, ?int $subject = null, bool $eligible = false): void
+    public function record(Request $request, Course $course, string $type, string $eventId, ?int $subject = null, bool $eligible = false, ?array $metadata = null): void
     {
         $session = $request->input('session');
         if (! $this->allowed($request, $course) || ! is_string($session) || ! Str::isUuid($session)) {
@@ -100,7 +100,7 @@ class CourseTracking
             'school_id' => $course->school_id, 'course_id' => $course->id, 'event_id' => $eventId,
             'event_type' => $type, 'session_hash' => hash('sha256', $course->school_id.':'.$session),
             'presentation_configuration' => $this->recordedConfiguration($request, $course),
-            'capture_eligible' => $eligible, 'subject_id' => $subject,
+            'metadata' => $metadata === null ? null : json_encode($metadata, JSON_THROW_ON_ERROR), 'capture_eligible' => $eligible, 'subject_id' => $subject,
             'source' => $this->attribution($request, $course)['utm_source'] ?? null, 'created_at' => now(),
         ]], ['school_id', 'event_id'], ['event_id']);
     }

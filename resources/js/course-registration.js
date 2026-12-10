@@ -26,7 +26,7 @@ async function post(url, payload, challengeUrl, keepalive = false) {
     return response;
 }
 
-function uuid() {
+export function uuid() {
     const bytes = crypto.getRandomValues(new Uint8Array(16));
     bytes[6] = (bytes[6] & 15) | 64;
     bytes[8] = (bytes[8] & 63) | 128;
@@ -83,8 +83,8 @@ export function initializeCourseTracking() {
         link.href = url.href;
     }
 
-    function record(type, subject) {
-        post(config.events, { ...payload, configuration_token: config.configurationToken, surface: config.tab === 'apresentacao' ? 'presentation' : 'study', event_id: uuid(), event_type: type, subject }, config.challenge, true).catch(() => {});
+    function record(type, subject, extra = {}) {
+        post(config.events, { ...payload, configuration_token: config.configurationToken, surface: config.tab === 'apresentacao' ? 'presentation' : 'study', event_id: uuid(), event_type: type, subject, ...extra }, config.challenge, true).catch(() => {});
     }
 
     function page(tab) {

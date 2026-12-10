@@ -9,6 +9,7 @@ use App\Http\Controllers\PublicCourseController;
 use App\Http\Controllers\PublicRegistrationController;
 use App\Http\Controllers\PublicSchoolLegalController;
 use App\Http\Controllers\PublicTrackingController;
+use App\Http\Controllers\PublicUpsellController;
 use App\Http\Controllers\SchoolContextController;
 use App\Http\Controllers\StudentAccessController;
 use App\Http\Controllers\StudentCertificateController;
@@ -30,6 +31,8 @@ Route::middleware(['auth', EnsureAdministratorIsActive::class])->group(function 
     Route::get('/admin/preview/{course}/apostilas/{content}/paginas/{page}', [PublicAssetController::class, 'previewMaterialPage'])->whereNumber(['content', 'page'])->name('preview.material.page');
     Route::get('/admin/preview/{course}/{tab?}/{content?}', PreviewCourseController::class)->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos', 'apresentacao', 'estudar'])->whereNumber('content')->name('preview.course');
 });
+Route::get('/{school}/{course}/planos/{plan}/upsell', [PublicUpsellController::class, 'show'])->whereNumber('plan')->name('public.upsell');
+Route::post('/{school}/{course}/planos/{plan}/upsell', [PublicUpsellController::class, 'confirm'])->whereNumber('plan')->name('public.upsell.confirm');
 Route::get('/{school}/{course}/cadastro/validacao', [PublicRegistrationController::class, 'challenge'])->middleware('throttle:public-challenge')->name('public.registration.challenge');
 Route::post('/{school}/{course}/apostilas/{content}/falha', [MaterialFailureController::class, 'publicFailure'])->whereNumber('content')->middleware('throttle:30,1')->name('public.material.failure');
 Route::post('/{school}/{course}/cadastro', [PublicRegistrationController::class, 'store'])->middleware('throttle:lead-registration')->name('public.registration.store');

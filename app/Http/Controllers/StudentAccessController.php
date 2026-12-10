@@ -73,8 +73,8 @@ class StudentAccessController extends Controller
                 'courses' => $studentSchool->courses()->publiclyVisible()->whereIn('id', $lead->enrollments()
                     ->where('school_id', $studentSchool->id)->where('status', 'active')->select('course_id'))
                     ->orderBy('title')->get(['id', 'slug', 'title']),
-                'issuedCertificates' => $lead->issuedCertificates()->issued()->where('school_id', $studentSchool->id)
-                    ->latest('issued_at')->orderByDesc('id')->get(['id', 'certificate_title_snapshot', 'course_title_snapshot', 'issued_at']),
+                'issuedCertificates' => $lead->issuedCertificates()->finalized()->where('school_id', $studentSchool->id)
+                    ->latest('issued_at')->orderByDesc('id')->get(['id', 'certificate_title_snapshot', 'course_title_snapshot', 'issued_at', 'status']),
             ]),
         };
     }

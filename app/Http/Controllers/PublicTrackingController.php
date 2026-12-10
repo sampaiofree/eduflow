@@ -8,6 +8,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Crypt;
 
 class PublicTrackingController extends Controller
 {
@@ -38,11 +39,24 @@ class PublicTrackingController extends Controller
 
         $data = $request->validate([
             'event_id' => 'required|uuid',
-            'event_type' => 'required|in:page_view,pdf_open,video_open,premium_click,certificate_click,plans_view,checkout_click,registration_open,presentation_view,study_enter',
+            'event_type' => 'required|in:page_view,pdf_open,video_open,premium_click,certificate_click,plans_view,checkout_click,registration_open,presentation_view,study_enter,upsell_view,upsell_accept,upsell_decline,upsell_dismiss',
             'subject' => 'nullable|integer|min:1',
             'session' => 'required|uuid',
             'surface' => 'nullable|in:presentation,study',
+            'offer_token' => 'nullable|string|max:50000',
+            'attempt_id' => 'nullable|uuid',
         ]);
+        $metadata = null;
+        if (str_starts_with($data['event_type'], 'upsell_')) {
+            try {
+                $snapshot = json_decode(Crypt::decryptString($data['offer_token'] ?? ''), true, flags: JSON_THROW_ON_ERROR);
+            } catch (\Throwable) {
+                abort(422);
+            }
+            abort_unless(($snapshot['school_id'] ?? null) === $record->school_id && ($snapshot['course_id'] ?? null) === $record->id && isset($data['attempt_id']), 422);
+            $metadata = array_intersect_key($snapshot, array_flip(['source_id', 'target_id', 'source_price', 'target_price']));
+            $metadata['attempt_id'] = $data['attempt_id'];
+        }
         $subject = $data['subject'] ?? null;
         $registered = $access->leadId($request, $record) !== null;
         $presentation = ($data['surface'] ?? 'study') === 'presentation';
@@ -65,7 +79,7 @@ class PublicTrackingController extends Controller
             default => true,
         };
         abort_unless($valid, 422);
-        $tracking->record($request, $record, $data['event_type'], $data['event_id'], $subject, $record->acceptsRegistration() && ! $registered);
+        $tracking->record($request, $record, $data['event_type'], $data['event_id'], $subject, $record->acceptsRegistration() && ! $registered, $metadata);
 
         return response()->noContent();
     }

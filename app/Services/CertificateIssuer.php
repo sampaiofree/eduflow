@@ -43,6 +43,7 @@ class CertificateIssuer
         abort_unless($lead->school_id === $course->school_id && $certificate->school_id === $course->school_id
             && $certificate->course_id === $course->id && $certificate->status === 'published', 404);
 
+        abort_if($this->record($lead, $course, $certificate)?->status === 'disabled', 409);
         $enrollment = $this->reference($lead, $course, $certificate) ?? abort(404);
         if (! $this->configured($certificate) || ! $this->storage->settings($course->school_id)) {
             throw ValidationException::withMessages(['certificate' => 'A emissão deste certificado está temporariamente indisponível.']);
@@ -212,7 +213,7 @@ class CertificateIssuer
     private function changeDraft(Lead $lead, Course $course, Certificate $certificate, callable $change): void
     {
         $this->locked($lead, $course, $certificate, function (Lead $currentLead, Course $currentCourse, Certificate $currentCertificate) use ($change): void {
-            abort_if($this->record($currentLead, $currentCourse, $currentCertificate)?->status === 'issued', 409);
+            abort_if(in_array($this->record($currentLead, $currentCourse, $currentCertificate)?->status, ['issued', 'disabled'], true), 409);
             $state = $this->conference($currentLead, $currentCourse, $currentCertificate);
             $state['record']->forceFill([
                 'school_id' => $currentCourse->school_id, 'course_id' => $currentCourse->id,

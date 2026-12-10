@@ -47,6 +47,9 @@
                                     <a class="block rounded-lg border border-slate-200 p-4 text-brand-ink hover:underline" href="{{ route('student.certificates.show', ['studentSchool' => $school->slug, 'issuedCertificate' => $issuedCertificate->id]) }}">
                                         <span class="block font-semibold">{{ $issuedCertificate->certificate_title_snapshot }}</span>
                                         <span class="text-sm">{{ $issuedCertificate->course_title_snapshot }}</span>
+                                        @if($issuedCertificate->status === 'disabled')
+                                            <span class="block text-sm">Desativado — imagens e downloads indisponíveis.</span>
+                                        @endif
                                     </a>
                                 </li>
                             @endforeach

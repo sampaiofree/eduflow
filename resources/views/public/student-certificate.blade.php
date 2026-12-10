@@ -35,7 +35,9 @@
             </ul>
         @endif
 
-        @if(isset($unavailable))
+        @if($isIssued && $issued->status === 'disabled')
+            <p role="status" class="rounded-lg border border-slate-200 bg-white p-5">Certificado desativado. As imagens e os downloads estão indisponíveis.</p>
+        @elseif(isset($unavailable))
             <p role="status" class="rounded-lg border border-slate-200 bg-white p-5">{{ $unavailable }}</p>
         @else
             <div @class(['grid gap-6', 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]' => ! $isIssued])>

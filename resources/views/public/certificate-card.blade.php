@@ -28,6 +28,9 @@
     @php($certificateClass = 'button-primary mt-5 w-full'.($sideBySide ? '' : ' min-h-14 rounded-xl text-base'))
     @if($memberStudy)
         @if(isset($issuedCertificateIds[$certificate->id]))
+            @if(in_array($certificate->id, $disabledCertificateIds, true))
+                <p class="mt-5 text-sm text-slate-600">Certificado desativado. As imagens e os downloads estão indisponíveis.</p>
+            @endif
             <a href="{{ route('student.certificates.show', ['studentSchool' => $school->slug, 'issuedCertificate' => $issuedCertificateIds[$certificate->id]]) }}" class="{{ $certificateClass }}">Visualizar certificado</a>
         @elseif(in_array($certificate->id, $acquiredCertificateIds, true))
             @if($canIssueCertificate($certificate))

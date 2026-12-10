@@ -50,6 +50,23 @@ class IssuedCertificate extends Model
         return $this->belongsTo(Certificate::class);
     }
 
+    /** @param Builder<IssuedCertificate> $query */
+    #[Scope]
+    protected function finalized(Builder $query): void
+    {
+        $query->whereIn('status', ['issued', 'disabled']);
+    }
+
+    public function statusLabel(): string
+    {
+        return $this->status === 'disabled' ? 'Desativado' : 'Ativo';
+    }
+
+    public function isFinalized(): bool
+    {
+        return in_array($this->status, ['issued', 'disabled'], true);
+    }
+
     public function lead(): BelongsTo
     {
         return $this->belongsTo(Lead::class);

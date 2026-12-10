@@ -13,6 +13,7 @@ use App\Services\CourseData;
 use App\Services\CourseFiles;
 use App\Services\CourseTracking;
 use App\Services\CoverVariants;
+use App\Services\PlanUpsell;
 use App\Services\SchoolStorage;
 use App\Services\VideoUrl;
 use Illuminate\Http\RedirectResponse;
@@ -109,8 +110,10 @@ class PublicCourseController extends Controller
             return route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => $section, 'content' => $id] + $query);
         };
         $acquiredCertificateIds = $member ? $access->memberCertificateIds($course, $memberPlanIds) : [];
-        $issuedCertificateIds = $member ? $member->issuedCertificates()->issued()->where('school_id', $course->school_id)
+        $issuedCertificateIds = $member ? $member->issuedCertificates()->finalized()->where('school_id', $course->school_id)
             ->where('course_id', $course->id)->pluck('id', 'certificate_id')->all() : [];
+        $disabledCertificateIds = $member ? $member->issuedCertificates()->where('status', 'disabled')
+            ->where('school_id', $course->school_id)->where('course_id', $course->id)->pluck('certificate_id')->all() : [];
         $data = app(CourseData::class)->get($course, $preview, $offers, $acquiredCertificateIds, array_keys($issuedCertificateIds));
         if ($tab === 'planos') {
             $data['plans'] = $course->plans;
@@ -259,6 +262,17 @@ class PublicCourseController extends Controller
             : null;
         $canIssueCertificate = fn (Certificate $certificate): bool => (bool) $imageSettings() && app(CertificateIssuer::class)->configured($certificate);
 
-        return view('public.course', $data + compact('presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'canIssueCertificate'));
+        $previewUpsells = [];
+        if ($preview) {
+            foreach ($course->plans as $plan) {
+                $offer = app(PlanUpsell::class)->offer($plan);
+                if ($offer) {
+                    unset($offer['source_checkout'], $offer['target_checkout']);
+                    $previewUpsells[$plan->id] = $offer;
+                }
+            }
+        }
+
+        return view('public.course', $data + compact('previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'disabledCertificateIds', 'canIssueCertificate'));
     }
 }

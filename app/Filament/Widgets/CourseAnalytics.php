@@ -46,6 +46,11 @@ class CourseAnalytics extends TableWidget
                 TextColumn::make('registrations')->label('Sessões com inscrição')->default(0),
                 TextColumn::make('presentation_without_progress')->label('Sessões na vitrine sem avanço')->default(0)->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('capture_rate')->label('Taxa de captação')->state(fn (Course $course): string => $this->rate($course->registrations, $course->eligible_sessions)),
+                TextColumn::make('upsell_views')->label('Ofertas exibidas')->default(0),
+                TextColumn::make('upsell_accepts')->label('Ofertas aceitas')->default(0),
+                TextColumn::make('upsell_declines')->label('Ofertas recusadas')->default(0),
+                TextColumn::make('upsell_dismisses')->label('Ofertas fechadas')->default(0),
+                TextColumn::make('upsell_rate')->label('Aceitação do upsell')->state(fn (Course $course): string => $this->rate($course->upsell_accepts, $course->upsell_views)),
                 TextColumn::make('checkout_clicks')->label('Saídas para checkout')->default(0),
                 TextColumn::make('checkout_rate')->label('Taxa de saída')->state(fn (Course $course): string => $this->rate($course->checkout_sessions, $course->sessions)),
             ])->filters([
@@ -70,6 +75,7 @@ class CourseAnalytics extends TableWidget
     private function courseMetrics(): Builder
     {
         $schoolId = app(SchoolContext::class)->current()?->id ?? 0;
+        $attempt = DB::connection()->getQueryGrammar()->wrap('metadata->attempt_id');
         $events = $this->events($schoolId)
             ->select('course_id')
             ->selectRaw("SUM(CASE WHEN event_type = 'page_view' THEN 1 ELSE 0 END) AS visits")
@@ -83,6 +89,10 @@ class CourseAnalytics extends TableWidget
             ->selectRaw("SUM(CASE WHEN event_type = 'certificate_click' THEN 1 ELSE 0 END) AS certificate_clicks")
             ->selectRaw("SUM(CASE WHEN event_type = 'plans_view' THEN 1 ELSE 0 END) AS plans_views")
             ->selectRaw("SUM(CASE WHEN event_type = 'checkout_click' THEN 1 ELSE 0 END) AS checkout_clicks")
+            ->selectRaw("COUNT(DISTINCT CASE WHEN event_type = 'upsell_view' THEN {$attempt} END) AS upsell_views")
+            ->selectRaw("COUNT(DISTINCT CASE WHEN event_type = 'upsell_accept' THEN {$attempt} END) AS upsell_accepts")
+            ->selectRaw("COUNT(DISTINCT CASE WHEN event_type = 'upsell_decline' THEN {$attempt} END) AS upsell_declines")
+            ->selectRaw("COUNT(DISTINCT CASE WHEN event_type = 'upsell_dismiss' THEN {$attempt} END) AS upsell_dismisses")
             ->groupBy('course_id');
         $sessions = $this->events($schoolId)
             ->select('course_id', 'session_hash')
@@ -111,7 +121,7 @@ class CourseAnalytics extends TableWidget
             ->leftJoinSub($interests, 'interests', 'interests.course_id', '=', 'courses.id')
             ->select('courses.*', 'events.visits', 'events.sessions', 'events.presentation_views', 'events.registration_opens', 'events.study_entries',
                 'events.pdf_opens', 'events.video_opens', 'events.premium_clicks', 'events.certificate_clicks', 'events.plans_views',
-                'events.checkout_clicks', 'rates.eligible_sessions', 'rates.registrations', 'rates.checkout_sessions', 'rates.presentation_without_progress',
+                'events.upsell_views', 'events.upsell_accepts', 'events.upsell_declines', 'events.upsell_dismisses', 'events.checkout_clicks', 'rates.eligible_sessions', 'rates.registrations', 'rates.checkout_sessions', 'rates.presentation_without_progress',
                 'registrations.new_leads', 'interests.new_interests');
     }
 

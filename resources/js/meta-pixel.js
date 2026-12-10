@@ -59,6 +59,7 @@ export function initializeMetaPixel() {
         }
     };
 
+    document.addEventListener('course:checkout-confirmed', event => pixel('trackSingle', pixelId, 'InitiateCheckout', { content_ids: [String(event.detail.planId)] }));
     document.addEventListener('click', trackCheckout);
     document.addEventListener('auxclick', trackCheckout);
 }

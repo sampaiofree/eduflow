@@ -1,3 +1,4 @@
+import { initializePlanUpsell } from './plan-upsell';
 import { initializeCourseNavigation } from './course-navigation';
 import Alpine from 'alpinejs';
 import { createIcons, BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, Maximize, Check, ExternalLink, X, Star } from 'lucide';
@@ -36,6 +37,7 @@ const matchingPlan = window.document.querySelector('[data-matching-plan]');
 if (matchingPlan) requestAnimationFrame(() => matchingPlan.scrollIntoView({ block: 'start' }));
 
 const tracking = initializeCourseTracking();
+initializePlanUpsell(tracking);
 initializeCourseRegistration(tracking);
 initializeMetaPixel();
 initializeCourseNavigation();

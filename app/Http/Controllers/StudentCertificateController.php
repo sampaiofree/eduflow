@@ -24,7 +24,7 @@ class StudentCertificateController extends Controller
     public function conference(Request $request, School $studentSchool, string $course, int $certificate): Response|RedirectResponse
     {
         [$lead, $record, $cert] = $this->context($request, $studentSchool, $course, $certificate);
-        if (($issued = $this->issuer->record($lead, $record, $cert))?->status === 'issued') {
+        if (($issued = $this->issuer->record($lead, $record, $cert))?->isFinalized()) {
             return $this->issuedRedirect($studentSchool, $issued);
         }
 
@@ -72,7 +72,7 @@ class StudentCertificateController extends Controller
     public function issue(Request $request, School $studentSchool, string $course, int $certificate): RedirectResponse
     {
         [$lead, $record, $cert] = $this->context($request, $studentSchool, $course, $certificate);
-        if (($issued = $this->issuer->record($lead, $record, $cert))?->status === 'issued') {
+        if (($issued = $this->issuer->record($lead, $record, $cert))?->isFinalized()) {
             return $this->issuedRedirect($studentSchool, $issued);
         }
 
@@ -98,6 +98,7 @@ class StudentCertificateController extends Controller
     public function image(Request $request, School $studentSchool, int $issuedCertificate, string $side): Response
     {
         $issued = $this->owned($request, $studentSchool, $issuedCertificate);
+        abort_unless($issued->status === 'issued', 404, '', ['Cache-Control' => 'private, no-store']);
         $path = $side === 'front' ? $issued->front_image_path : $issued->back_image_path;
         $course = $studentSchool->courses()->findOrFail($issued->course_id);
         try {
@@ -127,7 +128,7 @@ class StudentCertificateController extends Controller
     {
         $lead = $this->access->member($request, $school) ?? abort(403);
 
-        return $lead->issuedCertificates()->issued()->where('school_id', $school->id)->findOrFail($id);
+        return $lead->issuedCertificates()->finalized()->where('school_id', $school->id)->findOrFail($id);
     }
 
     private function issuedRedirect(School $school, IssuedCertificate $issued): RedirectResponse

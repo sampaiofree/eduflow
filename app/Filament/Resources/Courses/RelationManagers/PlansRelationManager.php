@@ -8,6 +8,7 @@ use App\Models\Course;
 use App\Models\Plan;
 use App\Services\CourseOrdering;
 use App\Services\CourseRecordWriter;
+use App\Services\PlanUpsell;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
@@ -16,8 +17,11 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -38,9 +42,18 @@ class PlansRelationManager extends RelationManager
     public function form(Schema $schema): Schema
     {
         return $schema->components([
+            Toggle::make('upsell_enabled')->label('Ativar upsell pré-checkout')->default(false),
+            Select::make('upsell_plan_id')->live()->label('Plano sugerido')->nullable()->options(fn (?Plan $record): array => $this->getOwnerRecord()->plans()->where('status', 'active')->when($record, fn ($query) => $query->whereKeyNot($record->id)->where('price_cents', '>', $record->price_cents))->get()->mapWithKeys(fn (Plan $plan): array => [$plan->id => $plan->name.' — '.$plan->formattedPrice()])->all())->helperText('Benefícios e certificados vêm automaticamente do plano sugerido. Confira as condições comerciais.'),
+            TextEntry::make('upsell_difference')->label('Diferença de preço')->state(function (Get $get): string {
+                $target = $this->getOwnerRecord()->plans()->find($get('upsell_plan_id'));
+                $parts = explode('.', str_replace(',', '.', (string) $get('price_cents')));
+                $price = (int) ($parts[0] ?? 0) * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
+
+                return $target ? 'R$ '.number_format(($target->price_cents - $price) / 100, 2, ',', '.') : '—';
+            }),
             TextInput::make('name')->label('Nome')->required()->maxLength(255),
             TextInput::make('subtitle')->label('Descrição curta')->maxLength(255),
-            TextInput::make('price_cents')->label('Preço em reais')->prefix('R$')->required()->inputMode('decimal')->formatStateUsing(fn ($state): ?string => $state === null ? null : intdiv((int) $state, 100).','.str_pad((string) ((int) $state % 100), 2, '0', STR_PAD_LEFT))->rules(['regex:/^[0-9]+(?:[.,][0-9]{1,2})?$/'])->dehydrateStateUsing(function ($state): int {
+            TextInput::make('price_cents')->live(onBlur: true)->label('Preço em reais')->prefix('R$')->required()->inputMode('decimal')->formatStateUsing(fn ($state): ?string => $state === null ? null : intdiv((int) $state, 100).','.str_pad((string) ((int) $state % 100), 2, '0', STR_PAD_LEFT))->rules(['regex:/^[0-9]+(?:[.,][0-9]{1,2})?$/'])->dehydrateStateUsing(function ($state): int {
                 $parts = explode('.', str_replace(',', '.', (string) $state));
 
                 return (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
@@ -58,7 +71,8 @@ class PlansRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table->recordTitleAttribute('name')->defaultSort('sort_order')->reorderable('sort_order')->paginated(false)->columns([
-            TextColumn::make('name')->label('Plano')->wrap(), TextColumn::make('price_cents')->label('Preço')->formatStateUsing(fn (Plan $record): string => $record->formattedPrice()), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativo' : 'Inativo')->badge(), IconColumn::make('recommended')->label('Recomendado')->state(fn (Plan $record): bool => (int) $this->getOwnerRecord()->fresh()->recommended_plan_id === (int) $record->id)->boolean(), IconColumn::make('bar')->label('Barra')->state(fn (Plan $record): bool => (int) $this->getOwnerRecord()->fresh()->bar_plan_id === (int) $record->id)->boolean(),
+            TextColumn::make('name')->label('Plano')->wrap(),
+            TextColumn::make('upsell')->label('Upsell')->state(fn (Plan $record): string => ! $record->upsell_enabled ? 'Desativado' : (app(PlanUpsell::class)->offer($record) ? 'Configurado' : 'Pendente: revise o destino'))->wrap(), TextColumn::make('price_cents')->label('Preço')->formatStateUsing(fn (Plan $record): string => $record->formattedPrice()), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativo' : 'Inativo')->badge(), IconColumn::make('recommended')->label('Recomendado')->state(fn (Plan $record): bool => (int) $this->getOwnerRecord()->fresh()->recommended_plan_id === (int) $record->id)->boolean(), IconColumn::make('bar')->label('Barra')->state(fn (Plan $record): bool => (int) $this->getOwnerRecord()->fresh()->bar_plan_id === (int) $record->id)->boolean(),
         ])->headerActions([
             $this->editPageIntroductionAction('plan_page_title', 'plan_page_description', fn (Course $course): array => $course->planPageIntroduction()),
             CreateAction::make()->using(fn (array $data): Plan => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Plan::class, $data)),

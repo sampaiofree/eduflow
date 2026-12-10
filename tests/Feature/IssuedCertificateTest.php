@@ -2,19 +2,26 @@
 
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\RelationManagers\CertificatesRelationManager;
+use App\Filament\Resources\IssuedCertificates\IssuedCertificateResource;
+use App\Filament\Resources\IssuedCertificates\Pages\ListIssuedCertificates;
 use App\Filament\Resources\Leads\Pages\ViewLead;
 use App\Filament\Resources\Leads\RelationManagers\IssuedCertificatesRelationManager;
 use App\Models\Certificate;
+use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\IssuedCertificate;
 use App\Models\Plan;
 use App\Models\School;
+use App\Models\User;
 use App\Services\CertificateIssuer;
 use App\Services\CourseAccess;
 use App\Services\CourseDuplication;
 use App\Services\CourseFiles;
 use App\Services\CourseRecordWriter;
+use App\Services\IssuedCertificateStatus;
 use chillerlan\QRCode\QRCode;
+use Filament\Actions\Exceptions\ActionNotResolvableException;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
@@ -24,6 +31,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 function certificateMap(bool $hasBack = false): array
 {
@@ -394,4 +402,122 @@ test('the member tab distinguishes a missing template from a certificate offered
         'studentSchool' => $course->school->slug, 'course' => $course->slug, 'tab' => 'certificados',
     ]))->assertOk()->assertSee('Emissão temporariamente indisponível.')->assertSee('Disponível em outro plano.')
         ->assertSee('Ver planos')->assertDontSee('Gerar certificado');
+});
+
+test('administrators can disable and reactivate the same certificate without losing its files or history', function (): void {
+    [$course, $certificate, $enrollment, $lead, $route, $admin] = issuanceFixture(back: true);
+    logInForCertificate($course->school);
+    $revision = $this->get($route('conference'))->viewData('revision');
+    $this->post($route('issue'), ['confirmed' => 1, 'revision' => $revision])->assertRedirect();
+    $issued = IssuedCertificate::issued()->sole();
+    $original = $issued->getRawOriginal();
+    $parameters = ['studentSchool' => $course->school->slug, 'issuedCertificate' => $issued->id];
+    $show = route('student.certificates.show', $parameters);
+    $download = route('student.certificates.download', $parameters + ['side' => 'front']);
+    $front = $this->get($download)->assertOk()->getContent();
+    setAdminPanel();
+
+    Livewire::test(ListIssuedCertificates::class)
+        ->assertCanSeeTableRecords([$issued])
+        ->callTableAction('disable', $issued)->assertNotified();
+    $this->assertDatabaseHas('issued_certificates', ['id' => $issued->id, 'status' => 'disabled']);
+    $this->get($issued->verificationUrl())->assertNotFound()->assertContent('Certificado não encontrado.')
+        ->assertHeader('Cache-Control', 'no-store, private');
+    $this->get($show)->assertOk()->assertSee('Certificado desativado.')->assertDontSee('Baixar frente')
+        ->assertDontSee('Link público de verificação')->assertDontSee('<img', false);
+    $this->get($download)->assertNotFound();
+    $this->get(route('student.certificates.image', $parameters + ['side' => 'back']))->assertNotFound();
+    $this->get(route('student.courses', $course->school->slug))->assertOk()->assertSee('Desativado');
+    $this->get(route('student.study.course', [
+        'studentSchool' => $course->school->slug, 'course' => $course->slug, 'tab' => 'certificados',
+    ]))->assertOk()->assertSee('Certificado desativado.')->assertDontSee('Gerar certificado');
+    $this->post($route('issue'), ['confirmed' => 1, 'revision' => $revision])->assertRedirect($show);
+    $this->post($route('save'), ['start_date' => '2026-12-01', 'completion_date' => '2026-12-10'])->assertConflict();
+    $this->post($route('name'), ['student_name' => 'Outro nome', 'name_acknowledged' => 1])->assertConflict();
+    $this->get($route('preview', ['side' => 'front']))->assertConflict();
+    expect(fn () => app(CertificateIssuer::class)->issue($lead, $course, $certificate, $revision))
+        ->toThrow(HttpException::class);
+    expect(fn () => app(CourseRecordWriter::class)->delete($course, $certificate))->toThrow(ValidationException::class);
+
+    $disk = schoolMediaDisk($course);
+    foreach ([$issued->front_image_path, $issued->back_image_path] as $path) {
+        touch($disk->path($path), now()->subDays(2)->timestamp);
+    }
+    $this->artisan('eduflow:prune-files', ['--no-interaction' => true])->assertSuccessful();
+    $disk->assertExists($issued->front_image_path);
+    $disk->assertExists($issued->back_image_path);
+    $enrollment->forceFill(['status' => 'revoked'])->save();
+    $enrollment->plan->update(['status' => 'inactive']);
+    $course->update(['status' => 'archived']);
+
+    Livewire::test(IssuedCertificatesRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
+        ->assertCanSeeTableRecords([$issued])->assertSee('Desativado')
+        ->callTableAction('activate', $issued)->assertNotified();
+    $this->get($issued->verificationUrl())->assertOk()->assertSee('João de Araújo');
+    expect($this->get($download)->assertOk()->getContent())->toBe($front);
+    $restored = $issued->fresh()->getRawOriginal();
+    unset($original['updated_at'], $restored['updated_at']);
+    expect($restored)->toBe($original);
+    $this->assertDatabaseCount('issued_certificates', 1);
+});
+
+test('the administrative list searches identities, filters records and isolates the selected school', function (): void {
+    [$course, $certificate, $enrollment, $lead] = issuanceFixture();
+    $lead->forceFill(['name' => 'Aluno Atual', 'email' => 'busca@example.test', 'whatsapp_normalized' => '5527991234567'])->save();
+    $active = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create([
+        'certificate_id' => $certificate->id, 'status' => 'issued', 'student_name' => 'Nome Original',
+        'certificate_title_snapshot' => 'Gestão', 'course_title_snapshot' => $course->title, 'issued_at' => now('UTC'),
+        'verification_token' => str_repeat('b', 64),
+    ]);
+    $disabled = IssuedCertificate::factory()->create(['status' => 'disabled', 'issued_at' => now('UTC'), 'verification_token' => str_repeat('c', 64)]);
+    $draft = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create([
+        'certificate_id' => Certificate::factory()->for($course)->create()->id,
+    ]);
+    $otherCourse = Course::factory()->for($course->school)->create();
+    $otherEnrollment = Enrollment::factory()->for($otherCourse)->create();
+    $sameSchool = IssuedCertificate::factory()->state(['enrollment_id' => $otherEnrollment->id])->create([
+        'status' => 'disabled', 'issued_at' => now('UTC'), 'verification_token' => str_repeat('d', 64),
+    ]);
+    $this->withSession(['school_context_id' => $course->school_id]);
+    setAdminPanel();
+
+    $page = Livewire::test(ListIssuedCertificates::class)
+        ->assertCanSeeTableRecords([$active, $sameSchool])->assertCanNotSeeTableRecords([$disabled, $draft]);
+    foreach (['Nome Original', 'Aluno Atual', 'busca@example.test', '(27) 99123-4567'] as $search) {
+        $page->searchTable($search)->assertCanSeeTableRecords([$active])
+            ->assertCanNotSeeTableRecords([$sameSchool, $disabled, $draft]);
+    }
+    $page->searchTable('')->filterTable('status', 'disabled')->assertCanSeeTableRecords([$sameSchool])->assertCanNotSeeTableRecords([$active]);
+    $page->resetTableFilters()->filterTable('course_id', $course->id)->assertCanSeeTableRecords([$active])->assertCanNotSeeTableRecords([$sameSchool]);
+    expect(fn () => $page->callTableAction('activate', $disabled))
+        ->toThrow(ActionNotResolvableException::class);
+    $this->assertDatabaseHas('issued_certificates', ['id' => $disabled->id, 'status' => 'disabled']);
+});
+
+test('certificate status changes enforce school permissions, exclude drafts and are idempotent', function (): void {
+    [$course, $certificate, $enrollment, , $route, $admin] = issuanceFixture();
+    $issued = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create(['certificate_id' => $certificate->id, 'status' => 'issued']);
+    $service = app(IssuedCertificateStatus::class);
+    $other = User::factory()->create();
+    $inactive = User::factory()->create(['is_superadmin' => true, 'status' => 'inactive']);
+    $foreign = IssuedCertificate::factory()->create(['status' => 'issued']);
+    $this->withSession(['school_context_id' => $course->school_id]);
+
+    foreach ([$other, $inactive] as $unauthorized) {
+        expect(fn () => $service->setActive($unauthorized, $issued, false))->toThrow(AuthorizationException::class);
+    }
+    expect(fn () => $service->setActive($admin, $foreign, false))->toThrow(AuthorizationException::class);
+    $this->assertDatabaseHas('issued_certificates', ['id' => $issued->id, 'status' => 'issued']);
+    $this->assertDatabaseHas('issued_certificates', ['id' => $foreign->id, 'status' => 'issued']);
+
+    $draft = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create(['certificate_id' => Certificate::factory()->for($course)->create()->id]);
+    expect(fn () => $service->setActive($admin, $draft, false))->toThrow(HttpException::class);
+    $service->setActive($admin, $issued, false);
+    $updated = $issued->fresh()->updated_at;
+    $this->travel(1)->minutes();
+    $service->setActive($admin, $issued, false);
+    expect($issued->fresh()->updated_at->equalTo($updated))->toBeTrue();
+    $this->assertDatabaseHas('issued_certificates', ['id' => $draft->id, 'status' => 'draft']);
+    $this->actingAs($other);
+    $this->get(IssuedCertificateResource::getUrl('index'))->assertForbidden();
 });
