@@ -3,8 +3,10 @@
 namespace App\Filament\Resources\Schools;
 
 use App\Filament\Resources\Schools\Pages\CreateSchool;
+use App\Filament\Resources\Schools\Pages\EditEnrollmentWebhook;
 use App\Filament\Resources\Schools\Pages\EditSchool;
 use App\Filament\Resources\Schools\Pages\ListSchools;
+use App\Filament\Resources\Schools\Pages\ManageEnrollmentWebhooks;
 use App\Filament\Resources\Schools\Pages\ManageIntegrations;
 use App\Filament\Resources\Schools\Pages\ManageStorage;
 use App\Models\Course;
@@ -23,7 +25,6 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Navigation\NavigationItem;
-use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -38,6 +39,8 @@ use function Filament\Support\original_request;
 
 class SchoolResource extends Resource
 {
+    public const string SETTINGS_NAVIGATION_GROUP = 'Configurações da escola';
+
     protected static ?string $model = School::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedBuildingLibrary;
@@ -63,22 +66,29 @@ class SchoolResource extends Resource
 
         foreach ($items as $item) {
             $item->isActiveWhen(fn (): bool => original_request()->routeIs($schoolRoutePattern)
-                && ! $recordPageIsActive('storage') && ! $recordPageIsActive('integrations'));
+                && ! $recordPageIsActive('edit') && ! $recordPageIsActive('storage') && ! $recordPageIsActive('integrations')
+                && ! $recordPageIsActive('webhooks') && ! $recordPageIsActive('webhook'));
         }
 
         return [
             ...$items,
+            NavigationItem::make('Dados da escola')
+                ->icon(Heroicon::OutlinedBuildingLibrary)
+                ->group(self::SETTINGS_NAVIGATION_GROUP)
+                ->sort(1)
+                ->isActiveWhen(fn (): bool => $recordPageIsActive('edit'))
+                ->url(static::getUrl('edit', ['record' => $school])),
             NavigationItem::make('Armazenamento')
                 ->icon(Heroicon::OutlinedCircleStack)
-                ->group(static::getNavigationGroup())
-                ->sort(static::getNavigationSort())
+                ->group(self::SETTINGS_NAVIGATION_GROUP)
+                ->sort(2)
                 ->isActiveWhen(fn (): bool => $recordPageIsActive('storage'))
                 ->url(static::getUrl('storage', ['record' => $school])),
             NavigationItem::make('Integrações')
                 ->icon(Heroicon::OutlinedPuzzlePiece)
-                ->group(static::getNavigationGroup())
-                ->sort(static::getNavigationSort())
-                ->isActiveWhen(fn (): bool => $recordPageIsActive('integrations'))
+                ->group(self::SETTINGS_NAVIGATION_GROUP)
+                ->sort(3)
+                ->isActiveWhen(fn (): bool => $recordPageIsActive('integrations') || $recordPageIsActive('webhooks') || $recordPageIsActive('webhook'))
                 ->url(static::getUrl('integrations', ['record' => $school])),
         ];
     }
@@ -169,11 +179,6 @@ class SchoolResource extends Resource
         return $table->columns([TextColumn::make('name')->label('Nome')->searchable(), TextColumn::make('slug'), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativa' : 'Inativa')->badge()])->recordActions([EditAction::make()]);
     }
 
-    public static function getRecordSubNavigation(Page $page): array
-    {
-        return $page->generateNavigationItems([EditSchool::class, ManageStorage::class, ManageIntegrations::class]);
-    }
-
     public static function getPages(): array
     {
         return [
@@ -182,6 +187,8 @@ class SchoolResource extends Resource
             'edit' => EditSchool::route('/{record}/edit'),
             'storage' => ManageStorage::route('/{record}/storage'),
             'integrations' => ManageIntegrations::route('/{record}/integrations'),
+            'webhooks' => ManageEnrollmentWebhooks::route('/{record}/integrations/webhooks'),
+            'webhook' => EditEnrollmentWebhook::route('/{record}/integrations/webhooks/{webhook}'),
         ];
     }
 }

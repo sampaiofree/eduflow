@@ -1,12 +1,14 @@
 @php
     $isIssued = isset($issued);
     $title = $isIssued ? $issued->certificate_title_snapshot : 'Gerar certificado';
-    $brandInk = app(\App\Services\BrandColor::class)->onSurface($school->primary_color);
+    $colors = app(\App\Services\BrandColor::class);
+    $brandInk = $colors->onSurface($school->primary_color);
+    $ctaForeground = $colors->foreground($school->cta_color);
     $study = $isIssued ? [] : ['studentSchool' => $school->slug, 'course' => $course->slug];
     $parameters = $isIssued ? ['studentSchool' => $school->slug, 'issuedCertificate' => $issued->id] : $study + ['certificate' => $certificate->id];
 @endphp
 <!DOCTYPE html>
-<html lang="pt-BR" style="--school-primary: {{ $school->primary_color }}; --school-primary-ink: {{ $brandInk }};">
+<html lang="pt-BR" style="--school-primary: {{ $school->primary_color }}; --school-primary-ink: {{ $brandInk }}; --school-cta: {{ $school->cta_color }}; --cta-foreground: {{ $ctaForeground }};">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">

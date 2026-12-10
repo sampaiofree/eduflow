@@ -146,8 +146,14 @@ class CertificateRenderer
 
     public function image(#[SensitiveParameter] string $bytes): GdImage
     {
-        if (! in_array(@getimagesizefromstring($bytes)['mime'] ?? null, CertificateMedia::TEMPLATE_MIMES, true)) {
+        $info = @getimagesizefromstring($bytes);
+        if (! in_array($info['mime'] ?? null, CertificateMedia::TEMPLATE_MIMES, true)) {
             throw $this->invalid('A arte base deve ser PNG ou JPEG.');
+        }
+        $memoryLimit = ini_parse_quantity(ini_get('memory_limit'));
+        // Decoding and orientation can hold two four-byte raster buffers at once.
+        if ($memoryLimit > 0 && memory_get_usage() + $info[0] * $info[1] * 8 + 8 * 1024 * 1024 > $memoryLimit) {
+            throw $this->invalid('A arte excede a memória disponível para renderização. Use uma imagem menor ou peça à administração para revisar o limite de memória.');
         }
 
         return $this->images->decode($bytes, 12_000_000, 4096)[0];

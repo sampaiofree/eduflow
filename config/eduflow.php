@@ -15,5 +15,5 @@ return [
         'chait_hosts' => array_filter(array_map('trim', explode(',', (string) env('EDUFLOW_CHAIT_ALLOWED_HOSTS', '')))),
     ],
 
-    'reserved_slugs' => ['admin', 'up', 'storage', 'livewire', 'build', 'preview', 'api', 'verificar-certificado'],
+    'reserved_slugs' => ['admin', 'up', 'storage', 'livewire', 'build', 'preview', 'api'],
 ];

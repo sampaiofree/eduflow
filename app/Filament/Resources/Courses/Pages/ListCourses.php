@@ -10,6 +10,8 @@ class ListCourses extends ListRecords
 {
     protected static string $resource = CourseResource::class;
 
+    protected ?string $subheading = 'Organize os cursos e conteúdos da escola selecionada.';
+
     protected function getHeaderActions(): array
     {
         return [

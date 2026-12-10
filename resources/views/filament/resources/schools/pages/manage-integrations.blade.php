@@ -1,4 +1,7 @@
 <x-filament-panels::page>
+    <x-filament::section heading="Matrícula automática" description="Conecte suas plataformas de pagamento e vincule códigos de ofertas aos planos da escola.">
+        <x-filament::button tag="a" :href="\App\Filament\Resources\Schools\SchoolResource::getUrl('webhooks', ['record' => $this->getRecord()])" icon="heroicon-o-link">Gerenciar webhooks e ofertas</x-filament::button>
+    </x-filament::section>
     <x-filament::section heading="E-mail (SMTP)">
         <form
             x-data
@@ -68,7 +71,7 @@
             </div>
         </form>
     </x-filament::section>
-    <x-filament::section heading="API de matrícula">
+    <x-filament::section heading="API de matrícula" collapsible collapsed>
         <div
             x-data="{ token: '' }"
             x-on:enrollment-token-generated.window="token = $event.detail.token; $nextTick(() => $refs.newToken.focus())"
@@ -76,7 +79,7 @@
             class="space-y-4"
         >
             <p class="text-sm text-gray-600 dark:text-gray-400">
-                Envie compras confirmadas para <code>{{ route('api.enrollments.store', absolute: false) }}</code> usando o token desta escola no cabeçalho Authorization Bearer.
+                Envie compras confirmadas para <code>{{ rtrim(config('app.url'), '/').route('api.enrollments.store', absolute: false) }}</code> usando o token desta escola no cabeçalho Authorization Bearer.
             </p>
             <p class="text-sm font-medium">{{ $this->getRecord()->enrollment_api_token_hash ? 'Token ativo' : 'Nenhum token ativo' }}</p>
             <div x-show="token !== ''" x-cloak class="space-y-2" role="status">

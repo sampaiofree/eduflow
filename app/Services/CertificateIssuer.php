@@ -25,9 +25,9 @@ class CertificateIssuer
     {
         return $lead->enrollments()->where('enrollments.school_id', $course->school_id)->where('enrollments.course_id', $course->id)
             ->where('enrollments.status', 'active')->whereExists(fn (QueryBuilder $query): QueryBuilder => $query
-                ->selectRaw('1')->from('certificate_plan')->where('certificate_plan.school_id', $course->school_id)
-                ->where('certificate_plan.course_id', $course->id)->where('certificate_plan.certificate_id', $certificate->id)
-                ->whereColumn('certificate_plan.plan_id', 'enrollments.plan_id'))
+            ->selectRaw('1')->from('certificate_plan')->where('certificate_plan.school_id', $course->school_id)
+            ->where('certificate_plan.course_id', $course->id)->where('certificate_plan.certificate_id', $certificate->id)
+            ->whereColumn('certificate_plan.plan_id', 'enrollments.plan_id'))
             ->with('plan')->oldest('enrollments.created_at')->orderBy('enrollments.id')->first();
     }
 
@@ -252,8 +252,8 @@ class CertificateIssuer
     private function validatedDates(#[SensitiveParameter] array $input): array
     {
         $data = Validator::make($input, [
-            'start_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:completion_date'],
-            'completion_date' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$this->today()],
+            'start_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1000-01-01', 'before_or_equal:completion_date'],
+            'completion_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:1000-01-01', 'before_or_equal:'.$this->today()],
             'show_cpf' => 'sometimes|boolean',
         ], [
             'start_date.*' => 'Informe uma data de início válida e anterior ou igual à conclusão.',

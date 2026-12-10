@@ -37,6 +37,10 @@ class AppServiceProvider extends ServiceProvider
         }
 
         RateLimiter::for('certificate-verification', fn (Request $request): Limit => Limit::perMinute(60)->by($request->ip()));
+        foreach (['preview' => 60, 'issue' => 15] as $action => $attempts) {
+            RateLimiter::for('student-certificate-'.$action, fn (Request $request): Limit => Limit::perMinute($attempts)
+                ->by($request->user('student')?->id ?? $request->ip()));
+        }
 
         Password::defaults(fn () => Password::min(12)->letters()->numbers());
     }

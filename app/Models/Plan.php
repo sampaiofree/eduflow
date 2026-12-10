@@ -19,6 +19,11 @@ class Plan extends CourseRecord
         return ['price_cents' => 'integer', 'benefits' => 'array'];
     }
 
+    public function paymentOfferMappings(): HasMany
+    {
+        return $this->hasMany(PaymentOfferMapping::class);
+    }
+
     public function enrollments(): HasMany
     {
         return $this->hasMany(Enrollment::class);

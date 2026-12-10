@@ -35,33 +35,41 @@ test('an administrator can only see and select authorized schools', function ():
     $this->post(route('admin.context'), ['school_id' => $school->id])->assertRedirect('/admin/courses');
 });
 
-test('the storage menu links to the selected school after the schools menu', function (): void {
+test('school settings appear once in the sidebar for the selected school', function (string $page): void {
     [$firstSchool, $secondSchool] = School::factory()->count(2)->create();
     $user = User::factory()->hasAttached([$firstSchool, $secondSchool])->create();
     $schoolsUrl = route('filament.admin.resources.schools.index');
-    $firstStorageUrl = route('filament.admin.resources.schools.storage', $firstSchool);
-    $secondStorageUrl = route('filament.admin.resources.schools.storage', $secondSchool);
+    $activeUrl = route('filament.admin.resources.schools.'.$page, $secondSchool);
 
     $response = $this->actingAs($user)->withSession(['school_context_id' => $secondSchool->id])
-        ->get($secondStorageUrl)->assertOk()
-        ->assertDontSee('href="'.$firstStorageUrl.'"', false);
+        ->get($activeUrl)->assertOk();
 
     $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
     $schoolsLink = $document->querySelector('.fi-sidebar-nav a[href="'.$schoolsUrl.'"]');
-    $storageLink = $schoolsLink?->parentElement?->nextElementSibling?->querySelector('a');
+    $settingsGroup = $document->querySelector('.fi-sidebar-nav [data-group-label="Configurações da escola"]');
+    expect($schoolsLink?->hasAttribute('aria-current'))->toBeFalse();
+    expect($settingsGroup?->classList->contains('fi-active'))->toBeTrue()
+        ->and($settingsGroup->classList->contains('fi-collapsible'))->toBeTrue();
+    expect($document->querySelector('.fi-page-has-sub-navigation'))->toBeNull();
 
-    expect($storageLink?->getAttribute('href'))->toBe($secondStorageUrl);
-    expect(trim($storageLink->textContent))->toBe('Armazenamento');
-    expect($storageLink->getAttribute('aria-current'))->toBe('page');
-    expect($schoolsLink->hasAttribute('aria-current'))->toBeFalse();
-});
+    foreach (['edit' => 'Dados da escola', 'storage' => 'Armazenamento', 'integrations' => 'Integrações'] as $destination => $label) {
+        $url = route('filament.admin.resources.schools.'.$destination, $secondSchool);
+        $otherUrl = route('filament.admin.resources.schools.'.$destination, $firstSchool);
+        $link = $settingsGroup->querySelector('a[href="'.$url.'"]');
 
-test('the storage menu is hidden until a school is selected', function (): void {
+        expect(trim($link?->textContent ?? ''))->toBe($label)
+            ->and($link->getAttribute('aria-current'))->toBe($destination === $page ? 'page' : null)
+            ->and($document->querySelectorAll('.fi-sidebar-nav a[href="'.$url.'"]')->length)->toBe(1)
+            ->and($document->querySelector('.fi-sidebar-nav a[href="'.$otherUrl.'"]'))->toBeNull();
+    }
+})->with(['edit', 'storage', 'integrations']);
+
+test('school settings are hidden until a school is selected', function (): void {
     $schools = School::factory()->count(2)->create();
     $user = User::factory()->hasAttached($schools)->create();
 
     $this->actingAs($user)->get(route('filament.admin.resources.schools.index'))
-        ->assertOk()->assertDontSeeText('Armazenamento');
+        ->assertOk()->assertDontSeeText('Configurações da escola');
 });
 
 test('a school admin cannot open user management or edit another school course', function (): void {

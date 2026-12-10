@@ -20,6 +20,8 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
@@ -36,10 +38,10 @@ function certificateMap(bool $hasBack = false): array
     ];
 }
 
-function blankCertificatePng(): string
+function blankCertificatePng(int $width = 1000, int $height = 700): string
 {
-    $image = imagecreatetruecolor(1000, 700);
-    imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
+    $image = imagecreate($width, $height);
+    imagecolorallocate($image, 255, 255, 255);
     ob_start();
     imagepng($image);
 
@@ -49,7 +51,11 @@ function blankCertificatePng(): string
 function decodeCertificateQr(string $bytes): string
 {
     $image = imagecreatefromstring($bytes);
-    $qr = imagecrop($image, ['x' => 760, 'y' => 210, 'width' => 230, 'height' => 230]);
+    $size = (int) round(imagesx($image) * 0.23);
+    $qr = imagecrop($image, [
+        'x' => (int) round(imagesx($image) * 0.76), 'y' => (int) round(imagesy($image) * 0.3),
+        'width' => $size, 'height' => $size,
+    ]);
     ob_start();
     imagepng($qr);
 
@@ -146,6 +152,10 @@ test('only the enrolled student can confer and issue an immutable PNG with a pub
     expect($disk->get($issued->front_image_path))->not->toStartWith("\x89PNG")
         ->and(Crypt::decryptString($disk->get($issued->front_image_path)))->toBe($front);
 
+    app(CourseRecordWriter::class)->save($course, Certificate::class, [
+        'template_front_path' => UploadedFile::fake()->createWithContent('outra-arte.png', blankCertificatePng()),
+    ], $certificate);
+    expect($this->get($frontUrl)->assertOk()->getContent())->toBe($front);
     $enrollment->forceFill(['status' => 'revoked'])->save();
     $course->update(['title' => 'Curso renomeado', 'status' => 'archived']);
     $course->school->update(['slug' => 'novo-nome-da-escola']);
@@ -158,6 +168,7 @@ test('only the enrolled student can confer and issue an immutable PNG with a pub
     $otherSchool = School::factory()->create();
     $this->get(route('public.certificate.verify', ['schoolId' => $otherSchool->id, 'token' => $issued->verification_token]))->assertNotFound();
     $this->get(route('public.certificate.verify', ['schoolId' => $school->id, 'token' => str_repeat('a', 64)]))->assertNotFound();
+    $this->get(route('public.certificate.verify', ['schoolId' => str_repeat('9', 24), 'token' => $issued->verification_token]))->assertNotFound();
     $school->update(['status' => 'inactive']);
     $this->get($issued->verificationUrl())->assertOk()->assertSee('Certificado não verificável')->assertDontSee('João de Araújo');
 });
@@ -276,4 +287,111 @@ test('admin validates, previews and copies encrypted templates separately from c
         'template_front_path' => UploadedFile::fake()->createWithContent('frente.png', blankCertificatePng()),
     ], $certificate);
     expect($certificate->issue_enabled)->toBeFalse()->and($certificate->layout_map)->toBe([]);
+});
+
+test('a newly purchased plan exposes its certificate immediately through the enrollment API', function (): void {
+    Queue::fake();
+    [$course, $certificate, $existing, , $route] = issuanceFixture();
+    $school = $course->school;
+    $token = 'ef_'.str_repeat('a', 64);
+    $school->forceFill(['enrollment_api_token_hash' => hash('sha256', $token)])->save();
+    $response = $this->withToken($token)->postJson(route('api.enrollments.store'), [
+        'name' => 'Cecília', 'email' => 'cecilia@example.test', 'whatsapp' => '(27) 99123-4567',
+        'course_id' => $course->id, 'plan_id' => $existing->plan_id, 'source' => 'gateway', 'external_reference' => 'VENDA-CERT',
+    ])->assertCreated();
+    $enrollment = Enrollment::findOrFail($response->json('enrollment_id'));
+    $enrollment->lead->forceFill(['password' => Hash::make('Inicial123456')])->save();
+    $this->get($route('conference'))->assertForbidden();
+    logInForCertificate($school, 'cecilia@example.test');
+    $this->get($route('conference'))->assertOk()->assertSee('Cecília');
+    $this->assertDatabaseCount('issued_certificates', 0);
+});
+
+test('an enrollment lost while the files are being written prevents publication and keeps them eligible for cleanup', function (): void {
+    [$course, $certificate, $enrollment, , $route, , $storage] = issuanceFixture();
+    logInForCertificate($course->school);
+    $revision = $this->get($route('conference'))->assertOk()->viewData('revision');
+    $settings = $course->school->storageSetting()->firstOrFail();
+    $disk = schoolMediaDisk($course);
+    $interrupted = Mockery::mock(FilesystemAdapter::class);
+    $interrupted->shouldReceive('readStream')->andReturnUsing(fn (string $path) => $disk->readStream($path));
+    $interrupted->shouldReceive('put')->once()->andReturnUsing(function (string $path, string $payload, array $options) use ($disk, $enrollment): bool {
+        $enrollment->forceFill(['status' => 'revoked'])->save();
+
+        return $disk->put($path, $payload, $options);
+    });
+    $storage->replaceDisk($settings, $interrupted);
+    $this->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])->assertNotFound();
+    $this->assertDatabaseCount('issued_certificates', 0);
+    $storage->replaceDisk($settings, $disk);
+    $paths = $disk->allFiles('schools/'.$course->school_id.'/courses/'.$course->id.'/certificate-issuance/issued');
+    expect($paths)->toHaveCount(1);
+    touch($disk->path($paths[0]), now()->subDays(2)->timestamp);
+    $this->artisan('eduflow:prune-files', ['--no-interaction' => true])->assertSuccessful();
+    $disk->assertMissing($paths[0]);
+    $disk->assertExists($certificate->template_front_path);
+});
+
+test('a concurrent request waits for the same issued certificate', function (): void {
+    [$course, $certificate, , $lead, , , $storage] = issuanceFixture();
+    $settings = $course->school->storageSetting()->firstOrFail();
+    $disk = schoolMediaDisk($course);
+    $paused = Mockery::mock(FilesystemAdapter::class);
+    $paused->shouldReceive('readStream')->once()->andReturnUsing(fn (string $path) => $disk->readStream($path));
+    $paused->shouldReceive('put')->once()->andReturnUsing(function (string $path, string $payload, array $options) use ($disk): bool {
+        Fiber::suspend();
+
+        return $disk->put($path, $payload, $options);
+    });
+    $storage->replaceDisk($settings, $paused);
+    $issuer = app(CertificateIssuer::class);
+    $revision = $issuer->conference($lead, $course, $certificate)['revision'];
+    $issue = fn (): IssuedCertificate => $issuer->issue($lead, $course, $certificate, $revision);
+    $first = new Fiber($issue);
+    $first->start();
+
+    Sleep::fake();
+    Sleep::whenFakingSleep(fn () => $first->resume());
+    try {
+        $second = $issue();
+        Sleep::assertSleptTimes(1);
+    } finally {
+        Sleep::fake(false);
+    }
+
+    expect($second->id)->toBe($first->getReturn()->id);
+    $this->assertDatabaseCount('issued_certificates', 1);
+});
+
+test('an A4 size certificate keeps its original resolution and renders accented names and the QR', function (): void {
+    [$course, $certificate, , $lead, $route] = issuanceFixture();
+    $writer = app(CourseRecordWriter::class);
+    $certificate = $writer->save($course, Certificate::class, [
+        'template_front_path' => UploadedFile::fake()->createWithContent('frente-a4.png', blankCertificatePng(3508, 2480)),
+    ], $certificate);
+    $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => certificateMap()], $certificate);
+    $lead->forceFill(['name' => 'João Luiz de Araújo e Maria Aparecida Gonçalves de Albuquerque'])->save();
+    logInForCertificate($course->school);
+    $revision = $this->get($route('conference'))->assertOk()->viewData('revision');
+    $this->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])->assertRedirect();
+    $issued = IssuedCertificate::issued()->sole();
+    $png = $this->get(route('student.certificates.image', [
+        'studentSchool' => $course->school->slug, 'issuedCertificate' => $issued->id, 'side' => 'front',
+    ]))->assertOk()->getContent();
+    expect(array_slice(getimagesizefromstring($png), 0, 2))->toBe([3508, 2480])
+        ->and(decodeCertificateQr($png))->toBe($issued->verificationUrl());
+});
+
+test('the member tab distinguishes a missing template from a certificate offered through another plan', function (): void {
+    [$course, $certificate] = issuanceFixture(enable: false);
+    $otherPlan = Plan::factory()->for($course)->active()->create();
+    app(CourseRecordWriter::class)->save($course, Certificate::class, [
+        'title' => 'Certificado de Informática', 'hours' => 40, 'requirements' => 'Declarar a conclusão.',
+        'status' => 'published', 'plan_ids' => [$otherPlan->id], 'model_image_path' => $certificate->model_image_path,
+    ]);
+    logInForCertificate($course->school);
+    $this->get(route('student.study.course', [
+        'studentSchool' => $course->school->slug, 'course' => $course->slug, 'tab' => 'certificados',
+    ]))->assertOk()->assertSee('Emissão temporariamente indisponível.')->assertSee('Disponível em outro plano.')
+        ->assertSee('Ver planos')->assertDontSee('Gerar certificado');
 });

@@ -26,6 +26,8 @@ class EditCourse extends EditRecord
 
     protected static string $resource = CourseResource::class;
 
+    protected ?string $subheading = 'Gerencie os dados, conteúdos e planos deste curso.';
+
     #[Unexposed]
     public function hasCombinedRelationManagerTabsWithContent(): bool
     {
@@ -65,8 +67,9 @@ class EditCourse extends EditRecord
         }
 
         return [
-            Action::make('preview')->label('Prévia')->url(fn (): string => route('preview.course', $this->record))->openUrlInNewTab(),
+            Action::make('preview')->label('Prévia')->color('gray')->outlined()->url(fn (): string => route('preview.course', $this->record))->openUrlInNewTab(),
             Action::make('copyPublicLink')->label('Copiar link público')
+                ->color('gray')->outlined()
                 ->visible(fn (): bool => $this->record->status === 'published')
                 ->fillForm(fn (): array => ['url' => route('public.course', [$this->record->school->slug, $this->record->slug])])
                 ->schema([TextInput::make('url')->label('Link público')->readOnly()->copyable()])
@@ -76,8 +79,9 @@ class EditCourse extends EditRecord
                 ->icon(Heroicon::ChevronDown)
                 ->iconPosition(IconPosition::After)
                 ->button()
+                ->color('gray')->outlined()
                 ->visible(fn (): bool => $this->record->status === 'published'),
-            Action::make('publish')->label('Publicar')->color('success')->requiresConfirmation()->visible(fn (): bool => $this->record->status !== 'published')->action(function (): void {
+            Action::make('publish')->label('Publicar')->color('primary')->requiresConfirmation()->visible(fn (): bool => $this->record->status !== 'published')->action(function (): void {
                 app(CoursePublishing::class)->publish($this->record);
                 $this->record->refresh();
                 $this->refreshFormData(['status']);
@@ -86,11 +90,11 @@ class EditCourse extends EditRecord
                     Notification::make()->title('O curso não possui planos ativos')->warning()->send();
                 }
             }),
-            Action::make('unpublish')->label('Despublicar')->requiresConfirmation()->visible(fn (): bool => $this->record->status === 'published')->action(function (): void {
+            Action::make('unpublish')->label('Despublicar')->color('gray')->outlined()->requiresConfirmation()->visible(fn (): bool => $this->record->status === 'published')->action(function (): void {
                 app(CoursePublishing::class)->changeStatus($this->record, 'draft');
                 $this->refreshFormData(['status']);
             }),
-            Action::make('duplicate')->label('Duplicar')->requiresConfirmation()->action(function (): void {
+            Action::make('duplicate')->label('Duplicar')->color('gray')->outlined()->requiresConfirmation()->action(function (): void {
                 $copy = app(CourseDuplication::class)->duplicate($this->record);
                 $this->redirect(CourseResource::getUrl('edit', ['record' => $copy]));
             }),
@@ -99,7 +103,7 @@ class EditCourse extends EditRecord
                 $this->record->update(['requires_commercial_review' => false, 'meta_pixel_id' => null, 'meta_access_token' => null]);
                 Notification::make()->title('Revisão comercial confirmada')->success()->send();
             }),
-            Action::make('archive')->label('Arquivar')->color('danger')->requiresConfirmation()->visible(fn (): bool => $this->record->status !== 'archived')->action(function (): void {
+            Action::make('archive')->label('Arquivar')->color('danger')->outlined()->requiresConfirmation()->visible(fn (): bool => $this->record->status !== 'archived')->action(function (): void {
                 app(CoursePublishing::class)->changeStatus($this->record, 'archived');
                 $this->refreshFormData(['status']);
             }),

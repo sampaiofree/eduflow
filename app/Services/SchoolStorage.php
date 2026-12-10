@@ -19,7 +19,7 @@ class SchoolStorage
 {
     public const string PUBLIC_CACHE_CONTROL = 'public, max-age=2592000, immutable';
 
-    public const string SETUP_REQUIRED = 'Configure e valide o Cloudflare R2 em Escolas → Armazenamento.';
+    public const string SETUP_REQUIRED = 'Configure e valide o Cloudflare R2 em Configurações da escola → Armazenamento.';
 
     public function settings(int $schoolId): ?SchoolStorageSetting
     {

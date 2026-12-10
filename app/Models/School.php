@@ -128,6 +128,16 @@ class School extends Model
         return $this->belongsToMany(User::class);
     }
 
+    public function enrollmentWebhooks(): HasMany
+    {
+        return $this->hasMany(EnrollmentWebhook::class);
+    }
+
+    public function paymentOfferMappings(): HasMany
+    {
+        return $this->hasMany(PaymentOfferMapping::class);
+    }
+
     public function courses(): HasMany
     {
         return $this->hasMany(Course::class);

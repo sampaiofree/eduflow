@@ -45,8 +45,8 @@ Route::prefix('{studentSchool}/meus-cursos/{course}')->name('student.study.')->g
             Route::get('conferir', 'conference')->name('conference');
             Route::post('conferencia', 'save')->name('save');
             Route::post('alterar-nome', 'name')->name('name');
-            Route::get('previa/{side}', 'preview')->whereIn('side', ['front', 'back'])->middleware('throttle:60,1')->name('preview');
-            Route::post('emitir', 'issue')->middleware('throttle:15,1')->name('issue');
+            Route::get('previa/{side}', 'preview')->whereIn('side', ['front', 'back'])->middleware('throttle:student-certificate-preview')->name('preview');
+            Route::post('emitir', 'issue')->middleware('throttle:student-certificate-issue')->name('issue');
         });
     Route::get('certificados/{certificate}/modelo', [PublicAssetController::class, 'memberCertificateModel'])->whereNumber('certificate')->name('certificate-model');
     Route::get('{tab?}/{content?}', [PublicCourseController::class, 'memberStudy'])->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos'])->whereNumber('content')->name('course');

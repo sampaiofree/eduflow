@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Jobs\SendEnrollmentNotice;
 use App\Models\Course;
 use App\Models\Enrollment;
+use App\Models\EnrollmentWebhook;
 use App\Models\Lead;
+use App\Models\PaymentOfferMapping;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
@@ -44,16 +46,61 @@ class EnrollmentWriter
         return [$enrollment, $created];
     }
 
+    /** @return array{0: Enrollment, 1: bool} */
+    public function createFromWebhook(EnrollmentWebhook $webhook, #[SensitiveParameter] string $keyHash, #[SensitiveParameter] string $json): array
+    {
+        return DB::transaction(function () use ($webhook, $keyHash, $json): array {
+            $schoolQuery = School::whereKey($webhook->school_id)->where('status', 'active');
+            if (DB::getDriverName() === 'sqlite') {
+                $schoolQuery->toBase()->update(['id' => DB::raw('id')]);
+            }
+            $school = $schoolQuery->lockForUpdate()->first();
+            $current = EnrollmentWebhook::where('school_id', $webhook->school_id)->lockForUpdate()->find($webhook->id);
+            abort_unless($school && $current && hash_equals($current->key_hash, $keyHash), 401, 'Credencial inválida.');
+            abort_unless($current->enabled && ! $current->isTesting(), 422, 'Integração desativada.');
+            $data = app(EnrollmentWebhookPayload::class)->interpret($json, $current->mapping ?? []);
+            $source = 'payment_webhook_'.$current->id;
+            $reference = isset($data['external_reference'])
+                ? 'tx_v1_'.hash('sha256', $data['external_reference'])
+                : 'offer_v1_'.hash('sha256', json_encode([$data['external_offer_id'], $this->access->whatsapp($data['whatsapp'])], JSON_THROW_ON_ERROR));
+            $existing = Enrollment::where('school_id', $school->id)->where('source', $source)->where('external_reference', $reference)->lockForUpdate()->first();
+            if ($existing) {
+                abort_unless($existing->external_offer_id === $data['external_offer_id'], 409, 'Referência já utilizada com outra oferta.');
+                $planId = $existing->plan_id;
+                $courseId = $existing->course_id;
+            } else {
+                $offer = PaymentOfferMapping::where('school_id', $school->id)->where('external_offer_id', $data['external_offer_id'])->sharedLock()->first();
+                if (! $offer) {
+                    throw ValidationException::withMessages(['external_offer_id' => 'Oferta não vinculada.']);
+                }
+                $plan = Plan::where('school_id', $school->id)->find($offer->plan_id);
+                abort_unless($plan, 422, 'Plano indisponível.');
+                $planId = $plan->id;
+                $courseId = $plan->course_id;
+            }
+            [$enrollment, $password, $created] = $this->store($school, array_replace($data, [
+                'source' => $source, 'external_reference' => $reference, 'plan_id' => $planId, 'course_id' => $courseId,
+            ]), webhook: $current);
+            if ($created) {
+                Log::info('Matrícula criada por webhook', ['school_id' => $school->id, 'webhook_id' => $current->id, 'enrollment_id' => $enrollment->id]);
+                $this->dispatch($enrollment, $password);
+            }
+
+            return [$enrollment, $created];
+        }, 3);
+    }
+
     /** @return array{0: Enrollment, 1: ?string, 2: bool} */
-    private function store(School $school, array $input, ?Lead $contact = null, #[SensitiveParameter] ?string $tokenHash = null): array
+    private function store(School $school, array $input, ?Lead $contact = null, #[SensitiveParameter] ?string $tokenHash = null, ?EnrollmentWebhook $webhook = null): array
     {
         $data = Validator::make($input, [
             'name' => 'required|string|max:255', 'email' => 'required|email:rfc|max:255',
             'whatsapp' => 'required|string|max:40', 'course_id' => 'required|integer', 'plan_id' => 'required|integer',
-            ...($tokenHash !== null ? [
+            ...($tokenHash !== null || $webhook !== null ? [
                 'source' => ['required', 'string', 'max:64', 'regex:/\A[a-z0-9][a-z0-9_-]*\z/', Rule::notIn(['manual'])],
                 'external_reference' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'],
             ] : []),
+            ...($webhook !== null ? ['external_offer_id' => 'required|string|max:255'] : []),
         ])->validate();
         $whatsapp = $this->access->whatsapp($data['whatsapp']);
         $email = Str::lower(trim($data['email']));
@@ -66,9 +113,10 @@ class EnrollmentWriter
         $reference = isset($data['external_reference']) ? Str::lower(trim($data['external_reference'])) : null;
         $fingerprint = $reference === null ? null : hash_hmac('sha256', json_encode([
             $source, $reference, $name, $email, $whatsapp, (int) $data['course_id'], (int) $data['plan_id'],
+            ...($webhook !== null ? [$data['external_offer_id']] : []),
         ], JSON_THROW_ON_ERROR), config('app.key'));
 
-        return DB::transaction(function () use ($school, $data, $name, $email, $whatsapp, $contact, $tokenHash, $source, $reference, $fingerprint): array {
+        return DB::transaction(function () use ($school, $data, $name, $email, $whatsapp, $contact, $tokenHash, $source, $reference, $fingerprint, $webhook): array {
             $schoolQuery = School::whereKey($school->id)->where('status', 'active');
             if (DB::getDriverName() === 'sqlite') {
                 // SQLite ignores row locks, so obtain the write lock before reading the reference.
@@ -77,6 +125,8 @@ class EnrollmentWriter
             $currentSchool = $schoolQuery->lockForUpdate()->first();
             if ($tokenHash !== null) {
                 abort_unless($currentSchool && hash_equals((string) $currentSchool->enrollment_api_token_hash, $tokenHash), 401, 'Token inválido.');
+            }
+            if ($tokenHash !== null || $webhook !== null) {
                 $existing = Enrollment::where('school_id', $school->id)->where('source', $source)
                     ->where('external_reference', $reference)->lockForUpdate()->first();
                 if ($existing) {
@@ -125,6 +175,7 @@ class EnrollmentWriter
                 'school_id' => $school->id, 'lead_id' => $lead->id, 'course_id' => $course->id, 'plan_id' => $plan->id,
                 'source' => $source, 'external_reference' => $reference, 'external_payload_hash' => $fingerprint,
                 'delivery' => $this->pendingDelivery(),
+                ...($webhook !== null ? ['enrollment_webhook_id' => $webhook->id, 'external_offer_id' => $data['external_offer_id']] : []),
             ])->save();
 
             return [$enrollment, $password, true];

@@ -1,0 +1,249 @@
+<?php
+
+namespace App\Filament\Resources\Schools\Pages;
+
+use App\Filament\Concerns\ReportsDomainErrors;
+use App\Filament\Resources\Schools\SchoolResource;
+use App\Models\EnrollmentWebhook;
+use App\Models\PaymentOfferMapping;
+use App\Services\EnrollmentWebhookPayload;
+use App\Services\EnrollmentWebhookSettings;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
+use Filament\Resources\Pages\Concerns\InteractsWithRecord;
+use Filament\Resources\Pages\Page;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Schema;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
+use SensitiveParameter;
+
+class EditEnrollmentWebhook extends Page
+{
+    use InteractsWithRecord, ReportsDomainErrors;
+
+    protected static string $resource = SchoolResource::class;
+
+    protected static ?string $title = 'Configurar webhook';
+
+    protected string $view = 'filament.resources.schools.pages.edit-enrollment-webhook';
+
+    #[Locked]
+    public int $webhookId;
+
+    #[Locked]
+    public string $sampleId;
+
+    #[Locked]
+    public array $fields = [];
+
+    public array $mappingData = [];
+
+    public string $name = '';
+
+    public static function canAccess(array $parameters = []): bool
+    {
+        return ManageIntegrations::canAccess($parameters);
+    }
+
+    public function mount(int|string $record, int|string $webhook): void
+    {
+        $this->record = $this->resolveRecord($record);
+        $this->webhookId = (int) $webhook;
+        $this->sampleId = (string) Str::uuid();
+        $current = $this->webhook();
+        $this->name = $current->name;
+        $this->mappingForm->fill($this->selection($current->mapping ?? []));
+    }
+
+    public function nameForm(Schema $schema): Schema
+    {
+        return $schema->components([TextInput::make('name')->label('Nome do webhook')->required()->maxLength(255)]);
+    }
+
+    public function mappingForm(Schema $schema): Schema
+    {
+        $components = [];
+        foreach (EnrollmentWebhookPayload::FIELDS as $field => $label) {
+            $components[] = $this->fieldSelect($field, $label)->required();
+        }
+        $components[] = Section::make('Opções avançadas')->collapsible()->collapsed()->schema([
+            $this->fieldSelect('external_reference', 'Identificador da transação (opcional)')
+                ->helperText('Se configurado, este campo deverá estar presente em todas as compras. Não altere a estratégia após iniciar as matrículas.'),
+        ]);
+
+        return $schema->statePath('mappingData')->components($components);
+    }
+
+    public function analyzePayload(#[SensitiveParameter] string $json): bool
+    {
+        $webhook = $this->webhook();
+        try {
+            $this->fields = app(EnrollmentWebhookSettings::class)->analyze($webhook, $this->sampleId, $json);
+        } catch (ValidationException $exception) {
+            $this->addError('payload', $exception->validator->errors()->first());
+
+            return false;
+        }
+        $this->resetErrorBag();
+        $this->suggestMapping();
+        Notification::make()->title('Payload analisado — nenhuma matrícula criada')->success()->send();
+
+        return true;
+    }
+
+    public function refreshSample(): void
+    {
+        $webhook = $this->webhook();
+        if (! $webhook->isTesting()) {
+            return;
+        }
+        $settings = app(EnrollmentWebhookSettings::class);
+        $received = Cache::get($settings->sampleKey($webhook, 'received'));
+        if ($received && $received !== $this->fields) {
+            $this->fields = $received;
+            Cache::put($settings->sampleKey($webhook, $this->sampleId), $received, now()->addMinutes(15));
+            $this->suggestMapping();
+            Notification::make()->title('Evento recebido — nenhuma matrícula criada')->success()->send();
+        }
+    }
+
+    public function save(): void
+    {
+        $webhook = $this->webhook();
+        $settings = app(EnrollmentWebhookSettings::class);
+        if ($this->fields === [] && $this->mappingData === $this->selection($webhook->mapping ?? []) && $webhook->mapping_validated_at) {
+            $settings->rename($webhook, $this->name);
+        } else {
+            $settings->save($webhook, $this->name, $this->mappingForm->getState(), $this->sampleId);
+        }
+        Notification::make()->title('Webhook salvo')->body('Ative o recebimento após conferir os vínculos de ofertas.')->success()->send();
+    }
+
+    public function revealUrl(): string
+    {
+        return app(EnrollmentWebhookSettings::class)->url($this->webhook());
+    }
+
+    public function activateAction(): Action
+    {
+        return Action::make('activate')->label('Ativar matrícula automática')->color('success')->requiresConfirmation()
+            ->visible(fn (): bool => ! $this->webhook()->enabled)
+            ->disabled(fn (): bool => ! app(EnrollmentWebhookSettings::class)->canActivate($this->webhook()))
+            ->modalDescription('Valide uma compra controlada antes de iniciar a operação. Um JSON colado confirma a interpretação, mas não confirma a entrega da plataforma.')
+            ->schema([Checkbox::make('approved_only')->label('Confirmei que a plataforma envia exclusivamente compras aprovadas.')->accepted()->required()])
+            ->action(function (array $data): void {
+                app(EnrollmentWebhookSettings::class)->activate($this->webhook(), (bool) ($data['approved_only'] ?? false));
+                Notification::make()->title('Matrícula automática ativada')->success()->send();
+            });
+    }
+
+    public function disableAction(): Action
+    {
+        return Action::make('disable')->label('Desativar webhook')->color('danger')->requiresConfirmation()
+            ->visible(fn (): bool => $this->webhook()->enabled)
+            ->modalDescription('Compras recebidas enquanto o webhook estiver desativado ou em teste não gerarão matrícula e precisarão de reconciliação manual.')
+            ->action(fn () => app(EnrollmentWebhookSettings::class)->disable($this->webhook()));
+    }
+
+    public function receiveTestAction(): Action
+    {
+        return Action::make('receiveTest')->label('Receber evento de teste')->color('gray')->requiresConfirmation()
+            ->disabled(fn (): bool => $this->webhook()->enabled)
+            ->modalDescription('A URL aguardará um exemplo por 15 minutos, sem criar alunos ou matrículas. Compras recebidas nesse período precisam ser reconciliadas manualmente. O webhook não será ativado automaticamente.')
+            ->action(fn () => app(EnrollmentWebhookSettings::class)->startTest($this->webhook()));
+    }
+
+    public function rotateUrlAction(): Action
+    {
+        return Action::make('rotateUrl')->label('Regenerar URL')->color('gray')->requiresConfirmation()
+            ->modalDescription('A URL antiga deixará de funcionar imediatamente. O webhook será desativado até você validar uma amostra novamente e atualizar a plataforma.')
+            ->action(function (): void {
+                app(EnrollmentWebhookSettings::class)->rotate($this->webhook());
+                $this->dispatch('enrollment-webhook-url-cleared');
+                Notification::make()->title('URL regenerada')->success()->send();
+            });
+    }
+
+    protected function getViewData(): array
+    {
+        $webhook = $this->webhook();
+        $preview = [];
+        foreach (EnrollmentWebhookPayload::FIELDS as $field => $label) {
+            $preview[$label] = $this->fields[$this->mappingData[$field] ?? '']['samples'][$field] ?? 'Selecione um campo';
+        }
+        $hash = $this->fields[$this->mappingData['external_offer_id'] ?? '']['offer_hash'] ?? null;
+        $destination = $hash ? PaymentOfferMapping::where('school_id', $webhook->school_id)->with('plan.course')->get()
+            ->first(fn (PaymentOfferMapping $offer): bool => hash_equals(app(EnrollmentWebhookPayload::class)->offerHash($offer->external_offer_id), $hash)) : null;
+
+        return ['webhook' => $webhook, 'diagnostic' => app(EnrollmentWebhookSettings::class)->diagnostics($webhook), 'preview' => $preview, 'destination' => $destination,
+            'backUrl' => SchoolResource::getUrl('webhooks', ['record' => $webhook->school_id])];
+    }
+
+    private function fieldSelect(string $field, string $label): Select
+    {
+        return Select::make($field)->label($label)->searchable()->live()->options(function () use ($field): array {
+            $this->webhook();
+            $options = [];
+            foreach ($this->fields as $id => $entry) {
+                if ($entry['valid'][$field] ?? false) {
+                    $options[$id] = $entry['label'];
+                }
+            }
+            if ($this->fields === []) {
+                $segments = $this->webhook()->mapping[$field] ?? null;
+                if ($segments) {
+                    $options[$this->pathId($segments)] = implode(' → ', $segments);
+                }
+            }
+
+            return $options;
+        })->helperText(fn ($state): string => $this->fields[$state ?? '']['samples'][$field] ?? 'Analise um exemplo para selecionar e conferir a amostra.');
+    }
+
+    private function suggestMapping(): void
+    {
+        $selection = $this->selection($this->webhook()->mapping ?? []);
+        $known = ['name' => ['name', 'nome', 'full_name'], 'email' => ['email', 'e-mail'], 'whatsapp' => ['whatsapp', 'phone', 'mobile', 'telefone'], 'external_offer_id' => ['code', 'offer_code', 'offer_id', 'codigo']];
+        foreach ($known as $field => $names) {
+            if (isset($selection[$field], $this->fields[$selection[$field]])) {
+                continue;
+            }
+            foreach ($this->fields as $id => $entry) {
+                if ($entry['valid'][$field] && in_array(Str::lower(end($entry['segments'])), $names, true)) {
+                    $selection[$field] = $id;
+                    break;
+                }
+            }
+        }
+        $this->mappingForm->fill($selection);
+    }
+
+    private function selection(array $mapping): array
+    {
+        $selection = [];
+        foreach ([...array_keys(EnrollmentWebhookPayload::FIELDS), 'external_reference'] as $field) {
+            $selection[$field] = isset($mapping[$field]) ? $this->pathId($mapping[$field]) : null;
+        }
+
+        return $selection;
+    }
+
+    private function pathId(array $segments): string
+    {
+        return hash('sha256', json_encode($segments, JSON_THROW_ON_ERROR));
+    }
+
+    private function webhook(): EnrollmentWebhook
+    {
+        $school = $this->getRecord()->refresh();
+        app(EnrollmentWebhookSettings::class)->authorize($school);
+
+        return EnrollmentWebhook::where('school_id', $school->id)->findOrFail($this->webhookId);
+    }
+}

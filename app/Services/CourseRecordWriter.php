@@ -410,6 +410,9 @@ class CourseRecordWriter
                 }
                 $record->issuedCertificates()->where('status', 'draft')->delete();
             }
+            if ($record instanceof Plan && $record->paymentOfferMappings()->exists()) {
+                throw ValidationException::withMessages(['plan' => 'Remova os vínculos de ofertas antes de excluir este plano.']);
+            }
             $record->delete();
             if ($locked->status === 'published') {
                 app(CoursePublishing::class)->assertPublishable($locked);
