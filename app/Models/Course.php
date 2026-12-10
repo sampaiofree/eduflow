@@ -87,7 +87,7 @@ class Course extends Model
             }
             Validator::make(array_replace($course->getAttributes(), $course->only(['conversion_texts', 'presentation_benefits', 'presentation_testimonials'])), [
                 'school_id' => ['required', Rule::exists('schools', 'id')], 'title' => 'required|string|max:255',
-                'slug' => ['required', 'max:150', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses')->where('school_id', $course->school_id)->ignore($course->id)],
+                'slug' => ['required', 'max:150', Rule::notIn($course->isDirty('slug') ? ['login', 'logout', 'alterar-senha', 'esqueci-minha-senha', 'redefinir-senha', 'meus-cursos', 'marca-escola'] : []), 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses')->where('school_id', $course->school_id)->ignore($course->id)],
                 'status' => 'required|in:draft,published,archived', 'meta_pixel_id' => 'nullable|regex:/^[0-9]{5,25}$/',
                 'bar_headline' => 'nullable|string|max:80',
                 'bar_button_text' => 'nullable|string|max:32',

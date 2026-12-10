@@ -7,6 +7,7 @@ use App\Models\Course;
 use App\Models\Lead;
 use App\Models\School;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -43,9 +44,46 @@ class CourseAccess
         return ! $course->capture_enabled || $registered || $course->offers_visibility === 'immediate';
     }
 
-    public function material(Content $content, Course $course, bool $registered): bool
+    public function member(Request $request, School $school): ?Lead
     {
-        return $content->access_level === 'public'
+        $guard = Auth::guard('student');
+        $lead = $guard->user();
+        if (! $lead instanceof Lead || $lead->school_id !== $school->id || ! $lead->password
+            || $lead->must_change_password || $request->session()->get('student_password_version') !== $guard->hashPasswordForCookie($lead->password)) {
+            return null;
+        }
+
+        return $lead;
+    }
+
+    public function memberCourse(School $school, string $slug): Course
+    {
+        return $school->courses()->where('slug', $slug)->publiclyVisible()->firstOrFail()->setRelation('school', $school);
+    }
+
+    public function memberPlans(Lead $lead, Course $course): array
+    {
+        return $lead->enrollments()->where('school_id', $course->school_id)->where('course_id', $course->id)
+            ->where('status', 'active')->distinct()->pluck('plan_id')->map(fn ($id): int => (int) $id)->all();
+    }
+
+    public function memberContentIds(Course $course, array $plans): array
+    {
+        return DB::table('content_plan')->where('school_id', $course->school_id)->where('course_id', $course->id)
+            ->whereIn('plan_id', $plans)->distinct()->pluck('content_id')->map(fn ($id): int => (int) $id)->all();
+    }
+
+    /** @return list<int> */
+    public function memberCertificateIds(Course $course, array $plans): array
+    {
+        return DB::table('certificate_plan')->where('school_id', $course->school_id)->where('course_id', $course->id)
+            ->whereIn('plan_id', $plans)->distinct()->pluck('certificate_id')->map(fn ($id): int => (int) $id)->all();
+    }
+
+    public function material(Content $content, Course $course, bool $registered, array $paidContentIds = []): bool
+    {
+        return ($content->access_level === 'paid' && in_array((int) $content->id, $paidContentIds, true))
+            || $content->access_level === 'public'
             || ($content->access_level === 'registered' && (! $course->acceptsRegistration() || $registered));
     }
 

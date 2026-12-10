@@ -75,7 +75,7 @@ class CourseImageEncoder
     }
 
     /** @return array{GdImage, int} */
-    private function decode(string $bytes, int $maxPixels, ?int $maxDimension = null): array
+    public function decode(string $bytes, int $maxPixels, ?int $maxDimension = null): array
     {
         $invalid = fn (): ValidationException => ValidationException::withMessages(['file' => $maxDimension === null
             ? 'Não foi possível otimizar a imagem. Use uma imagem estática JPG, PNG ou WebP de até 12 megapixels.'

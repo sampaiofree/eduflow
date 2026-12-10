@@ -48,16 +48,32 @@ abstract class ContentsRelationManager extends RelationManager
             TextInput::make('title')->label('Título')->required()->maxLength(255),
             Select::make('module_id')->label('Módulo')->placeholder('Sem módulo')->options(fn (): array => $this->getOwnerRecord()->modules()->where('type', $this->contentType)->orderBy('sort_order')->pluck('title', 'id')->all())->searchable(),
             Select::make('access_level')->label('Nível de acesso')->options(Content::LEVELS)->default('paid')->required()->live(),
+            Select::make('plan_ids')->label('Planos que liberam este conteúdo')->multiple()->searchable()
+                ->options(fn (): array => $this->getOwnerRecord()->plans()->orderBy('name')->pluck('name', 'id')->all())
+                ->visible(fn (Get $get): bool => $get('access_level') === 'paid'),
             Select::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
-            TextInput::make('video_url')->label('URL do YouTube ou Vimeo')->rules(['nullable', 'url:https'])->visible(fn (Get $get): bool => $this->contentType === 'video' && $get('access_level') !== 'paid')->required(fn (Get $get): bool => $this->contentType === 'video' && $get('access_level') !== 'paid' && $get('status') === 'published'),
+            TextInput::make('video_url')->label('URL do YouTube ou Vimeo')->rules(['nullable', 'url:https'])->visible(fn (): bool => $this->contentType === 'video')->required(fn (Get $get): bool => $this->contentType === 'video' && $get('access_level') !== 'paid' && $get('status') === 'published'),
             Textarea::make('description')->label('Descrição (opcional)')->maxLength(10000)->columnSpanFull(),
         ]);
     }
 
     public function table(Table $table): Table
     {
-        return $table->modifyQueryUsing(fn (Builder $query) => $query->where('type', $this->contentType)->with('module'))->recordTitleAttribute('title')->defaultSort('sort_order')->reorderable('sort_order', fn (): bool => filled($this->getTableFilterState('module_group')['value'] ?? null))->paginated(false)
-            ->columns([TextColumn::make('title')->label('Título')->searchable()->wrap(), TextColumn::make('module.title')->label('Módulo')->placeholder('Sem módulo'), TextColumn::make('access_level')->label('Nível de acesso')->formatStateUsing(fn (string $state): string => Content::LEVELS[$state])->badge(), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'published' ? 'Publicado' : 'Rascunho')->badge()])
+        return $table->modifyQueryUsing(fn (Builder $query) => $query->where('type', $this->contentType)->with('module')->withExists(['pages', 'plans']))->recordTitleAttribute('title')->defaultSort('sort_order')->reorderable('sort_order', fn (): bool => filled($this->getTableFilterState('module_group')['value'] ?? null))->paginated(false)
+            ->columns([TextColumn::make('title')->label('Título')->searchable()->wrap(), TextColumn::make('module.title')->label('Módulo')->placeholder('Sem módulo'), TextColumn::make('access_level')->label('Nível de acesso')->formatStateUsing(fn (string $state): string => Content::LEVELS[$state])->badge(), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'published' ? 'Publicado' : 'Rascunho')->badge(),
+                TextColumn::make('paid_delivery')->label('Entrega')->state(function (Content $record): ?string {
+                    if ($record->access_level !== 'paid') {
+                        return null;
+                    }
+                    if (! $record->plans_exists) {
+                        return 'Sem plano vinculado';
+                    }
+
+                    $hasMedia = $record->type === 'pdf' ? $record->material_format === 'images' && $record->pages_exists : filled($record->video_url);
+
+                    return $hasMedia ? 'Configurada' : 'Sem mídia';
+                })->placeholder('—'),
+            ])
             ->filters([SelectFilter::make('module_group')->label('Módulo')->options(fn (): array => ['none' => 'Sem módulo'] + $this->getOwnerRecord()->modules()->where('type', $this->contentType)->orderBy('sort_order')->pluck('title', 'id')->all())->query(function (Builder $query, array $data): Builder {
                 $value = $data['value'] ?? null;
 
@@ -99,7 +115,7 @@ abstract class ContentsRelationManager extends RelationManager
 
     protected function editContentAction(): Action
     {
-        return EditAction::make()->mutateRecordDataUsing(fn (array $data, Content $record): array => $data + ['video_url' => $record->video_url])->using(fn (Content $record, array $data): Content => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Content::class, $data, $record));
+        return EditAction::make()->mutateRecordDataUsing(fn (array $data, Content $record): array => $data + ['plan_ids' => $record->plans()->pluck('plans.id')->all(), 'video_url' => $record->video_url])->using(fn (Content $record, array $data): Content => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Content::class, $data, $record));
     }
 
     protected function modulesAction(): Action

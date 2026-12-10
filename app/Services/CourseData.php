@@ -9,7 +9,7 @@ class CourseData
 {
     public const TABS = ['apostilas' => 'Apostilas', 'aulas' => 'Aulas', 'certificados' => 'Certificados', 'planos' => 'Planos'];
 
-    public function get(Course $course, bool $preview = false, bool $offers = true): array
+    public function get(Course $course, bool $preview = false, bool $offers = true, array $acquiredCertificateIds = [], array $issuedCertificateIds = []): array
     {
         $course->loadMissing('school');
         $course->load([
@@ -17,8 +17,14 @@ class CourseData
             'contents' => fn (Builder $query): Builder => $query->when(! $preview, fn (Builder $query): Builder => $query->where('status', 'published'))->orderBy('sort_order')->orderBy('id'),
             'plans' => fn (Builder $query): Builder => $query->where('status', 'active')->orderBy('sort_order')->orderBy('id'),
             'plans.certificates' => fn (Builder $query): Builder => $query->where('status', 'published')->orderBy('sort_order')->orderBy('id'),
-            'certificates' => fn (Builder $query): Builder => $query->when(! $preview, fn (Builder $query): Builder => $query->where('status', 'published'))
-                ->whereHas('plans', fn (Builder $query): Builder => $query->where('status', 'active'))->orderBy('sort_order')->orderBy('id'),
+            'certificates' => fn (Builder $query): Builder => $query
+                ->where(function (Builder $query) use ($preview, $acquiredCertificateIds, $issuedCertificateIds): void {
+                    $query->where(function (Builder $query) use ($preview, $acquiredCertificateIds): void {
+                        $query->when(! $preview, fn (Builder $query): Builder => $query->where('status', 'published'))
+                            ->where(fn (Builder $query): Builder => $query->whereHas('plans', fn (Builder $plans): Builder => $plans->where('status', 'active'))
+                                ->orWhereIn('id', $acquiredCertificateIds));
+                    })->orWhereIn('id', $issuedCertificateIds);
+                })->orderBy('sort_order')->orderBy('id'),
         ]);
         $contents = $course->contents;
         $plans = $offers ? $course->plans : $course->plans->take(0);

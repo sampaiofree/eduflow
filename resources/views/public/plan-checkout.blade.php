@@ -1,5 +1,7 @@
 @php($checkoutClass = 'button-primary w-full'.($compact ? ' min-h-11 gap-1 px-2 py-2 text-xs sm:gap-2 sm:px-4 sm:text-sm' : ''))
-@if($preview || !$plan->checkout_url)
+@if(in_array((int) $plan->id, $memberPlanIds ?? [], true))
+    <p class="text-sm font-semibold text-emerald-700">Adquirido</p>
+@elseif($preview || !$plan->checkout_url)
     <button type="button" disabled class="{{ $checkoutClass }} opacity-60">
         <span class="min-w-0">{{ $preview ? $plan->button_text : 'Compra indisponível' }}</span>
         <i data-lucide="external-link" class="size-4 shrink-0" aria-hidden="true"></i>

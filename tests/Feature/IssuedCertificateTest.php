@@ -1,0 +1,279 @@
+<?php
+
+use App\Filament\Resources\Courses\Pages\EditCourse;
+use App\Filament\Resources\Courses\RelationManagers\CertificatesRelationManager;
+use App\Filament\Resources\Leads\Pages\ViewLead;
+use App\Filament\Resources\Leads\RelationManagers\IssuedCertificatesRelationManager;
+use App\Models\Certificate;
+use App\Models\Enrollment;
+use App\Models\IssuedCertificate;
+use App\Models\Plan;
+use App\Models\School;
+use App\Services\CertificateIssuer;
+use App\Services\CourseAccess;
+use App\Services\CourseDuplication;
+use App\Services\CourseFiles;
+use App\Services\CourseRecordWriter;
+use chillerlan\QRCode\QRCode;
+use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+
+function certificateMap(bool $hasBack = false): array
+{
+    $text = ['page' => 'front', 'x' => 0.08, 'width' => 0.65, 'font_ratio' => 0.025, 'align' => 'left', 'color' => '#172033'];
+
+    return [
+        'student_name' => $text + ['y' => 0.2],
+        'cpf' => $text + ['y' => 0.4],
+        'start_date' => array_replace($text + ['y' => 0.55], ['page' => $hasBack ? 'back' : 'front']),
+        'completion_date' => array_replace($text + ['y' => 0.70], ['page' => $hasBack ? 'back' : 'front']),
+        'qr_code' => ['page' => 'front', 'x' => 0.76, 'y' => 0.3, 'size' => 0.23],
+    ];
+}
+
+function blankCertificatePng(): string
+{
+    $image = imagecreatetruecolor(1000, 700);
+    imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
+    ob_start();
+    imagepng($image);
+
+    return ob_get_clean();
+}
+
+function decodeCertificateQr(string $bytes): string
+{
+    $image = imagecreatefromstring($bytes);
+    $qr = imagecrop($image, ['x' => 760, 'y' => 210, 'width' => 230, 'height' => 230]);
+    ob_start();
+    imagepng($qr);
+
+    return (new QRCode)->readFromBlob(ob_get_clean())->data;
+}
+
+function issuanceFixture(bool $back = false, bool $enable = true): array
+{
+    $storage = fakeSchoolStorage();
+    [$course, $admin] = managedCourse();
+    $course->update(['status' => 'published', 'presentation_enabled' => true]);
+    $school = $course->school;
+    $school->storageSetting()->update(['public_url' => 'https://media.example.test']);
+    $plan = Plan::factory()->for($course)->active()->create(['price_cents' => 4990]);
+    $enrollment = Enrollment::factory()->for($course)->for($plan)->create(['created_at' => '2026-12-01 09:00:00']);
+    $lead = $enrollment->lead;
+    $lead->forceFill(['name' => 'João de Araújo', 'email' => 'aluno@example.test', 'password' => Hash::make('Inicial123456')])->save();
+
+    $writer = app(CourseRecordWriter::class);
+    $png = blankCertificatePng();
+    $fields = [
+        'title' => 'Certificado de Gestão', 'hours' => 40, 'requirements' => 'Declarar a conclusão da formação.',
+        'status' => 'published', 'plan_ids' => [$plan->id],
+        'model_image_path' => app(CourseFiles::class)->store(UploadedFile::fake()->image('demonstrativo.png'), $course, 'certificates'),
+        'template_front_path' => UploadedFile::fake()->createWithContent('frente.png', $png),
+    ];
+    if ($back) {
+        $fields['template_back_path'] = UploadedFile::fake()->createWithContent('verso.png', $png);
+    }
+    $certificate = $writer->save($course, Certificate::class, $fields);
+    if ($enable) {
+        $certificate = $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => certificateMap($back)], $certificate);
+    }
+
+    $params = ['studentSchool' => $school->slug, 'course' => $course->slug, 'certificate' => $certificate->id];
+    $routes = fn (string $action, array $query = []): string => route('student.study.certificates.'.$action, $params + $query);
+
+    return [$course, $certificate, $enrollment, $lead, $routes, $admin, $storage];
+}
+
+function logInForCertificate(School $school, string $email = 'aluno@example.test'): void
+{
+    test()->post(route('student.login.submit', $school->slug), ['identifier' => $email, 'password' => 'Inicial123456'])
+        ->assertRedirect(route('student.courses', $school->slug));
+}
+
+beforeEach(function (): void {
+    $this->travelTo(Carbon::parse('2026-12-10 12:00:00', config('app.timezone')));
+    config(['app.url' => 'https://eduflow.example.test']);
+});
+
+test('only the enrolled student can confer and issue an immutable PNG with a public QR', function (): void {
+    [$course, $certificate, $enrollment, $lead, $route] = issuanceFixture(back: true);
+    $school = $course->school;
+    $access = app(CourseAccess::class);
+    $registration = $access->register($course, ['name' => $lead->name, 'whatsapp' => '+'.$lead->whatsapp_normalized], []);
+    $this->withCookie($access->cookieName($course), $registration['token'])->get($route('conference'))->assertForbidden();
+    $this->post($route('issue'), ['confirmed' => 1])->assertForbidden();
+    logInForCertificate($school);
+
+    $this->get(route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug, 'tab' => 'certificados']))
+        ->assertOk()->assertSee('Gerar certificado')->assertDontSee($certificate->template_front_path);
+    $conference = $this->get($route('conference'))->assertOk()->assertSee('João de Araújo')
+        ->assertSee('2026-12-01')->assertSee('2026-12-10')->assertSee('R$ 49,90');
+    $this->assertDatabaseCount('issued_certificates', 0);
+    $revision = $conference->viewData('revision');
+    $this->from($route('conference'))->post($route('issue'), ['revision' => $revision])->assertSessionHasErrors('confirmed');
+
+    $preview = $this->get($route('preview', ['side' => 'front']))->assertOk()->assertHeader('Content-Type', 'image/png')->getContent();
+    expect(decodeCertificateQr($preview))->toContain('sem validade');
+
+    $this->post($route('save'), ['show_cpf' => '1', 'cpf' => '529.982.247-25', 'start_date' => '2026-11-27', 'completion_date' => '2026-12-09'])
+        ->assertRedirect($route('conference'));
+    $draft = IssuedCertificate::sole();
+    expect($draft->cpf)->toBe('52998224725')
+        ->and($draft->getRawOriginal('cpf'))->not->toBe('52998224725')
+        ->and($draft->toArray())->not->toHaveKey('cpf')
+        ->and($draft->verification_token)->toBeNull();
+    $revision = $this->get($route('conference'))->assertOk()->viewData('revision');
+    $this->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])->assertRedirect();
+    $issued = IssuedCertificate::issued()->sole();
+    $history = ['studentSchool' => $school->slug, 'issuedCertificate' => $issued->id];
+    $show = route('student.certificates.show', $history);
+    $this->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])->assertRedirect($show);
+    $this->assertDatabaseCount('issued_certificates', 1);
+    expect($issued->enrollment_id)->toBe($enrollment->id)
+        ->and($issued->getRawOriginal('issued_at'))->toBe('2026-12-10 15:00:00')
+        ->and($issued->start_date->toDateString())->toBe('2026-11-27');
+    $this->get($show)->assertOk()->assertSee('Baixar frente')->assertSee('Baixar verso')->assertSee($issued->verificationUrl());
+    $frontUrl = route('student.certificates.download', $history + ['side' => 'front']);
+    $front = $this->get($frontUrl)->assertOk()->assertDownload('certificado-frente.png')->getContent();
+    expect(decodeCertificateQr($front))->toBe($issued->verificationUrl());
+    $disk = schoolMediaDisk($course);
+    expect($disk->get($issued->front_image_path))->not->toStartWith("\x89PNG")
+        ->and(Crypt::decryptString($disk->get($issued->front_image_path)))->toBe($front);
+
+    $enrollment->forceFill(['status' => 'revoked'])->save();
+    $course->update(['title' => 'Curso renomeado', 'status' => 'archived']);
+    $course->school->update(['slug' => 'novo-nome-da-escola']);
+    $newHistory = array_replace($history, ['studentSchool' => 'novo-nome-da-escola']);
+    $this->get(route('student.courses', 'novo-nome-da-escola'))->assertOk()->assertSee('Certificados emitidos')->assertSee('Certificado de Gestão');
+    expect($this->get(route('student.certificates.download', $newHistory + ['side' => 'front']))->assertOk()->getContent())->toBe($front);
+    $this->get($issued->verificationUrl())->assertOk()->assertHeader('X-Robots-Tag', 'noindex, nofollow')
+        ->assertHeader('Cache-Control', 'no-store, private')->assertSee('João de Araújo')->assertSee('Certificado de Gestão')
+        ->assertDontSee('Curso renomeado')->assertDontSee('529.982.247-25')->assertDontSee('aluno@example.test')->assertDontSee('download');
+    $otherSchool = School::factory()->create();
+    $this->get(route('public.certificate.verify', ['schoolId' => $otherSchool->id, 'token' => $issued->verification_token]))->assertNotFound();
+    $this->get(route('public.certificate.verify', ['schoolId' => $school->id, 'token' => str_repeat('a', 64)]))->assertNotFound();
+    $school->update(['status' => 'inactive']);
+    $this->get($issued->verificationUrl())->assertOk()->assertSee('Certificado não verificável')->assertDontSee('João de Araújo');
+});
+
+test('name changes once with acknowledgment, and an unselected CPF is discarded', function (): void {
+    [$course, $certificate, $enrollment, $lead, $route] = issuanceFixture();
+    logInForCertificate($course->school);
+    $this->from($route('conference'))->post($route('name'), ['student_name' => 'João Araújo'])
+        ->assertSessionHasErrors('name_acknowledged');
+    $this->post($route('name'), ['student_name' => '  João   de Araújo ', 'name_acknowledged' => '1'])
+        ->assertRedirect($route('conference'));
+    $this->assertDatabaseCount('issued_certificates', 0);
+    $this->post($route('name'), ['student_name' => 'João Luiz de Araújo', 'name_acknowledged' => '1'])
+        ->assertRedirect($route('conference'));
+    $this->get($route('conference'))->assertOk()->assertSee('A alteração de nome já foi usada.');
+    $this->from($route('conference'))->post($route('name'), ['student_name' => 'João Araújo', 'name_acknowledged' => '1'])
+        ->assertSessionHasErrors('student_name');
+    expect($lead->fresh()->name)->toBe('João de Araújo');
+
+    $dates = ['start_date' => '2026-12-01', 'completion_date' => '2026-12-10'];
+    $this->from($route('conference'))->post($route('save'), ['show_cpf' => '1', 'cpf' => '111.111.111-11'] + $dates)
+        ->assertSessionHasErrors('cpf')->assertSessionMissing('_old_input.cpf');
+    $this->post($route('save'), ['show_cpf' => '1', 'cpf' => '52998224725'] + $dates)->assertRedirect();
+    $this->post($route('save'), ['cpf' => '52998224725'] + $dates)->assertRedirect();
+    $draft = IssuedCertificate::sole();
+    expect($draft->show_cpf)->toBeFalse()->and($draft->cpf)->toBeNull()
+        ->and($draft->student_name)->toBe('João Luiz de Araújo');
+});
+
+test('eligibility follows the union of plans and a changed reference or default date needs confirmation', function (): void {
+    [$course, $certificate, $first, $lead, $route] = issuanceFixture();
+    $school = $course->school;
+    $first->plan->update(['status' => 'inactive']);
+    $secondPlan = Plan::factory()->for($course)->active()->create();
+    $second = Enrollment::factory()->for($course)->for($secondPlan, 'plan')->for($lead)->create(['created_at' => '2026-12-05 09:00:00']);
+    logInForCertificate($school);
+
+    $this->get($route('conference'))->assertOk()->assertSee('2026-12-01');
+    $first->forceFill(['status' => 'revoked'])->save();
+    $this->get($route('conference'))->assertNotFound();
+    $certificate->plans()->attach($secondPlan, ['school_id' => $school->id, 'course_id' => $course->id]);
+    $revision = $this->get($route('conference'))->assertOk()->assertSee('2026-12-05')->viewData('revision');
+    $this->travel(1)->days();
+    $this->from($route('conference'))->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])->assertSessionHasErrors('certificate');
+    $this->from($route('conference'))->post($route('save'), ['start_date' => '2026-12-08', 'completion_date' => '2026-12-07'])
+        ->assertSessionHasErrors('start_date');
+    $this->from($route('conference'))->post($route('save'), ['start_date' => '2026-12-08', 'completion_date' => '2026-12-12'])
+        ->assertSessionHasErrors('completion_date');
+    $this->assertDatabaseCount('issued_certificates', 0);
+
+    $response = $this->get($route('conference'))->assertOk();
+    expect($response->viewData('completion'))->toBe('2026-12-11');
+    $revision = $response->viewData('revision');
+    $this->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])->assertRedirect();
+    expect(IssuedCertificate::issued()->sole()->enrollment_id)->toBe($second->id);
+    $this->post($route('name'), ['student_name' => 'Novo nome', 'name_acknowledged' => 1])->assertConflict();
+});
+
+test('a failed second image leaves the draft retryable and another student cannot download the result', function (): void {
+    [$course, $certificate, $enrollment, $lead, $route, , $storage] = issuanceFixture(back: true);
+    logInForCertificate($course->school);
+    $this->post($route('save'), ['start_date' => '2026-12-02', 'completion_date' => '2026-12-09'])->assertRedirect();
+    $revision = $this->get($route('conference'))->viewData('revision');
+    $settings = $course->school->storageSetting()->firstOrFail();
+    $real = schoolMediaDisk($course);
+    $failed = Mockery::mock(FilesystemAdapter::class);
+    $failed->shouldReceive('readStream')->andReturnUsing(fn (string $path) => $real->readStream($path));
+    $failed->shouldReceive('put')->once()->ordered()->andReturnUsing(fn (string $path, string $data, array $options) => $real->put($path, $data, $options));
+    $failed->shouldReceive('put')->once()->ordered()->andReturn(false);
+    $storage->replaceDisk($settings, $failed);
+    $this->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])
+        ->assertRedirect($route('conference'))->assertSessionHasErrors('certificate');
+    $draft = IssuedCertificate::sole();
+    expect($draft->status)->toBe('draft')->and($draft->front_image_path)->toBeNull()->and($draft->verification_token)->toBeNull();
+    $storage->replaceDisk($settings, $real);
+    $this->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])->assertRedirect();
+    $issued = IssuedCertificate::issued()->sole();
+    $this->post(route('student.logout', $course->school->slug));
+    $other = Enrollment::factory()->for($course)->for($enrollment->plan)->create()->lead;
+    $other->forceFill(['email' => 'outro@example.test', 'password' => Hash::make('Inicial123456')])->save();
+    logInForCertificate($course->school, 'outro@example.test');
+    $this->get(route('student.certificates.download', ['studentSchool' => $course->school->slug, 'issuedCertificate' => $issued->id, 'side' => 'front']))
+        ->assertNotFound();
+});
+
+test('admin validates, previews and copies encrypted templates separately from commercial images', function (): void {
+    [$course, $certificate, $enrollment, $lead, $route, $admin] = issuanceFixture(enable: false);
+    $writer = app(CourseRecordWriter::class);
+    $disk = schoolMediaDisk($course);
+    $draftTemplate = $certificate->template_front_path;
+    expect($certificate->issue_enabled)->toBeFalse()
+        ->and($disk->get($draftTemplate))->not->toStartWith("\x89PNG")
+        ->and(Crypt::decryptString($disk->get($draftTemplate)))->toBe(blankCertificatePng());
+    expect(fn () => $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => []], $certificate))
+        ->toThrow(ValidationException::class);
+    $invalid = array_replace(certificateMap(), ['qr_code' => ['page' => 'front', 'x' => 0.95, 'y' => 0.3, 'size' => 0.23]]);
+    expect(fn () => $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => $invalid], $certificate))
+        ->toThrow(ValidationException::class);
+    $certificate = $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => certificateMap()], $certificate);
+    $preview = $this->get(route('preview.certificate.test', [$course, $certificate, 'front']))->assertOk()->getContent();
+    expect(decodeCertificateQr($preview))->toContain('sem validade');
+    $this->assertDatabaseCount('issued_certificates', 0);
+
+    setAdminPanel();
+    Livewire::test(CertificatesRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
+        ->mountTableAction('edit', $certificate)->assertSet('mountedActions.0.name', 'edit')
+        ->assertTableActionDataSet(['issue_enabled' => true, 'layout_map' => certificateMap()]);
+    Livewire::test(IssuedCertificatesRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
+        ->assertSee('Nenhum certificado emitido');
+
+    $copyCourse = app(CourseDuplication::class)->duplicate($course);
+    $copy = $copyCourse->certificates()->sole();
+    expect($copy->status)->toBe('draft')->and($copy->issue_enabled)->toBeFalse()->and($copy->template_front_path)->not->toBe($draftTemplate)
+        ->and($disk->get($copy->template_front_path))->toBe($disk->get($draftTemplate));
+    $certificate = $writer->save($course, Certificate::class, [
+        'template_front_path' => UploadedFile::fake()->createWithContent('frente.png', blankCertificatePng()),
+    ], $certificate);
+    expect($certificate->issue_enabled)->toBeFalse()->and($certificate->layout_map)->toBe([]);
+});

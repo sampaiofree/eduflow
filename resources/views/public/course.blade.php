@@ -71,6 +71,12 @@
     @include('public.course-cover')
 @endif
 <main id="main-content" @class(['page-width', 'material-main' => $materialReader, 'pb-10' => $item?->type === 'video', 'pb-10 pt-4 md:pt-7' => !$materialReader && $isOfferTab && $compactPlans, 'pb-10 pt-7 md:pt-10' => !$materialReader && $item?->type !== 'video' && !($isOfferTab && $compactPlans)])>
+    @if($memberStudy)
+        <div class="mb-4 flex items-center justify-between gap-4 text-sm">
+            <a class="font-semibold text-brand-ink underline" href="{{ route('student.courses', $school->slug) }}">Meus Cursos</a>
+            <form method="POST" action="{{ route('student.logout', $school->slug) }}">@csrf<button type="submit" class="font-semibold underline">Sair</button></form>
+        </div>
+    @endif
     @if(!$item && !$isOfferTab)
         <div @class(['mb-7', 'course-hero-card' => $hasCourseCover, 'flex items-start justify-between gap-3' => !$hasCourseCover])>
             <div class="min-w-0 flex-1">
@@ -145,6 +151,8 @@
         <div class="empty-state"><h2>Planos</h2><p>Ative um plano para conferir este layout.</p></div>
     @elseif($tabs === [] && $preview)
         <div class="empty-state"><i data-lucide="book-open"></i><h2>Seu curso começa aqui</h2><p>Cadastre conteúdos ou ative um plano para conferir a página.</p></div>
+    @elseif($unavailableItem)
+        <div class="empty-state"><p>Conteúdo temporariamente indisponível.</p><a class="button-secondary" href="{{ $url($tab) }}">Voltar à lista</a></div>
     @elseif($item && $item->type === 'pdf')
         @if($item->material_format === 'images')
             @include('public.material-reader')
@@ -189,17 +197,21 @@
     @elseif($tab === 'planos')
         <section aria-labelledby="section-title" class="{{ $compactPlans ? 'mx-auto max-w-3xl' : '' }}">
             @include('public.offer-heading', ['title' => $planPageIntroduction['title'], 'compact' => $compactPlans])
-            @if(!$compactPlans && filled($planPageIntroduction['description']))
-                <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
-            @endif
-            @if($selectedCertificate)<p class="mb-5 rounded-xl border border-brand/20 bg-brand/5 p-4 text-sm text-brand-ink" role="status">Destacamos os planos que incluem <strong>{{ $selectedCertificate->title }}</strong>. Todas as opções continuam disponíveis.</p>@endif
-            <div @class(['grid items-start', 'gap-2' => $compactPlans, 'gap-5' => !$compactPlans, 'md:grid-cols-2' => !$compactPlans && $plans->count() > 1, 'xl:grid-cols-3' => !$compactPlans && $plans->count() > 2])>
-                @foreach($plans as $plan)
-                    @include('public.plan-card', ['plan' => $plan, 'compact' => $compactPlans])
-                @endforeach
-            </div>
-            @if($compactPlans && filled($planPageIntroduction['description']))
-                <p class="mt-4 text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
+            @if($plans->isEmpty())
+                <p class="empty-state mt-4">Este curso ainda não tem planos disponíveis.</p>
+            @else
+                @if(!$compactPlans && filled($planPageIntroduction['description']))
+                    <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
+                @endif
+                @if($selectedCertificate)<p class="mb-5 rounded-xl border border-brand/20 bg-brand/5 p-4 text-sm text-brand-ink" role="status">Destacamos os planos que incluem <strong>{{ $selectedCertificate->title }}</strong>. Todas as opções continuam disponíveis.</p>@endif
+                <div @class(['grid items-start', 'gap-2' => $compactPlans, 'gap-5' => !$compactPlans, 'md:grid-cols-2' => !$compactPlans && $plans->count() > 1, 'xl:grid-cols-3' => !$compactPlans && $plans->count() > 2])>
+                    @foreach($plans as $plan)
+                        @include('public.plan-card', ['plan' => $plan, 'compact' => $compactPlans])
+                    @endforeach
+                </div>
+                @if($compactPlans && filled($planPageIntroduction['description']))
+                    <p class="mt-4 text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
+                @endif
             @endif
         </section>
     @endif

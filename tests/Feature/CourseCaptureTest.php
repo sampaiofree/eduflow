@@ -45,7 +45,9 @@ test('capture hides offers and protected pages until registration and remembers 
     $this->get($reader)->assertOk()->assertDontSee('imageReader', false);
     $this->getJson($asset)->assertNotFound();
     $this->get($asset.'&download=1', ['Range' => 'bytes=0-7'])->assertNotFound();
-    $this->get($checkout)->assertNotFound();
+    $this->get(captureRoute($course, 'course', ['tab' => 'planos']))->assertOk()->assertSee('Oferta reservada')
+        ->assertSee($checkout)->assertDontSee('data-course-tab="planos"', false);
+    $this->get($checkout)->assertRedirect($plan->checkout_url);
     $registration = captureRoute($course, 'registration.store');
     $this->postJson($registration, ['name' => 'Visitante', 'whatsapp' => '0000'])->assertUnprocessable()->assertJsonValidationErrors('whatsapp');
     $this->postJson($registration, ['name' => 'Visitante', 'whatsapp' => '(62) 999577-2922'])->assertUnprocessable()->assertJsonValidationErrors('whatsapp');
@@ -60,7 +62,7 @@ test('capture hides offers and protected pages until registration and remembers 
     $cookie = $response->getCookie($cookieName);
     expect($cookie->isHttpOnly())->toBeTrue()->and($cookie->getPath())->toBe('/'.$course->school->slug.'/');
     $this->withCookie($cookieName, $cookie->getValue());
-    $this->get($list)->assertOk()->assertSee('Liberado pelo cadastro');
+    $this->get($list)->assertOk()->assertSee('Liberado pelo cadastro')->assertSee('data-course-tab="planos"', false);
     $this->get($reader)->assertOk()->assertSee('imageReader', false);
     $this->get($asset, ['Range' => 'bytes=0-7'])->assertOk()->assertHeader('Content-Type', 'image/webp');
     $this->get($checkout.'?utm_source=campanha')->assertRedirect('https://checkout.example.test/offer?fixed=one&utm_source=campanha#payment');
@@ -94,6 +96,37 @@ test('hybrid shows checkout with reserved materials and publication accepts the 
     $this->get($asset)->assertNotFound();
     $course->update(['capture_enabled' => false]);
     $this->get($asset)->assertOk();
+});
+
+test('public plans record visits and checkout clicks before registration', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $course->update(['capture_enabled' => true, 'offers_visibility' => 'after_register']);
+    Content::factory()->for($course)->freeVisual()->create(['access_level' => 'registered']);
+    $plan = Plan::factory()->for($course)->active()->create();
+    app(CoursePublishing::class)->publish($course);
+
+    $this->get(captureRoute($course, 'course', ['tab' => 'planos']))->assertOk()
+        ->assertSee('href="'.captureRoute($course, 'checkout', ['plan' => $plan->id]).'"', false);
+
+    foreach (['plans_view', 'checkout_click'] as $eventType) {
+        $this->postJson(captureRoute($course, 'tracking.store'), [
+            'session' => (string) Str::uuid(), 'event_id' => (string) Str::uuid(),
+            'event_type' => $eventType, 'subject' => $plan->id,
+        ])->assertNoContent();
+        $this->assertDatabaseHas('analytics_events', ['event_type' => $eventType, 'course_id' => $course->id]);
+    }
+});
+
+test('the public plans page remains accessible without active plans', function (): void {
+    $course = Course::factory()->create(['status' => 'published', 'capture_enabled' => true]);
+    $plans = captureRoute($course, 'course', ['tab' => 'planos']);
+    $this->get($plans)->assertOk()->assertSeeText('Este curso ainda não tem planos disponíveis.');
+
+    $inactive = Plan::factory()->for($course)->create(['name' => 'Plano inativo', 'checkout_url' => 'https://checkout.example.test/inativo']);
+
+    $this->get($plans)->assertOk()->assertDontSee('Plano inativo');
+    $this->get(captureRoute($course, 'checkout', ['plan' => $inactive->id]))->assertNotFound();
 });
 
 test('tracking waits for the configured choice and Meta receives only new lead jobs', function (): void {

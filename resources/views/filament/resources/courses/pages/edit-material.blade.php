@@ -34,7 +34,7 @@
 
         <fieldset :disabled="sending">{{ $this->form }}</fieldset>
 
-        @if(($data['material_format'] ?? null) === 'images' && ($data['access_level'] ?? null) !== 'paid')
+        @if(($data['material_format'] ?? null) === 'images')
             <section aria-labelledby="material-pages-title" class="space-y-4"
                 wire:loading.attr="inert" wire:target="sortPage,movePage,movePageToPosition,removePage,keepPage,save">
                 <h2 id="material-pages-title" class="text-lg font-semibold">Páginas da apostila</h2>

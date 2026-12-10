@@ -108,7 +108,7 @@ test('the showcase uses the same registration and commercial bars as study pages
             ->assertDontSee('aria-label="Oferta do curso"', false);
     }
     $checkout = showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout');
-    $this->get($checkout)->assertNotFound();
+    $this->get($checkout)->assertRedirect($plan->checkout_url);
     $registration = $this->postJson(showcaseUrl($course, route: 'public.registration.store'), [
         'name' => 'Visitante', 'whatsapp' => '11999999999',
     ])->assertOk();
@@ -122,7 +122,7 @@ test('the showcase uses the same registration and commercial bars as study pages
     $this->get($checkout)->assertRedirect($plan->checkout_url);
 });
 
-test('legacy mandatory registration does not block public lessons or bypass offer visibility', function (): void {
+test('legacy mandatory registration leaves public lessons and checkout accessible', function (): void {
     $course = Course::factory()->create([
         'status' => 'published', 'presentation_enabled' => true, 'registration_required' => true,
         'presentation_show_plans' => true, 'capture_enabled' => true,
@@ -132,8 +132,8 @@ test('legacy mandatory registration does not block public lessons or bypass offe
     $destination = ['tab' => 'aulas', 'content' => $lesson->id];
     $this->get(showcaseUrl($course, $destination))->assertOk();
     $this->get(showcaseUrl($course))->assertOk()->assertDontSee('Continuar sem cadastro');
-    $this->get(showcaseUrl($course, ['plan' => $plan->id], 'public.checkout'))->assertNotFound();
-    $this->get(showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout'))->assertNotFound();
+    $this->get(showcaseUrl($course, ['plan' => $plan->id], 'public.checkout'))->assertRedirect($plan->checkout_url);
+    $this->get(showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout'))->assertRedirect($plan->checkout_url);
 
     $registration = showcaseUrl($course, route: 'public.registration.store');
     $form = ['name' => 'Visitante', 'whatsapp' => '11999999999', 'session' => (string) Str::uuid()];

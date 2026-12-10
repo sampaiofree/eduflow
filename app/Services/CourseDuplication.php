@@ -22,7 +22,7 @@ class CourseDuplication
         try {
             return $storage->serialized($source->school_id, function () use ($source, $storage, $files, &$settings, &$created): Course {
                 $source = Course::lockForUpdate()->findOrFail($source->id);
-                $source->load(['modules', 'contents.pages', 'certificates', 'plans.certificates']);
+                $source->load(['modules', 'contents.pages', 'contents.plans', 'certificates', 'plans.certificates']);
                 $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token', 'presentation_testimonials']);
                 $copy->title = $source->title.' (cópia)';
                 $copy->title = Str::limit($copy->title, 255, '');
@@ -31,7 +31,7 @@ class CourseDuplication
                 $copy->cover_path = null;
                 $copy->requires_commercial_review = true;
                 $copy->save();
-                $copyFile = function (?string $path, bool $optional = false) use ($source, $copy, $files, $storage, &$settings, &$created): ?string {
+                $copyFile = function (?string $path, bool $optional = false, string $folder = 'copies') use ($source, $copy, $files, $storage, &$settings, &$created): ?string {
                     if (! $path) {
                         return null;
                     }
@@ -44,7 +44,7 @@ class CourseDuplication
                     if ($optional && ! $storage->perform(fn () => $disk->fileExists($path))) {
                         return null;
                     }
-                    $new = $files->prefix($copy).'copies/'.Str::uuid().'.'.pathinfo($path, PATHINFO_EXTENSION);
+                    $new = $files->prefix($copy).$folder.'/'.Str::uuid().'.'.pathinfo($path, PATHINFO_EXTENSION);
                     $created[] = $new;
                     if (! $storage->perform(fn () => $disk->copy($path, $new))) {
                         throw new MediaUnavailable;
@@ -55,6 +55,7 @@ class CourseDuplication
                 $moduleIds = [];
                 $certificateIds = [];
                 $planIds = [];
+                $contentCopies = [];
                 foreach ($source->modules as $module) {
                     $item = $module->replicate();
                     $item->course_id = $copy->id;
@@ -70,6 +71,7 @@ class CourseDuplication
                         $item->status = 'draft';
                     }
                     $item->save();
+                    $contentCopies[$content->id] = $item;
                     foreach ($content->pages as $page) {
                         $pageCopy = $page->replicate();
                         $pageCopy->image_path = $copyFile($page->image_path);
@@ -93,6 +95,12 @@ class CourseDuplication
 
                         return $image;
                     }, $certificate->modelImages());
+                    $item->issue_enabled = false;
+                    $item->template_front_path = $copyFile($certificate->template_front_path, folder: 'certificate-issuance/templates');
+                    $item->template_back_path = $copyFile($certificate->template_back_path, folder: 'certificate-issuance/templates');
+                    if ($item->template_front_path || $item->template_back_path) {
+                        $item->status = 'draft';
+                    }
                     $item->save();
                     $certificateIds[$certificate->id] = $item->id;
                 }
@@ -106,6 +114,15 @@ class CourseDuplication
                         $links[$certificateIds[$certificate->id]] = ['school_id' => $copy->school_id, 'course_id' => $copy->id];
                     }
                     $item->certificates()->sync($links);
+                }
+                foreach ($source->contents as $content) {
+                    $links = [];
+                    foreach ($content->plans as $plan) {
+                        if (isset($planIds[$plan->id])) {
+                            $links[$planIds[$plan->id]] = ['school_id' => $copy->school_id, 'course_id' => $copy->id];
+                        }
+                    }
+                    $contentCopies[$content->id]->plans()->sync($links);
                 }
                 $copy->cover_path = $copyFile($source->cover_path);
                 if ($copy->cover_path && $settings) {

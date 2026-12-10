@@ -57,8 +57,8 @@ class PublicTrackingController extends Controller
                 return $content?->type === ($data['event_type'] === 'pdf_open' ? 'pdf' : 'video') && $access->material($content, $record, $registered);
             })(),
             'certificate_click' => ($presentation ? $offers : true) && $record->certificates()->where('status', 'published')->whereHas('plans', fn ($plans) => $plans->where('status', 'active')->where('plans.course_id', $record->id))->whereKey($subject)->exists(),
-            'checkout_click' => $offers && $record->plans()->where('status', 'active')->whereNotNull('checkout_url')->whereKey($subject)->exists(),
-            'plans_view' => $offers && $record->plans()->where('status', 'active')->exists(),
+            'checkout_click' => $record->plans()->where('status', 'active')->whereNotNull('checkout_url')->whereKey($subject)->exists(),
+            'plans_view' => $record->plans()->where('status', 'active')->exists(),
             'registration_open' => $record->acceptsRegistration() && ! $registered,
             'presentation_view' => $presentation && $record->presentation_enabled,
             'study_enter' => ! $presentation && $record->presentation_enabled,
@@ -73,9 +73,6 @@ class PublicTrackingController extends Controller
     public function checkout(Request $request, CourseAccess $access, CourseTracking $tracking, string $school, string $course, string $plan): RedirectResponse
     {
         $record = $access->resolve($school, $course);
-        $registered = $access->leadId($request, $record) !== null;
-        $available = $access->offers($record, $registered);
-        abort_unless($available, 404, '', ['Cache-Control' => 'private, no-store']);
         $offer = $record->plans()->where('status', 'active')->whereKey($plan)->firstOrFail();
         $destination = $offer->checkout_url;
         $parts = parse_url($destination ?? '');

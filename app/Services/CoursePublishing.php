@@ -42,11 +42,11 @@ class CoursePublishing
         if ($published->isEmpty() && $active->isEmpty()) {
             $errors['status'] = 'Cadastre ao menos um conteúdo publicado ou plano ativo.';
         }
-        if ($published->contains('access_level', 'paid') && $active->isEmpty()) {
+        if ($published->contains('access_level', 'paid') && $active->isEmpty() && ! $course->plans()->whereHas('enrollments', fn ($query) => $query->where('status', 'active'))->exists()) {
             $errors['plans'] = 'Conteúdo premium publicado exige pelo menos um plano ativo.';
         }
         foreach ($published as $content) {
-            if ($publishing && $content->is_free && $content->type === 'pdf') {
+            if ($publishing && $content->type === 'pdf' && ($content->is_free || $content->material_format === 'images')) {
                 app(CourseRecordWriter::class)->validateRecord($content, true);
             }
             if ($content->is_free && $content->type === 'video' && ! app(VideoUrl::class)->embed($content->video_url)) {

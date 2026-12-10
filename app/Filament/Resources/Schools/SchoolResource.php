@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Schools;
 use App\Filament\Resources\Schools\Pages\CreateSchool;
 use App\Filament\Resources\Schools\Pages\EditSchool;
 use App\Filament\Resources\Schools\Pages\ListSchools;
+use App\Filament\Resources\Schools\Pages\ManageIntegrations;
 use App\Filament\Resources\Schools\Pages\ManageStorage;
 use App\Models\Course;
 use App\Models\School;
@@ -56,13 +57,13 @@ class SchoolResource extends Resource
             return $items;
         }
 
-        $storageRoute = static::getRouteBaseName().'.storage';
-        $storageIsActive = fn (): bool => original_request()->routeIs($storageRoute)
+        $recordPageIsActive = fn (string $page): bool => original_request()->routeIs(static::getRouteBaseName().'.'.$page)
             && (string) original_request()->route('record') === (string) $school->getRouteKey();
         $schoolRoutePattern = static::getNavigationItemActiveRoutePattern();
 
         foreach ($items as $item) {
-            $item->isActiveWhen(fn (): bool => original_request()->routeIs($schoolRoutePattern) && ! $storageIsActive());
+            $item->isActiveWhen(fn (): bool => original_request()->routeIs($schoolRoutePattern)
+                && ! $recordPageIsActive('storage') && ! $recordPageIsActive('integrations'));
         }
 
         return [
@@ -71,8 +72,14 @@ class SchoolResource extends Resource
                 ->icon(Heroicon::OutlinedCircleStack)
                 ->group(static::getNavigationGroup())
                 ->sort(static::getNavigationSort())
-                ->isActiveWhen($storageIsActive)
+                ->isActiveWhen(fn (): bool => $recordPageIsActive('storage'))
                 ->url(static::getUrl('storage', ['record' => $school])),
+            NavigationItem::make('Integrações')
+                ->icon(Heroicon::OutlinedPuzzlePiece)
+                ->group(static::getNavigationGroup())
+                ->sort(static::getNavigationSort())
+                ->isActiveWhen(fn (): bool => $recordPageIsActive('integrations'))
+                ->url(static::getUrl('integrations', ['record' => $school])),
         ];
     }
 
@@ -164,11 +171,17 @@ class SchoolResource extends Resource
 
     public static function getRecordSubNavigation(Page $page): array
     {
-        return $page->generateNavigationItems([EditSchool::class, ManageStorage::class]);
+        return $page->generateNavigationItems([EditSchool::class, ManageStorage::class, ManageIntegrations::class]);
     }
 
     public static function getPages(): array
     {
-        return ['index' => ListSchools::route('/'), 'create' => CreateSchool::route('/create'), 'edit' => EditSchool::route('/{record}/edit'), 'storage' => ManageStorage::route('/{record}/storage')];
+        return [
+            'index' => ListSchools::route('/'),
+            'create' => CreateSchool::route('/create'),
+            'edit' => EditSchool::route('/{record}/edit'),
+            'storage' => ManageStorage::route('/{record}/storage'),
+            'integrations' => ManageIntegrations::route('/{record}/integrations'),
+        ];
     }
 }

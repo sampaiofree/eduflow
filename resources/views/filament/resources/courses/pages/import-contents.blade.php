@@ -98,6 +98,7 @@
                                     <select wire:model="rows.{{ $index }}.access_level" class="mt-1 block w-full rounded-lg border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white">
                                         <option value="public">Público</option>
                                         <option value="registered">Após cadastro</option>
+                                        <option value="paid">Pago</option>
                                     </select>
                                 </label>
                             @else

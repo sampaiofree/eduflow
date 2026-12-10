@@ -8,10 +8,7 @@
 
 # Carregamento das apostilas em segundo plano (carregar pelo menso 5 paginas anets e depois da pagina atual de form assincrona
 
+# Nao bloquear pagina de planos mesmo se cadastro ativado
 
-
-# pagina de apresentaçao
-- margem a esquerda
-- Formulario aparente nao aparece
-- Botoes sobre, conteudo e certificados ruins
-- Botao fixo no rodape da pagina poderia ter icone e pulssante. cta entre as sessoes
+# Planos
+- Ao clicar no plano básico etc, mostrar uma mensagem da diferença de preço do plano atual para o proximo e mostrar o que ele vai receber de beneficios

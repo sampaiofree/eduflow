@@ -77,7 +77,8 @@ class CourseFiles
     /**
      * @param callable(
      *     callable(UploadedFile, string): string,
-     *     callable(UploadedFile|string, string, bool=): array{path: string, thumbnail: string, cover_variants: array{source: string, files: list<array{width: int, height: int, path: string}>}}
+     *     callable(UploadedFile|string, string, bool=): array{path: string, thumbnail: string, cover_variants: array{source: string, files: list<array{width: int, height: int, path: string}>}},
+     *     callable(Course, UploadedFile): string
      * ): mixed $operation
      */
     public function withUploads(Course|School $owner, callable $operation): mixed
@@ -157,7 +158,22 @@ class CourseFiles
                     }
                 };
 
-                return $operation($store, $optimize);
+                $storeCertificateTemplate = function (Course $course, UploadedFile $file) use ($schoolId, &$settings, &$paths): string {
+                    $media = app(CertificateMedia::class);
+                    $settings ??= $this->storage->requireSettings($schoolId);
+                    $bytes = $media->templateBytes($file);
+                    app(CertificateRenderer::class)->image($bytes);
+                    $path = $media->path($course, 'templates');
+                    $paths[] = $path;
+                    $media->write($settings, $path, $bytes);
+                    if ($file instanceof TemporaryUploadedFile) {
+                        $file->delete();
+                    }
+
+                    return $path;
+                };
+
+                return $operation($store, $optimize, $storeCertificateTemplate);
             });
         } catch (Throwable $exception) {
             if ($paths !== []) {

@@ -98,7 +98,7 @@ test('video preview reports the line of an invalid URL or missing title', functi
     ['| https://youtu.be/dQw4w9WgXcQ', 'Título inválido na linha 2.'],
 ]);
 
-test('confirmation revalidates video links and access before writing a batch', function (array $changes, string $field, string $message): void {
+test('confirmation revalidates video links and access before writing a batch', function (array $changes, string $field, ?string $message): void {
     [$course] = managedCourse();
     $rows = [array_replace(['title' => 'Aula', 'module_title' => 'Fundamentos', 'video_url' => 'https://youtu.be/dQw4w9WgXcQ', 'access_level' => 'public'], $changes)];
 
@@ -107,14 +107,16 @@ test('confirmation revalidates video links and access before writing a batch', f
         $this->fail('A importação deveria recusar os dados inválidos.');
     } catch (ValidationException $exception) {
         expect($exception->errors())->toHaveKey($field);
-        expect($exception->errors()[$field])->toContain($message);
+        if ($message !== null) {
+            expect($exception->errors()[$field])->toContain($message);
+        }
     }
 
     expect($course->contents()->count())->toBe(0);
     expect($course->modules()->count())->toBe(0);
 })->with([
     [['video_url' => 'https://example.com/video'], 'rows.0.video_url', 'Use uma URL HTTPS válida do YouTube ou Vimeo.'],
-    [['access_level' => 'paid'], 'rows.0.access_level', 'Aulas com URL devem ser públicas ou disponíveis após cadastro.'],
+    [['access_level' => 'unknown'], 'rows.0.access_level', null],
 ]);
 
 test('video imports are idempotent and reject changes to links access or description for a used token', function (array $changes): void {
@@ -199,4 +201,16 @@ test('confirmation rejects oversized descriptions before creating contents or mo
 
     expect($course->contents()->count())->toBe(0);
     expect($course->modules()->count())->toBe(0);
+});
+
+test('a valid paid video can be imported as a draft for later plan mapping', function (): void {
+    [$course] = managedCourse();
+    $url = 'https://youtu.be/dQw4w9WgXcQ';
+    app(ContentImport::class)->commit($course, 'video', [
+        ['title' => 'Aula paga', 'video_url' => $url, 'access_level' => 'paid'],
+    ], (string) Str::uuid());
+
+    $lesson = $course->contents()->sole();
+    expect($lesson->access_level)->toBe('paid')->and($lesson->video_url)->toBe($url)
+        ->and($lesson->status)->toBe('draft');
 });

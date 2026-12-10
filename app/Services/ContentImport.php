@@ -146,9 +146,6 @@ class ContentImport
                     throw ValidationException::withMessages(['rows.'.$index.'.video_url' => 'Use uma URL HTTPS válida do YouTube ou Vimeo.']);
                 }
                 $accessLevel = $row['access_level'] ?? 'public';
-                if (! in_array($accessLevel, ['public', 'registered'], true)) {
-                    throw ValidationException::withMessages(['rows.'.$index.'.access_level' => 'Aulas com URL devem ser públicas ou disponíveis após cadastro.']);
-                }
                 $normalized += ['video_url' => $videoUrl, 'access_level' => $accessLevel];
             }
 

@@ -7,6 +7,7 @@ use App\Filament\Concerns\ReportsDomainErrors;
 use App\Models\Certificate;
 use App\Models\Course;
 use App\Services\CourseFiles;
+use App\Services\CertificateMedia;
 use App\Services\CourseOrdering;
 use App\Services\CourseRecordWriter;
 use App\Services\SchoolStorage;
@@ -19,8 +20,11 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -75,7 +79,30 @@ class CertificatesRelationManager extends RelationManager
             Textarea::make('description')->label('Descrição')->maxLength(10000),
             Textarea::make('requirements')->label('Requisitos reais para obtenção')->maxLength(10000),
             Select::make('plan_ids')->label('Planos vinculados')->options(fn (): array => $this->getOwnerRecord()->plans()->orderBy('sort_order')->pluck('name', 'id')->all())->multiple()->searchable()->default([]),
+            Section::make('Emissão do certificado')->columnSpanFull()->schema([
+                Toggle::make('issue_enabled')->label('Habilitar emissão')->default(false),
+                $this->templateUpload('front', 'Imagem base da frente'),
+                $this->templateUpload('back', 'Imagem base do verso'),
+                ViewField::make('layout_map')->label('Posições dos campos')->default([])->view('filament.resources.courses.certificate-layout')
+                    ->columnSpanFull(),
+            ]),
         ]);
+    }
+
+    private function templateUpload(string $side, string $label): FileUpload
+    {
+        $attribute = 'template_'.$side.'_path';
+
+        return FileUpload::make($attribute)->label($label)->image()->acceptedFileTypes(CertificateMedia::TEMPLATE_MIMES)
+            ->helperText('Salve a arte para posicionar os campos. Trocar a arte desativa a emissão até revisar o mapa.')
+            ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))
+            ->disabled(fn (): bool => ! app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id))->saved()
+            ->getUploadedFileUsing(function (string $file, ?Certificate $record) use ($attribute, $side): ?array {
+                return $record?->$attribute === $file
+                    ? ['type' => 'image/png'] + app(CourseFiles::class)->previewFile($file, route('preview.certificate.template', [$this->getOwnerRecord(), $record->id, $side]))
+                    : null;
+            })
+            ->preventFilePathTampering(allowFilePathUsing: fn (string $file, ?Certificate $record): bool => $record?->$attribute === $file);
     }
 
     public function table(Table $table): Table

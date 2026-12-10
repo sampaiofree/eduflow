@@ -83,7 +83,7 @@ test('premium items lead to plans and cannot expose media', function (): void {
     $this->get(courseUrl($course, 'apostilas', $item->id))->assertRedirect(courseUrl($course, 'planos'));
     $this->get(assetUrl($course, 'pdf', $item->id))->assertNotFound();
 });
-test('converting a free booklet to premium removes public file access', function (): void {
+test('converting a free booklet to premium keeps pages and blocks the public EduFlow endpoint', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     Plan::factory()->for($course)->active()->create();
@@ -91,7 +91,7 @@ test('converting a free booklet to premium removes public file access', function
     app(CoursePublishing::class)->publish($course);
     $pageUrl = visualPageUrl($course, $pdf, $pdf->pages()->sole());
     app(CourseRecordWriter::class)->save($course, Content::class, ['access_level' => 'paid'], $pdf);
-    expect($pdf->pages()->exists())->toBeFalse();
+    expect($pdf->pages()->exists())->toBeTrue();
     $this->get($pageUrl)->assertNotFound();
 });
 test('the free video player includes other lessons and hides bottom navigation', function (): void {

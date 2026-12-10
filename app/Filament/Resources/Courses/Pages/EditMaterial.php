@@ -77,7 +77,7 @@ class EditMaterial extends Page
             ]),
         ])->all() ?? [];
         $this->initialOrder = $this->pages === [];
-        $this->form->fill($content ? $content->only(['title', 'access_level', 'description', 'status', 'module_id']) + ['material_format' => 'images'] : null);
+        $this->form->fill($content ? $content->only(['title', 'access_level', 'description', 'status', 'module_id']) + ['material_format' => 'images', 'plan_ids' => $content->plans()->pluck('plans.id')->all()] : null);
     }
 
     public function form(Schema $schema): Schema
@@ -87,10 +87,13 @@ class EditMaterial extends Page
             Select::make('module_id')->label('Módulo')->placeholder('Sem módulo')
                 ->options(fn (): array => $this->getRecord()->modules()->where('type', 'pdf')->orderBy('sort_order')->pluck('title', 'id')->all())->searchable(),
             Select::make('access_level')->label('Nível de acesso')->options(Content::LEVELS)->default('paid')->required()->live(),
+            Select::make('plan_ids')->label('Planos que liberam esta apostila')->multiple()->searchable()
+                ->options(fn (): array => $this->getRecord()->plans()->orderBy('name')->pluck('name', 'id')->all())
+                ->visible(fn (Get $get): bool => $get('access_level') === 'paid'),
             Select::make('status')->label('Status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
             Hidden::make('material_format')->default('images'),
             Checkbox::make('confirmFormatChange')->label('Confirmo a substituição do conteúdo atual da apostila.')
-                ->visible(fn (Get $get): bool => $get('access_level') !== 'paid' && $this->originalFormat !== null && $get('material_format') !== $this->originalFormat)
+                ->visible(fn (Get $get): bool => $this->originalFormat !== null && $get('material_format') !== $this->originalFormat)
                 ->accepted(),
             Textarea::make('description')->label('Descrição (opcional)')->maxLength(10000)->columnSpanFull(),
         ])->columns(2);
@@ -211,7 +214,7 @@ class EditMaterial extends Page
         $this->resetErrorBag();
         $data = $this->form->getState();
         $material = $this->material();
-        $isVisual = $data['access_level'] !== 'paid' && ($data['material_format'] ?? null) === 'images';
+        $isVisual = ($data['material_format'] ?? null) === 'images';
         if ($isVisual && array_filter($this->pages, fn (array $page): bool => isset($page['error']))) {
             throw ValidationException::withMessages(['pages' => 'Reenvie ou remova as imagens com erro antes de salvar.']);
         }
@@ -240,7 +243,7 @@ class EditMaterial extends Page
     private function authorizeVisual(): void
     {
         Gate::authorize('update', $this->getRecord());
-        abort_unless(($this->data['material_format'] ?? null) === 'images' && in_array($this->data['access_level'] ?? null, ['public', 'registered'], true), 422);
+        abort_unless(($this->data['material_format'] ?? null) === 'images' && in_array($this->data['access_level'] ?? null, array_keys(Content::LEVELS), true), 422);
     }
 
     private function pageIndex(?string $key): ?int

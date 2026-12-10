@@ -1,0 +1,171 @@
+<?php
+
+use App\Filament\Resources\Leads\Pages\ListLeads;
+use App\Filament\Resources\Leads\Pages\ViewLead;
+use App\Filament\Resources\Leads\RelationManagers\EnrollmentsRelationManager;
+use App\Jobs\SendEnrollmentNotice;
+use App\Models\Course;
+use App\Models\Enrollment;
+use App\Models\Lead;
+use App\Models\Plan;
+use App\Models\School;
+use App\Models\User;
+use App\Services\EnrollmentWriter;
+use App\Services\SchoolIntegrationConnections;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+
+function manualEnrollmentContext(): array
+{
+    $school = School::factory()->create();
+    $admin = User::factory()->hasAttached($school)->create();
+    $course = Course::factory()->create(['school_id' => $school->id, 'status' => 'published']);
+    $plan = Plan::factory()->active()->create(['course_id' => $course->id]);
+    test()->actingAs($admin);
+
+    return [$school, $admin, $course, $plan, [
+        'name' => 'Maria Silva', 'email' => 'Maria@example.test', 'whatsapp' => '(27) 99999-9999',
+        'course_id' => $course->id, 'plan_id' => $plan->id,
+    ]];
+}
+
+test('the panel enrolls a new student and displays the record in the contact history', function (): void {
+    Queue::fake();
+    setAdminPanel();
+    [$school, $admin, $course, $plan, $input] = manualEnrollmentContext();
+    Livewire::test(ListLeads::class)->callTableAction('enroll', data: $input)
+        ->assertHasNoActionErrors()->assertNotified('Matrícula confirmada');
+    $lead = Lead::sole();
+    $enrollment = Enrollment::sole();
+
+    expect($lead->email)->toBe('maria@example.test')
+        ->and($lead->school_id)->toBe($school->id)
+        ->and($lead->must_change_password)->toBeTrue()
+        ->and($lead->temporary_password_expires_at->isFuture())->toBeTrue()
+        ->and($lead->consent_recorded_at)->toBeNull()
+        ->and($lead->commercial_contact_allowed)->toBeFalse()
+        ->and($enrollment->plan_id)->toBe($plan->id);
+    Queue::assertPushed(SendEnrollmentNotice::class, 2);
+    $this->get(route('filament.admin.resources.leads.view', $lead))->assertOk()->assertSee($lead->name);
+    Livewire::test(EnrollmentsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
+        ->assertCanSeeTableRecords([$enrollment])->assertSee('Matrículas')
+        ->callTableAction('revoke', $enrollment);
+    expect($enrollment->refresh()->status)->toBe('revoked');
+});
+
+test('manual enrollment reuses captured identity and rejects conflicts and duplicates', function (): void {
+    Queue::fake();
+    [$school, $admin, $course, $plan, $input] = manualEnrollmentContext();
+    $captured = Lead::create([
+        'school_id' => $school->id, 'name' => 'Nome na captação', 'whatsapp_normalized' => '5527999999999',
+        'commercial_contact_allowed' => true, 'consent_recorded_at' => now(), 'notice_version' => 'referencia',
+    ]);
+    $service = app(EnrollmentWriter::class);
+    $enrollment = $service->create($admin, $input);
+    expect($enrollment->lead_id)->toBe($captured->id)
+        ->and($captured->refresh()->commercial_contact_allowed)->toBeTrue()
+        ->and($captured->notice_version)->toBe('referencia');
+    $passwordHash = $captured->password;
+    expect(fn () => $service->create($admin, $input))->toThrow(ValidationException::class);
+    expect(fn () => $service->create($admin, array_replace($input, ['email' => 'outra@example.test'])))->toThrow(ValidationException::class);
+    expect($captured->refresh()->password)->toBe($passwordHash);
+    $this->assertDatabaseCount('enrollments', 1);
+    Queue::assertPushed(SendEnrollmentNotice::class, 2);
+});
+
+test('administrators cannot enroll students in courses from another school', function (): void {
+    Queue::fake();
+    [$school, $admin, $course, $plan, $input] = manualEnrollmentContext();
+    $outside = Plan::factory()->active()->create(['course_id' => Course::factory()->create(['status' => 'published'])->id]);
+    expect(fn () => app(EnrollmentWriter::class)->create($admin, array_replace($input, [
+        'course_id' => $outside->course_id, 'plan_id' => $outside->id,
+    ])))->toThrow(ValidationException::class);
+    $this->assertDatabaseCount('leads', 0);
+    $this->assertDatabaseCount('enrollments', 0);
+    Queue::assertNothingPushed();
+});
+
+test('the first enrollment sends the same credential independently and later enrollments preserve the password', function (): void {
+    Queue::fake();
+    [$school, $admin, $course, $plan, $input] = manualEnrollmentContext();
+    $school->forceFill(['smtp_enabled' => true, 'chait_enabled' => true])->save();
+    $service = app(EnrollmentWriter::class);
+    $first = $service->create($admin, $input);
+    $nextPlan = Plan::factory()->active()->create(['course_id' => $course->id]);
+    $hash = $first->lead->password;
+    $second = $service->create($admin, array_replace($input, ['plan_id' => $nextPlan->id]));
+
+    $connections = Mockery::mock(SchoolIntegrationConnections::class);
+    $temporary = null;
+    $connections->shouldReceive('sendEmail')->twice()->andReturnUsing(function (School $sender, string $email, string $subject, string $body) use (&$temporary): void {
+        if (preg_match('/Senha temporária: (\S+)/', $body, $matches)) {
+            $temporary = $matches[1];
+
+            throw new RuntimeException;
+        }
+    });
+    $connections->shouldReceive('sendChait')->twice()->andReturnUsing(function (School $sender, array $payload) use (&$temporary): void {
+        if ($payload['event'] === 'student.enrolled') {
+            expect($payload['temporary_password'])->toBe($temporary);
+        } else {
+            expect($payload['event'])->toBe('student.enrollment_added')
+                ->and($payload)->not->toHaveKey('temporary_password');
+        }
+    });
+    foreach (Queue::pushed(SendEnrollmentNotice::class) as $job) {
+        $job->handle($connections);
+    }
+
+    expect(Hash::check($temporary, $hash))->toBeTrue()
+        ->and($second->lead->password)->toBe($hash)
+        ->and($first->refresh()->delivery['email']['status'])->toBe('failed')
+        ->and($first->delivery['chait']['status'])->toBe('accepted');
+});
+
+test('Meus Cursos keeps one course until its last active enrollment is revoked', function (): void {
+    Queue::fake();
+    [$school, $admin, $course, $plan, $input] = manualEnrollmentContext();
+    $service = app(EnrollmentWriter::class);
+    $first = $service->create($admin, $input);
+    $otherPlan = Plan::factory()->active()->create(['course_id' => $course->id]);
+    $second = $service->create($admin, array_replace($input, ['plan_id' => $otherPlan->id]));
+    $first->lead->forceFill([
+        'password' => Hash::make('DefinitivaSenha1'), 'must_change_password' => false, 'temporary_password_expires_at' => null,
+    ])->save();
+    $this->post(route('student.login', $school->slug), ['identifier' => $input['email'], 'password' => 'DefinitivaSenha1'])
+        ->assertRedirect(route('student.courses', $school->slug));
+    $url = route('student.courses', $school->slug);
+    $this->get($url)->assertOk()->assertViewHas('courses', fn ($courses): bool => $courses->modelKeys() === [$course->id]);
+    $service->changeStatus($admin, $first, false);
+    $this->get($url)->assertSee($course->title);
+    $otherPlan->update(['status' => 'inactive']);
+    $this->get($url)->assertSee($course->title);
+    $service->changeStatus($admin, $second, false);
+    $this->get($url)->assertDontSee($course->title);
+    $service->changeStatus($admin, $second, true);
+    $this->get($url)->assertSee($course->title);
+});
+
+test('reissuing access invalidates the earlier temporary credential and confirmation resend preserves a final password', function (): void {
+    Queue::fake();
+    [$school, $admin, $course, $plan, $input] = manualEnrollmentContext();
+    $service = app(EnrollmentWriter::class);
+    $enrollment = $service->create($admin, $input);
+    $lead = $enrollment->lead;
+    $original = $lead->password;
+
+    $service->resend($admin, $enrollment, true);
+    expect($lead->refresh()->password)->not->toBe($original);
+    $this->assertTrue($lead->must_change_password);
+    Queue::assertPushed(SendEnrollmentNotice::class, 4);
+
+    $lead->forceFill([
+        'password' => Hash::make('DefinitivaSenha1'), 'must_change_password' => false, 'temporary_password_expires_at' => null,
+    ])->save();
+    expect(fn () => $service->resend($admin, $enrollment, true))->toThrow(ValidationException::class);
+    $service->resend($admin, $enrollment, false);
+    expect(Hash::check('DefinitivaSenha1', $lead->fresh()->password))->toBeTrue();
+    Queue::assertPushed(SendEnrollmentNotice::class, 6);
+});

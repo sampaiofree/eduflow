@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Course;
+use App\Models\School;
 use App\Services\CourseAccess;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -15,6 +16,19 @@ class MaterialFailureController extends Controller
         $record = $access->resolve($school, $course);
         $item = $record->contents()->where('status', 'published')->where('type', 'pdf')->where('material_format', 'images')->findOrFail($content);
         abort_unless($access->material($item, $record, $access->leadId($request, $record) !== null), 404);
+
+        return $this->record($request, $record, $content);
+    }
+
+    public function memberFailure(Request $request, CourseAccess $access, School $studentSchool, string $course, int $content): Response
+    {
+        $lead = $access->member($request, $studentSchool);
+        abort_unless($lead, 404);
+        $record = $access->memberCourse($studentSchool, $course);
+        $plans = $access->memberPlans($lead, $record);
+        abort_if($plans === [], 404);
+        $item = $record->contents()->where('status', 'published')->where('type', 'pdf')->where('material_format', 'images')->findOrFail($content);
+        abort_unless($access->material($item, $record, true, $access->memberContentIds($record, $plans)), 404);
 
         return $this->record($request, $record, $content);
     }

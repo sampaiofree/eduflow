@@ -1,0 +1,332 @@
+<?php
+
+use App\Filament\Resources\Schools\Pages\ManageIntegrations;
+use App\Models\School;
+use App\Models\User;
+use App\Services\SchoolIntegrationConnections;
+use App\Services\SchoolIntegrationSettings;
+use Illuminate\Http\Client\Request;
+use Illuminate\Mail\Mailer;
+use Illuminate\Mail\Message;
+use Illuminate\Mail\SentMessage;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Livewire\Livewire;
+use Symfony\Component\Mailer\Exception\TransportException;
+use Symfony\Component\Mailer\Transport\Smtp\EsmtpTransport;
+use Symfony\Component\Mime\Email;
+
+function schoolSmtpConfiguration(): array
+{
+    return [
+        'smtp_enabled' => false,
+        'smtp_host' => 'smtp.example.test',
+        'smtp_port' => 587,
+        'smtp_encryption' => 'starttls',
+        'smtp_username' => 'mailer',
+        'mail_from_address' => 'school@example.test',
+        'mail_from_name' => 'Escola',
+    ];
+}
+
+function chaitIntegrationUrl(string $host = 'chait.example.test'): string
+{
+    return 'https://'.$host.'/webhooks/'.str_repeat('a', 64);
+}
+
+function integrationAdministrator(School $school): User
+{
+    setAdminPanel();
+    $admin = User::factory()->hasAttached($school)->create();
+    test()->actingAs($admin);
+
+    return $admin;
+}
+
+function resolveIntegrationDestination(string $host, array $addresses = ['8.8.8.8']): void
+{
+    $connections = Mockery::mock(SchoolIntegrationConnections::class, [app(SchoolIntegrationSettings::class)])
+        ->makePartial()
+        ->shouldAllowMockingProtectedMethods();
+    $connections->shouldReceive('resolveAddresses')->once()->with($host)->andReturn($addresses);
+    app()->instance(SchoolIntegrationConnections::class, $connections);
+}
+
+test('the administrator can save each channel independently with write-only credentials', function (): void {
+    $school = School::factory()->create();
+    integrationAdministrator($school);
+    Http::preventStrayRequests()->fake();
+    Mail::shouldReceive('build')->never();
+    $password = ' example-secret ';
+    $url = chaitIntegrationUrl();
+    $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->assertSee('E-mail (SMTP)')
+        ->assertSee('Webhook do Chait')
+        ->assertSet('smtpData.smtp_enabled', false)
+        ->assertSet('chaitData.chait_enabled', false);
+
+    $page->fillForm(schoolSmtpConfiguration(), 'smtpForm')
+        ->call('saveSmtp', $password)
+        ->assertHasNoErrors()
+        ->assertNotified('Configurações de e-mail salvas')
+        ->assertSet('hasSmtpPassword', true);
+
+    expect($school->refresh()->chait_webhook_url)->toBeNull();
+    $smtp = $school->getRawOriginal('smtp_password');
+
+    $page->fillForm(['chait_enabled' => true], 'chaitForm')
+        ->call('saveChait', $url)
+        ->assertHasNoErrors()
+        ->assertNotified('Configurações do Chait salvas')
+        ->assertSet('hasChaitUrl', true)
+        ->call('saveChait', '')
+        ->assertHasNoErrors();
+
+    $school->refresh();
+    expect($school->smtp_password)->toBe($password)
+        ->and($school->chait_webhook_url)->toBe($url)
+        ->and($smtp)->not->toContain(trim($password))
+        ->and($school->getRawOriginal('smtp_password'))->toBe($smtp)
+        ->and($school->getRawOriginal('chait_webhook_url'))->not->toContain($url)
+        ->and($school->toArray())->not->toHaveKeys(['smtp_password', 'chait_webhook_url']);
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->assertSee('Senha salva.')
+        ->assertSee('URL salva.')
+        ->assertDontSee(trim($password))
+        ->assertDontSee($url)
+        ->assertSet('smtpData', $school->only(SchoolIntegrationSettings::SMTP_FIELDS))
+        ->assertSet('chaitData', ['chait_enabled' => true]);
+    Http::assertNothingSent();
+});
+
+test('a saved password is kept for sender changes and must be reentered for credential scope changes', function (string $field, mixed $value): void {
+    $school = School::factory()->create();
+    $school->forceFill(schoolSmtpConfiguration() + ['smtp_password' => 'old-password'])->save();
+    integrationAdministrator($school);
+    $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
+
+    $page->set('smtpData.mail_from_name', 'Novo remetente')
+        ->call('saveSmtp')
+        ->assertHasNoErrors();
+    expect($school->refresh()->mail_from_name)->toBe('Novo remetente')
+        ->and($school->smtp_password)->toBe('old-password');
+
+    $page->set('smtpData.'.$field, $value)
+        ->call('saveSmtp')
+        ->assertHasErrors('smtpData.smtp_password');
+    expect($school->refresh()->getAttribute($field))->toBe(schoolSmtpConfiguration()[$field]);
+
+    $page->call('saveSmtp', 'new-password')->assertHasNoErrors();
+    expect($school->refresh()->getAttribute($field))->toBe($value)
+        ->and($school->smtp_password)->toBe('new-password');
+})->with([
+    ['smtp_host', 'mail.example.test'],
+    ['smtp_port', 465],
+    ['smtp_encryption', 'tls'],
+    ['smtp_username', 'another-mailer'],
+]);
+
+test('enabling incomplete integrations or submitting an invalid webhook does not change the school', function (): void {
+    $school = School::factory()->create();
+    integrationAdministrator($school);
+
+    $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->set('smtpData.smtp_enabled', true)
+        ->call('saveSmtp')
+        ->assertHasErrors(['smtpData.smtp_host', 'smtpData.smtp_password'])
+        ->set('chaitData.chait_enabled', true)
+        ->call('saveChait')
+        ->assertHasErrors('chaitData.chait_webhook_url');
+
+    $page->call('saveChait', chaitIntegrationUrl().'?key=secret')
+        ->assertHasErrors('chaitData.chait_webhook_url')
+        ->assertDontSee('key=secret');
+
+    expect($school->refresh()->smtp_enabled)->toBeFalse()
+        ->and($school->chait_enabled)->toBeFalse()
+        ->and($school->chait_webhook_url)->toBeNull();
+});
+
+test('opening, saving and testing integrations requires access to the currently selected school', function (): void {
+    $school = School::factory()->create();
+    $other = School::factory()->create();
+    $admin = integrationAdministrator($school);
+    $route = 'filament.admin.resources.schools.integrations';
+    $this->get(route($route, $other))->assertNotFound();
+    $this->get(route($route, $school))->assertOk()->assertSee('Testar webhook');
+
+    $admin->schools()->attach($other);
+    session(['school_context_id' => $school->id]);
+    $savePage = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
+    $testPage = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
+    session(['school_context_id' => $other->id]);
+    Http::preventStrayRequests()->fake();
+
+    $savePage->call('saveChait', chaitIntegrationUrl())->assertForbidden();
+    $testPage->call('mountAction', 'testChait')->assertForbidden();
+    Http::assertNothingSent();
+    expect($school->fresh()->chait_webhook_url)->toBeNull();
+});
+
+test('the SMTP test uses saved settings, pins the public address and preserves the TLS hostname', function (): void {
+    config(['eduflow.integrations.smtp_endpoints' => ['smtp.example.test:587']]);
+    resolveIntegrationDestination('smtp.example.test');
+    $school = School::factory()->create();
+    $school->forceFill(schoolSmtpConfiguration() + ['smtp_password' => 'stored-secret'])->save();
+    integrationAdministrator($school);
+
+    $transport = new EsmtpTransport;
+    $mailer = Mockery::mock(Mailer::class);
+    $mailer->shouldReceive('getSymfonyTransport')->andReturn($transport);
+    $mailer->shouldReceive('raw')->once()->withArgs(function (string $body, Closure $configure): bool {
+        $message = new Email;
+        $configure(new Message($message));
+
+        expect($message->getTo()[0]->getAddress())->toBe('qa@example.test')
+            ->and($message->getFrom()[0]->getAddress())->toBe('school@example.test')
+            ->and($message->getFrom()[0]->getName())->toBe('Escola')
+            ->and($body)->not->toContain('stored-secret');
+
+        return true;
+    })->andReturn(Mockery::mock(SentMessage::class));
+    Mail::shouldReceive('build')->once()->with(Mockery::on(fn (array $config): bool => $config['host'] === 'smtp.example.test'
+        && $config['port'] === 587 && $config['password'] === 'stored-secret'
+        && $config['scheme'] === 'smtp' && $config['require_tls'] === true))->andReturn($mailer);
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->set('smtpData.smtp_host', 'unsaved.example.test')
+        ->callAction('testSmtp', data: ['recipient' => 'qa@example.test'])
+        ->assertNotified('E-mail de teste aceito pelo servidor SMTP')
+        ->assertDontSee('stored-secret');
+
+    expect($school->refresh()->smtp_host)->toBe('smtp.example.test')
+        ->and($transport->getStream()->getHost())->toBe('8.8.8.8')
+        ->and($transport->getStream()->isTLS())->toBeFalse()
+        ->and($transport->getStream()->getStreamOptions()['ssl'])->toMatchArray([
+            'peer_name' => 'smtp.example.test', 'verify_peer' => true, 'verify_peer_name' => true,
+        ]);
+});
+
+test('a rejected SMTP test reports a sanitized error and preserves the saved configuration', function (): void {
+    config(['eduflow.integrations.smtp_endpoints' => ['smtp.example.test:587']]);
+    resolveIntegrationDestination('smtp.example.test');
+    $school = School::factory()->create();
+    $school->forceFill(schoolSmtpConfiguration() + ['smtp_password' => 'stored-secret'])->save();
+    integrationAdministrator($school);
+    Log::spy();
+
+    $mailer = Mockery::mock(Mailer::class);
+    $mailer->shouldReceive('getSymfonyTransport')->andReturn(new EsmtpTransport);
+    $mailer->shouldReceive('raw')->once()->andThrow(new TransportException('Provider response with stored-secret'));
+    Mail::shouldReceive('build')->once()->andReturn($mailer);
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->callAction('testSmtp', data: ['recipient' => 'qa@example.test'])
+        ->assertNotified('Teste não concluído')
+        ->assertDontSee('stored-secret');
+
+    Log::shouldHaveReceived('notice')->once()->with('Falha no teste de e-mail da escola', ['school_id' => $school->id]);
+    expect($school->fresh()->smtp_password)->toBe('stored-secret');
+});
+
+test('SMTP refuses an unapproved port before building a mailer', function (): void {
+    config(['eduflow.integrations.smtp_endpoints' => ['smtp.example.test:465']]);
+    $school = School::factory()->create();
+    $school->forceFill(schoolSmtpConfiguration() + ['smtp_password' => 'stored-secret'])->save();
+    integrationAdministrator($school);
+    Mail::shouldReceive('build')->never();
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->callAction('testSmtp', data: ['recipient' => 'qa@example.test'])
+        ->assertNotified('Teste não concluído');
+});
+
+test('the Chait test posts a fixture without contact data to the saved webhook while disabled', function (): void {
+    config(['eduflow.integrations.chait_hosts' => ['chait.example.test']]);
+    resolveIntegrationDestination('chait.example.test');
+    $url = chaitIntegrationUrl();
+    $school = School::factory()->create();
+    $school->forceFill(['chait_webhook_url' => $url])->save();
+    integrationAdministrator($school);
+    Http::preventStrayRequests()->fake([$url => function (Request $request, array $options) {
+        expect($options['curl'][CURLOPT_RESOLVE])->toBe(['chait.example.test:443:8.8.8.8'])
+            ->and($options['allow_redirects'])->toBeFalse()
+            ->and($options['verify'])->toBeTrue()
+            ->and($options['proxy'])->toBe('');
+
+        return Http::response(['status' => 'received']);
+    }]);
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->callAction('testChait')
+        ->assertNotified('Evento de teste recebido pelo Chait')
+        ->assertDontSee($url);
+
+    Http::assertSent(fn (Request $request): bool => $request->url() === $url && $request->method() === 'POST'
+        && $request->data() === ['event' => 'student.password_reset', 'event_id' => 'simulacao', 'whatsapp' => 'telefone-ficticio', 'code' => '000000', 'expires_in_minutes' => 10] && ! $request->hasHeader('Authorization'));
+    expect($school->fresh()->chait_enabled)->toBeFalse();
+});
+
+test('the Chait test rejects an active webhook response and redirects without retrying', function (int $status, array $body): void {
+    config(['eduflow.integrations.chait_hosts' => ['chait.example.test']]);
+    resolveIntegrationDestination('chait.example.test');
+    $url = chaitIntegrationUrl();
+    $school = School::factory()->create();
+    $school->forceFill(['chait_webhook_url' => $url])->save();
+    integrationAdministrator($school);
+    Http::preventStrayRequests()->fake([$url => Http::response($body, $status, ['Location' => 'https://elsewhere.example.test'])]);
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->callAction('testChait')
+        ->assertNotified('Teste não concluído')
+        ->assertDontSee($url);
+    Http::assertSentCount(1);
+})->with([
+    [302, []],
+    [200, ['status' => 'processed']],
+    [422, ['code' => 'invalid_phone']],
+]);
+
+test('the Chait test blocks unauthorized and nonpublic destinations before connecting', function (array $allowed, ?array $addresses): void {
+    config(['eduflow.integrations.chait_hosts' => $allowed]);
+    if ($addresses !== null) {
+        resolveIntegrationDestination('chait.example.test', $addresses);
+    }
+    $school = School::factory()->create();
+    $school->forceFill(['chait_webhook_url' => chaitIntegrationUrl()])->save();
+    integrationAdministrator($school);
+    Http::preventStrayRequests()->fake();
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->callAction('testChait')
+        ->assertNotified('Teste não concluído');
+    Http::assertNothingSent();
+})->with([
+    'unapproved host' => [[], null],
+    'mixed public and private addresses' => [['chait.example.test'], ['8.8.8.8', '192.168.1.50']],
+    'metadata' => [['chait.example.test'], ['169.254.169.254']],
+    'IPv6 loopback' => [['chait.example.test'], ['::1']],
+    'multicast' => [['chait.example.test'], ['224.0.0.1']],
+]);
+
+test('a school can run at most three webhook tests per minute', function (): void {
+    config(['eduflow.integrations.chait_hosts' => ['chait.example.test']]);
+    $url = chaitIntegrationUrl();
+    $school = School::factory()->create();
+    $school->forceFill(['chait_webhook_url' => $url])->save();
+    integrationAdministrator($school);
+    $connections = Mockery::mock(SchoolIntegrationConnections::class, [app(SchoolIntegrationSettings::class)])
+        ->makePartial()->shouldAllowMockingProtectedMethods();
+    $connections->shouldReceive('resolveAddresses')->times(3)->with('chait.example.test')->andReturn(['8.8.8.8']);
+    app()->instance(SchoolIntegrationConnections::class, $connections);
+    Http::preventStrayRequests()->fake([$url => Http::response(['status' => 'received'])]);
+
+    $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
+    for ($attempt = 0; $attempt < 3; $attempt++) {
+        $page->callAction('testChait')->assertNotified('Evento de teste recebido pelo Chait');
+    }
+    $page->callAction('testChait')->assertNotified('Teste não concluído');
+    Http::assertSentCount(3);
+});

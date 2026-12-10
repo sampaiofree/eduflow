@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\Lead;
 use App\Models\User;
 
 return [
@@ -38,6 +39,7 @@ return [
     */
 
     'guards' => [
+        'student' => ['driver' => 'session', 'provider' => 'leads'],
         'web' => [
             'driver' => 'session',
             'provider' => 'users',
@@ -62,6 +64,7 @@ return [
     */
 
     'providers' => [
+        'leads' => ['driver' => 'eloquent', 'model' => Lead::class],
         'users' => [
             'driver' => 'eloquent',
             'model' => env('AUTH_MODEL', User::class),

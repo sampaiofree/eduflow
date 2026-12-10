@@ -9,7 +9,7 @@
     }
     $current = $currentItem?->id === $contentRow->id;
     $classes = 'content-row w-full text-left'.($current ? ' current-content' : '');
-    $unavailable = $contentRow->type === 'pdf' && !$paid && $contentRow->material_format !== 'images';
+    $unavailable = (($memberStudy ?? false) && $available && $materialUnavailable($contentRow)) || ($contentRow->type === 'pdf' && !$paid && $contentRow->material_format !== 'images');
 @endphp
 @if($readOnly)
     <div class="{{ $classes }}">

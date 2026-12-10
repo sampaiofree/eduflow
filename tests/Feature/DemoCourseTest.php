@@ -88,7 +88,8 @@ test('the editor can enable checkout for one converted plan after migration inac
 
     expect($course->plans()->pluck('checkout_url', 'id')->all())->toBe([$basic->id => null, $professional->id => null, $complete->id => null]);
     $course->plans()->update(['status' => 'inactive']);
-    $this->get($url)->assertNotFound();
+    $this->get($url)->assertOk()->assertSeeText('Este curso ainda não tem planos disponíveis.')
+        ->assertDontSee($basic->name)->assertDontSee($professional->name)->assertDontSee($complete->name);
 
     $this->actingAs(User::factory()->create(['is_superadmin' => true]));
     setAdminPanel();
@@ -96,7 +97,8 @@ test('the editor can enable checkout for one converted plan after migration inac
         ->callTableAction(EditAction::class, $professional->fresh(), data: ['checkout_url' => $checkout, 'delivery_info' => 'Entrega na plataforma externa.', 'status' => 'active'])
         ->assertHasNoTableActionErrors();
 
-    $this->get($url)->assertOk()->assertDontSee($basic->name)->assertDontSee($complete->name)
+    $this->get($url)->assertOk()->assertDontSeeText('Este curso ainda não tem planos disponíveis.')
+        ->assertDontSee($basic->name)->assertDontSee($complete->name)
         ->assertSee('href="'.route('public.checkout', [$course->school->slug, $course->slug, $professional->id]).'"', false)->assertDontSee('Compra indisponível');
 });
 

@@ -42,6 +42,11 @@ class PublicAssetController extends Controller
         return $this->fileResponse($request, $record->setRelation('school', $schoolModel), $kind, (int) $id, false);
     }
 
+    public function studentSchoolLogo(Request $request, School $studentSchool): Response
+    {
+        return $this->deliver($request, $studentSchool->id, $studentSchool->logo_path, $this->files->prefix($studentSchool));
+    }
+
     public function previewSchoolLogo(Request $request, School $school): Response
     {
         abort_unless($request->user()?->can('update', $school), 404);
@@ -56,11 +61,37 @@ class PublicAssetController extends Controller
         return $this->fileResponse($request, $course, $kind, (int) $id, true);
     }
 
+    public function memberCertificateModel(Request $request, School $studentSchool, string $course, int $certificate): Response
+    {
+        $access = app(CourseAccess::class);
+        $lead = $access->member($request, $studentSchool) ?? abort(404);
+        $record = $access->memberCourse($studentSchool, $course);
+        $plans = $access->memberPlans($lead, $record);
+        $cert = $record->certificates()->where('school_id', $studentSchool->id)->where('status', 'published')->findOrFail($certificate);
+        abort_unless($plans !== [] && (in_array($cert->id, $access->memberCertificateIds($record, $plans), true)
+            || $cert->plans()->where('status', 'active')->exists()
+            || $cert->issuedCertificates()->issued()->where('school_id', $studentSchool->id)->where('lead_id', $lead->id)->exists()), 404);
+
+        return $this->fileResponse($request, $record, 'certificate', $certificate, true);
+    }
+
     public function publicMaterialPage(Request $request, string $school, string $course, string $content, string $page): Response
     {
         $record = app(CourseAccess::class)->resolve($school, $course);
 
         return $this->materialPage($request, $record, (int) $content, (int) $page, false);
+    }
+
+    public function memberMaterialPage(Request $request, School $studentSchool, string $course, string $content, string $page): Response
+    {
+        $access = app(CourseAccess::class);
+        $lead = $access->member($request, $studentSchool);
+        abort_unless($lead, 404, '', self::RESPONSE_HEADERS);
+        $record = $access->memberCourse($studentSchool, $course);
+        $plans = $access->memberPlans($lead, $record);
+        abort_if($plans === [], 404, '', self::RESPONSE_HEADERS);
+
+        return $this->materialPage($request, $record, (int) $content, (int) $page, false, $access->memberContentIds($record, $plans));
     }
 
     public function previewMaterialPage(Request $request, Course $course, string $content, string $page): Response
@@ -79,9 +110,9 @@ class PublicAssetController extends Controller
         return $this->webp($request, $course, $pages->previewPath($course, $token));
     }
 
-    private function materialPage(Request $request, Course $course, int $content, int $page, bool $preview): Response
+    private function materialPage(Request $request, Course $course, int $content, int $page, bool $preview, ?array $paidContentIds = null): Response
     {
-        $material = $this->material($request, $course, $content, 'images', $preview);
+        $material = $this->material($request, $course, $content, 'images', $preview, $paidContentIds);
         $record = $material->pages()->whereKey($page)->where('school_id', $course->school_id)->first();
         $size = $request->query('tamanho');
         if ($size === 'leitura' && $record?->reading_path !== null) {
@@ -97,10 +128,10 @@ class PublicAssetController extends Controller
         return $this->webp($request, $course, $path);
     }
 
-    private function material(Request $request, Course $course, int $id, string $format, bool $preview): Content
+    private function material(Request $request, Course $course, int $id, string $format, bool $preview, ?array $paidContentIds = null): Content
     {
         $query = $course->contents()->whereKey($id)->where('school_id', $course->school_id)
-            ->where('type', 'pdf')->where('material_format', $format)->where('access_level', '!=', 'paid');
+            ->where('type', 'pdf')->where('material_format', $format);
         if (! $preview) {
             $query->where('status', 'published');
         }
@@ -108,7 +139,7 @@ class PublicAssetController extends Controller
         $version = $request->query('v');
         abort_unless($item && is_string($version) && $version === (string) $item->file_version, 404, '', self::RESPONSE_HEADERS);
         $access = app(CourseAccess::class);
-        abort_unless($preview || $access->material($item, $course, $access->leadId($request, $course) !== null), 404, '', self::RESPONSE_HEADERS);
+        abort_unless($preview || $access->material($item, $course, $paidContentIds !== null || $access->leadId($request, $course) !== null, $paidContentIds ?? []), 404, '', self::RESPONSE_HEADERS);
 
         return $item;
     }

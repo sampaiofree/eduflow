@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['school_id', 'course_id', 'module_id', 'type', 'title', 'description', 'is_free', 'access_level', 'status', 'sort_order', 'pdf_path', 'material_format', 'file_version', 'video_url'])]
@@ -42,6 +43,11 @@ class Content extends CourseRecord
     public function module(): BelongsTo
     {
         return $this->belongsTo(Module::class);
+    }
+
+    public function plans(): BelongsToMany
+    {
+        return $this->belongsToMany(Plan::class)->withPivot(['school_id', 'course_id']);
     }
 
     public function pages(): HasMany

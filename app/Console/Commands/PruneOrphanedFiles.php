@@ -6,6 +6,7 @@ use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\ContentPage;
 use App\Models\Course;
+use App\Models\IssuedCertificate;
 use App\Models\School;
 use App\Models\SchoolStorageSetting;
 use App\Services\MediaUnavailable;
@@ -86,7 +87,7 @@ class PruneOrphanedFiles extends Command
 
     private function isReferenced(int $schoolId, string $path): bool
     {
-        $certificateImageColumns = ['model_image_path'];
+        $certificateImageColumns = ['model_image_path', 'template_front_path', 'template_back_path'];
         for ($position = 0; $position < Certificate::MAX_MODEL_IMAGES; $position++) {
             $certificateImageColumns[] = "model_images->[{$position}]->path";
             $certificateImageColumns[] = "model_images->[{$position}]->thumbnail";
@@ -98,6 +99,7 @@ class PruneOrphanedFiles extends Command
             || Course::where('school_id', $schoolId)->whereAny(['cover_path', 'cover_variants->files[0]->path', 'cover_variants->files[1]->path', 'cover_variants->files[2]->path', ...$testimonialPhotos], '=', $path)->exists()
             || Content::where('school_id', $schoolId)->where('pdf_path', $path)->exists()
             || ContentPage::where('school_id', $schoolId)->whereAny(['image_path', 'thumbnail_path', 'reading_path'], '=', $path)->exists()
-            || Certificate::where('school_id', $schoolId)->whereAny($certificateImageColumns, '=', $path)->exists();
+            || Certificate::where('school_id', $schoolId)->whereAny($certificateImageColumns, '=', $path)->exists()
+            || IssuedCertificate::where('school_id', $schoolId)->issued()->whereAny(['front_image_path', 'back_image_path'], '=', $path)->exists();
     }
 }

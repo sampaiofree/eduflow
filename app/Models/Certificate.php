@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable(['school_id', 'course_id', 'title', 'hours', 'model_image_path', 'model_images', 'description', 'requirements', 'status', 'sort_order'])]
 class Certificate extends CourseRecord
@@ -15,17 +16,22 @@ class Certificate extends CourseRecord
 
     public const int MAX_IMAGE_LABEL_LENGTH = 60;
 
-    protected $attributes = ['status' => 'draft', 'sort_order' => 0];
+    protected $attributes = ['status' => 'draft', 'sort_order' => 0, 'issue_enabled' => false];
 
     protected function casts(): array
     {
-        return ['hours' => 'integer', 'model_images' => 'array'];
+        return ['hours' => 'integer', 'model_images' => 'array', 'issue_enabled' => 'boolean', 'layout_map' => 'array'];
     }
 
     /** @return list<array{path: string, label?: ?string, thumbnail?: string}> */
     public function modelImages(): array
     {
         return $this->model_images ?? ($this->model_image_path ? [['path' => $this->model_image_path, 'label' => null]] : []);
+    }
+
+    public function issuedCertificates(): HasMany
+    {
+        return $this->hasMany(IssuedCertificate::class);
     }
 
     public function plans(): BelongsToMany

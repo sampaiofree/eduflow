@@ -3,14 +3,24 @@
 namespace App\Filament\Resources\Leads;
 
 use App\Filament\Resources\Leads\Pages\ListLeads;
+use App\Filament\Resources\Leads\Pages\ViewLead;
+use App\Filament\Resources\Leads\RelationManagers\EnrollmentsRelationManager;
+use App\Filament\Resources\Leads\RelationManagers\IssuedCertificatesRelationManager;
 use App\Models\Lead;
+use App\Models\Plan;
 use App\Services\CourseTracking;
+use App\Services\EnrollmentWriter;
 use App\Services\SchoolContext;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
@@ -21,6 +31,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class LeadResource extends Resource
@@ -66,11 +77,13 @@ class LeadResource extends Resource
                 ->when($data['campaign'] ?? null, fn (Builder $leads, string $campaign) => $leads->where('attribution->utm_campaign', $campaign))),
             TernaryFilter::make('commercial_contact_allowed')->label('Contato autorizado'),
         ])->recordActions([
+            Action::make('enrollments')->label('Matrículas')->url(fn (Lead $record): string => self::getUrl('view', ['record' => $record])),
             Action::make('whatsapp')->label('Abrir WhatsApp')->openUrlInNewTab()
                 ->visible(fn (Lead $record): bool => $record->commercial_contact_allowed && Gate::allows('view', $record))
                 ->url(fn (Lead $record): ?string => $record->commercial_contact_allowed && Gate::allows('view', $record)
                     ? 'https://wa.me/'.$record->whatsapp_normalized : null),
         ])->headerActions([
+            self::enrollAction(),
             Action::make('csv')->label('Exportar CSV')->visible(fn (): bool => app(SchoolContext::class)->current() !== null)
                 ->action(fn (ListLeads $livewire): StreamedResponse => self::export($livewire)),
         ])->emptyStateHeading('Nenhum lead encontrado');
@@ -102,8 +115,53 @@ class LeadResource extends Resource
         }, 'leads.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
     }
 
+    public static function enrollAction(): Action
+    {
+        return Action::make('enroll')->label('Matricular aluno')
+            ->visible(fn (): bool => app(SchoolContext::class)->current()?->status === 'active')
+            ->modalDescription('Confirme que a compra foi validada antes de registrar a matrícula.')
+            ->modalSubmitActionLabel('Confirmar matrícula')
+            ->fillForm(fn (?Lead $record): array => $record ? [
+                'name' => $record->name, 'email' => $record->email, 'whatsapp' => '+'.$record->whatsapp_normalized,
+            ] : [])
+            ->schema([
+                TextInput::make('name')->label('Nome do aluno')->required()->maxLength(255),
+                TextInput::make('email')->label('E-mail')->email()->required()->maxLength(255),
+                TextInput::make('whatsapp')->label('WhatsApp')->tel()->required()->maxLength(40),
+                Select::make('course_id')->label('Curso')->required()->live()
+                    ->afterStateUpdated(fn ($set) => $set('plan_id', null))
+                    ->options(fn (): array => app(SchoolContext::class)->current()?->courses()->publiclyVisible()->orderBy('title')->pluck('title', 'id')->all() ?? []),
+                Select::make('plan_id')->label('Plano')->required()
+                    ->options(fn (Get $get): array => Plan::where('school_id', app(SchoolContext::class)->current()?->id)
+                        ->where('course_id', $get('course_id'))->where('status', 'active')->orderBy('name')->pluck('name', 'id')->all()),
+            ])
+            ->action(function (array $data, Action $action, ?Lead $record): void {
+                try {
+                    app(EnrollmentWriter::class)->create(auth()->user(), $data, $record);
+                } catch (ValidationException $exception) {
+                    Notification::make()->title('Confira os dados da matrícula')->body($exception->validator->errors()->first())->danger()->send();
+                    $action->halt();
+                }
+                Notification::make()->title('Matrícula confirmada')->success()->send();
+            });
+    }
+
+    public static function infolist(Schema $schema): Schema
+    {
+        return $schema->components([
+            TextEntry::make('name')->label('Nome'),
+            TextEntry::make('email')->label('E-mail')->placeholder('—'),
+            TextEntry::make('whatsapp_normalized')->label('WhatsApp'),
+        ]);
+    }
+
+    public static function getRelations(): array
+    {
+        return [EnrollmentsRelationManager::class, IssuedCertificatesRelationManager::class];
+    }
+
     public static function getPages(): array
     {
-        return ['index' => ListLeads::route('/')];
+        return ['index' => ListLeads::route('/'), 'view' => ViewLead::route('/{record}')];
     }
 }

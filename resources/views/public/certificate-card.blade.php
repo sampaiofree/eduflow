@@ -11,7 +11,9 @@
     </header>
 
     <div @class(['grid gap-4', 'sm:grid-cols-2 sm:gap-6' => $sideBySide])>
-        @include('public.certificate-gallery', ['certificate' => $certificate, 'sideBySide' => $sideBySide, 'prioritizeImage' => $prioritizeImage])
+        @if(! $memberStudy || $certificate->status === 'published')
+            @include('public.certificate-gallery', ['certificate' => $certificate, 'sideBySide' => $sideBySide, 'prioritizeImage' => $prioritizeImage])
+        @endif
 
         @if(filled($certificate->description))
             <p class="min-w-0 text-sm leading-relaxed whitespace-pre-line text-slate-600">{{ $certificate->description }}</p>
@@ -24,7 +26,20 @@
 
     @php($certificatePlanUrl = ($presentation ?? false) ? $url('apresentacao', null, ['certificado' => $certificate->id]).'#planos' : $url('planos', null, ['certificado' => $certificate->id]))
     @php($certificateClass = 'button-primary mt-5 w-full'.($sideBySide ? '' : ' min-h-14 rounded-xl text-base'))
-    @if($offers && (!($presentation ?? false) || $plans->isNotEmpty()))
+    @if($memberStudy)
+        @if(isset($issuedCertificateIds[$certificate->id]))
+            <a href="{{ route('student.certificates.show', ['studentSchool' => $school->slug, 'issuedCertificate' => $issuedCertificateIds[$certificate->id]]) }}" class="{{ $certificateClass }}">Visualizar certificado</a>
+        @elseif(in_array($certificate->id, $acquiredCertificateIds, true))
+            @if($canIssueCertificate($certificate))
+                <a href="{{ route('student.study.certificates.conference', ['studentSchool' => $school->slug, 'course' => $course->slug, 'certificate' => $certificate->id]) }}" class="{{ $certificateClass }}">Gerar certificado</a>
+            @else
+                <p class="mt-5 text-sm text-slate-600">Emissão temporariamente indisponível.</p>
+            @endif
+        @elseif($plans->contains(fn ($plan) => $plan->status === 'active' && filled($plan->checkout_url) && $plan->certificates->contains('id', $certificate->id)))
+            <p class="mt-5 text-sm text-slate-600">Disponível em outro plano.</p>
+            <a href="{{ $certificatePlanUrl }}" class="{{ $certificateClass }}">Ver planos</a>
+        @endif
+    @elseif($offers && (!($presentation ?? false) || $plans->isNotEmpty()))
         <a href="{{ $certificatePlanUrl }}" class="{{ $certificateClass }}" data-event="certificate_click" data-subject="{{ $certificate->id }}">{{ $course->conversionText('certificate') }} <i data-lucide="arrow-right" class="size-4 shrink-0" aria-hidden="true"></i></a>
     @elseif(!($presentation ?? false))
         <button type="button" class="{{ $certificateClass }}" data-register data-event="certificate_click" data-subject="{{ $certificate->id }}">{{ $course->conversionText('certificate') }} <i data-lucide="arrow-right" class="size-4 shrink-0" aria-hidden="true"></i></button>

@@ -267,7 +267,7 @@ test('the material editor renames a booklet without requiring its pages again', 
         ->and($material->fresh()->file_version)->toBe($material->file_version);
 });
 
-test('replacing pages keeps the booklet address and switching to premium withdraws its pages', function (): void {
+test('replacing pages keeps the booklet address and switching to premium blocks public EduFlow delivery', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $material = Content::factory()->for($course)->freeVisual()->create();
@@ -285,7 +285,7 @@ test('replacing pages keeps the booklet address and switching to premium withdra
     $this->get($pageUrl)->assertOk();
 
     $paid = $writer->save($course, Content::class, ['access_level' => 'paid'], $updated);
-    expect($paid->material_format)->toBeNull()->and($paid->pages()->exists())->toBeFalse();
+    expect($paid->material_format)->toBe('images')->and($paid->pages()->exists())->toBeTrue();
     $this->get($pageUrl)->assertNotFound();
     $this->get($reader)->assertRedirect();
 });

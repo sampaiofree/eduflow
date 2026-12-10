@@ -41,14 +41,10 @@ class CourseRecordWriter
             if ($record->module_id && ! $course->modules()->whereKey($record->module_id)->where('type', $record->type)->exists()) {
                 throw ValidationException::withMessages(['module_id' => 'Selecione um módulo deste curso e tipo de conteúdo.']);
             }
-            if (! $record->is_free) {
-                $record->pdf_path = null;
-                $record->video_url = null;
-            }
             if ($record->type === 'pdf') {
                 $record->video_url = null;
-                $record->material_format = $record->is_free ? ($record->material_format ?? 'images') : null;
-                $rules['material_format'] = $record->is_free ? 'required|in:images' : 'nullable';
+                $record->material_format = $record->material_format ?? ($record->is_free ? 'images' : null);
+                $rules['material_format'] = $record->is_free ? 'required|in:images' : 'nullable|in:images';
             } else {
                 $record->pdf_path = null;
                 $record->material_format = null;
@@ -56,7 +52,7 @@ class CourseRecordWriter
             if ($record->material_format === 'images') {
                 $record->pdf_path = $record->exists ? $record->getOriginal('pdf_path') : null;
                 $pages = $record->exists ? $record->pages()->get() : collect();
-                if ($pages->isEmpty() && $record->status === 'published') {
+                if ($pages->isEmpty() && $record->status === 'published' && $record->is_free) {
                     throw ValidationException::withMessages(['pages' => 'Adicione pelo menos uma imagem válida para publicar a apostila.']);
                 }
                 if ($validateStoredMedia || ($record->isDirty('status') && $record->status === 'published')) {
@@ -140,7 +136,7 @@ class CourseRecordWriter
         Gate::authorize('update', $course);
         abort_unless(in_array($class, [Content::class, Module::class, Certificate::class, Plan::class], true), 422);
 
-        return app(CourseFiles::class)->withUploads($course, function (callable $store, callable $optimize) use ($course, $class, $data, $record): CourseRecord {
+        return app(CourseFiles::class)->withUploads($course, function (callable $store, callable $optimize, callable $storeCertificateTemplate) use ($course, $class, $data, $record): CourseRecord {
             $locked = Course::lockForUpdate()->findOrFail($course->id);
             if ($record) {
                 abort_unless($record instanceof $class && (int) $record->course_id === (int) $locked->id && (int) $record->school_id === (int) $locked->school_id, 404);
@@ -189,6 +185,9 @@ class CourseRecordWriter
                 unset($image);
             }
 
+            if ($record instanceof Certificate) {
+                $this->saveIssuanceSettings($locked, $record, $data, $storeCertificateTemplate);
+            }
             if ($record instanceof Content) {
                 $this->saveContent($locked, $record, $data, $material);
             } else {
@@ -198,10 +197,17 @@ class CourseRecordWriter
             if ($record instanceof Plan && $certificateIds !== null) {
                 $this->sync($locked, $record, 'certificates', Certificate::class, $certificateIds);
             }
+            if ($record instanceof Content && ($planIds !== null || $record->access_level !== 'paid')) {
+                Validator::make(['plan_ids' => $planIds ?? []], ['plan_ids' => 'array|list', 'plan_ids.*' => 'integer'])->validate();
+                $this->sync($locked, $record, 'plans', Plan::class, $record->access_level === 'paid' ? ($planIds ?? []) : []);
+            }
             if ($record instanceof Certificate && $planIds !== null) {
                 $this->sync($locked, $record, 'plans', Plan::class, $planIds);
             }
-            if ($record instanceof Certificate && $record->status === 'published' && ! $record->plans()->where('status', 'active')->exists()) {
+            if ($record instanceof Certificate && $record->status === 'published'
+                && ($record->wasRecentlyCreated || $record->wasChanged('status') || $planIds !== null)
+                && ! $record->plans()->where('status', 'active')->exists()
+                && ! app(CertificateIssuer::class)->hasAcquiredRight($locked, $record)) {
                 throw ValidationException::withMessages(['plan_ids' => 'Selecione ao menos um plano ativo para publicar este certificado.']);
             }
             if ($record instanceof Plan && $record->status !== 'active') {
@@ -220,6 +226,39 @@ class CourseRecordWriter
 
             return $record;
         });
+    }
+
+    private function saveIssuanceSettings(Course $course, Certificate $record, array $data, callable $store): void
+    {
+        $data = array_intersect_key($data, array_flip(['issue_enabled', 'template_front_path', 'template_back_path', 'layout_map']));
+        if ($data === []) {
+            return;
+        }
+        Validator::make($data, ['issue_enabled' => 'sometimes|boolean', 'layout_map' => 'nullable|array'])->validate();
+        $map = array_key_exists('layout_map', $data) ? $data['layout_map'] : $record->layout_map;
+        $enabled = $data['issue_enabled'] ?? $record->issue_enabled;
+        foreach (['front', 'back'] as $side) {
+            $key = 'template_'.$side.'_path';
+            if (! array_key_exists($key, $data) || $data[$key] === $record->$key) {
+                continue;
+            }
+            if ($data[$key] !== null && ! $data[$key] instanceof UploadedFile) {
+                throw ValidationException::withMessages([$key => 'Envie um arquivo para substituir a arte.']);
+            }
+
+            $record->$key = $data[$key] === null ? null : $store($course, $data[$key]);
+            $enabled = false;
+            if ($map !== null) {
+                $map = array_filter($map, fn (mixed $box): bool => ! is_array($box) || ($box['page'] ?? null) !== $side);
+            }
+        }
+
+        $renderer = app(CertificateRenderer::class);
+        $record->forceFill(['issue_enabled' => $enabled, 'layout_map' => $map]);
+        $renderer->validateMap($map, (bool) $record->template_back_path, (bool) $enabled);
+        if ($enabled) {
+            $renderer->validateConfiguration($course, $record);
+        }
     }
 
     public function duplicate(Course $course, Plan|Certificate $source, string $name): Plan|Certificate
@@ -264,6 +303,19 @@ class CourseRecordWriter
 
                         return $image;
                     }, $source->modelImages());
+                    $copy->issue_enabled = false;
+                    foreach (['template_front_path', 'template_back_path'] as $field) {
+                        if (! $source->$field) {
+                            continue;
+                        }
+                        $settings ??= $storage->requireSettings($locked->school_id);
+                        $media = app(CertificateMedia::class);
+                        $bytes = $media->read($locked, $source->$field, 'templates', $settings);
+                        $path = $media->path($locked, 'templates');
+                        $created[] = $path;
+                        $media->write($settings, $path, $bytes);
+                        $copy->$field = $path;
+                    }
                 }
 
                 $copy->save();
@@ -304,7 +356,7 @@ class CourseRecordWriter
         }
 
         $content->fill($data);
-        $format = $content->type === 'pdf' && $content->is_free ? ($content->material_format ?? 'pdf') : null;
+        $format = $content->type === 'pdf' ? ($content->material_format ?? ($content->is_free ? 'pdf' : null)) : null;
         $changesFormat = $originalFormat !== null && $format !== null && $format !== $originalFormat;
         if ($changesFormat && empty($material['confirm_format_change'])) {
             throw ValidationException::withMessages(['confirmFormatChange' => 'Confirme a substituição do material atual.']);
@@ -351,6 +403,12 @@ class CourseRecordWriter
                 foreach ($record->contents()->orderBy('sort_order')->orderBy('id')->get() as $item) {
                     $item->update(['module_id' => null, 'sort_order' => ++$order]);
                 }
+            }
+            if ($record instanceof Certificate) {
+                if ($record->issuedCertificates()->issued()->exists()) {
+                    throw ValidationException::withMessages(['certificate' => 'Este certificado possui emissões registradas. Arquive sua publicação para manter o histórico.']);
+                }
+                $record->issuedCertificates()->where('status', 'draft')->delete();
             }
             $record->delete();
             if ($locked->status === 'published') {
