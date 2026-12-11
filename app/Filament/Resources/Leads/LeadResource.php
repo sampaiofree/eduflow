@@ -58,12 +58,13 @@ class LeadResource extends Resource
     {
         $school = app(SchoolContext::class)->current();
 
-        return $table->defaultSort('created_at', 'desc')->poll('5s')
+        return $table->defaultSort('created_at', 'desc')
             ->searchPlaceholder('Buscar por nome, e-mail ou telefone...')
             ->modifyQueryUsing(fn (Builder $query, ListLeads $livewire): Builder => $query
                 ->withExists(['enrollments as has_active_enrollment' => fn (Builder $enrollments): Builder => self::activeEnrollmentsQuery($enrollments, $livewire->selectedCourseId())])
                 ->with(['enrollments' => fn (HasMany $enrollments): HasMany => $enrollments
                     ->where('enrollments.school_id', $school?->id ?? 0)
+                    ->where('status', 'active')->select(['id', 'school_id', 'lead_id', 'course_id', 'plan_id', 'status'])
                     ->when($livewire->selectedCourseId(), fn (Builder $enrollments, int $courseId): Builder => $enrollments->where('course_id', $courseId))
                     ->with(['course', 'plan'])->orderByDesc('id')]))
             ->columns([
@@ -79,22 +80,6 @@ class LeadResource extends Resource
                 TextColumn::make('created_at')->label('Cadastro')->dateTime('d/m/Y H:i'),
                 TextColumn::make('last_seen_at')->label('Último acesso')->dateTime('d/m/Y H:i'),
                 IconColumn::make('commercial_contact_allowed')->label('Contato autorizado')->boolean(),
-                TextColumn::make('access_delivery')->label('Envio do acesso')->listWithLineBreaks()->wrap()
-                    ->getStateUsing(fn (Lead $record): array => $record->enrollments->flatMap(function (Enrollment $enrollment): array {
-                        $labels = ['pending' => 'Agendado', 'sending' => 'Em envio', 'accepted' => 'Aceito pelo provedor',
-                            'attention' => 'Requer atenção', 'failed' => 'Falhou', 'skipped' => 'Não enviado'];
-                        $results = [];
-                        foreach (['email' => 'E-mail', 'chait' => 'WhatsApp via Chait'] as $channel => $label) {
-                            $status = $enrollment->delivery[$channel]['status'] ?? null;
-                            if ($status !== null) {
-                                $result = $status === 'pending' && ($enrollment->delivery[$channel]['reason'] ?? null) === 'queue_unavailable'
-                                    ? 'Falha ao agendar; aguardando nova tentativa' : ($labels[$status] ?? $status);
-                                $results[] = $enrollment->course->title.' / '.$enrollment->plan->name.' (#'.$enrollment->id.') — '.$label.': '.$result;
-                            }
-                        }
-
-                        return $results;
-                    })->all())->placeholder('—'),
             ])->filters([
                 SelectFilter::make('course')->label('Curso')
                     ->options(fn (): array => app(SchoolContext::class)->current()?->courses()->orderBy('title')->pluck('title', 'id')->all() ?? [])
@@ -142,7 +127,7 @@ class LeadResource extends Resource
                 && (bool) $record->has_active_enrollment)
             ->modalHeading('Reenviar acesso')->modalSubmitActionLabel('Reenviar acesso')->modalCancelActionLabel('Cancelar')
             ->modalDescription(fn (Lead $record): string => 'Enviar novamente os dados de acesso para '.$record->name.'?'
-                .($record->must_change_password ? ' Uma nova senha temporária será enviada e a anterior deixará de funcionar.' : ' A senha atual será mantida.'))
+                .' Uma nova senha temporária será enviada e a anterior deixará de funcionar.')
             ->fillForm(function (Lead $record) use ($school): array {
                 $enrollments = $record->enrollments->where('status', 'active');
 
@@ -174,7 +159,13 @@ class LeadResource extends Resource
                     Notification::make()->title('Confira o reenvio')->body($exception->validator->errors()->first())->danger()->send();
                     $action->halt();
                 }
-                Notification::make()->title('Reenvio agendado')->body('Acompanhe o resultado de cada canal na coluna Envio do acesso.')->success()->send();
+                Notification::make()->title('Reenvio agendado')->success()->send();
+                $delivery = $enrollment->fresh()->delivery;
+                $events = [];
+                foreach ($data['channels'] as $channel) {
+                    $events[$channel] = $delivery[$channel]['id'];
+                }
+                $livewire->replaceMountedAction('accessDelivery', ['enrollment_id' => $enrollment->id, 'events' => $events]);
             });
     }
 

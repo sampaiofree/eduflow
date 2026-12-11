@@ -230,14 +230,13 @@ class EnrollmentWriter
                     if (isset($attempt['requested_at']) && Carbon::parse($attempt['requested_at'])->gt(now()->subMinute())) {
                         throw ValidationException::withMessages(['enrollment' => 'Aguarde um minuto antes de reenviar o acesso deste aluno.']);
                     }
-                    if (($existing->id === $current->id || $lead->must_change_password)
-                        && in_array($attempt['status'] ?? null, ['pending', 'sending'], true)) {
+                    if (in_array($attempt['status'] ?? null, ['pending', 'sending'], true)) {
                         throw ValidationException::withMessages(['enrollment' => 'Já existe um envio pendente para este acesso. Aguarde a conclusão.']);
                     }
                 }
             }
 
-            $this->resend($admin, $current, $lead->must_change_password, $channels);
+            $this->resend($admin, $current, $channels);
             $delivery = $current->fresh()->delivery;
             foreach ($channels as $channel) {
                 $delivery[$channel]['requested_at'] = now()->toIso8601String();
@@ -259,19 +258,17 @@ class EnrollmentWriter
     }
 
     /** @param list<string> $channels */
-    public function resend(User $admin, Enrollment $enrollment, bool $reissue, array $channels = ['email', 'chait']): void
+    public function resend(User $admin, Enrollment $enrollment, array $channels = ['email', 'chait']): void
     {
         $school = $this->school($admin);
-        [$current, $password] = DB::transaction(function () use ($school, $enrollment, $reissue, $channels): array {
+        [$current, $password] = DB::transaction(function () use ($school, $enrollment, $channels): array {
             $current = $this->locked($school, $enrollment);
             $lead = Lead::where('school_id', $school->id)->whereKey($current->lead_id)->lockForUpdate()->firstOrFail();
-            if ($current->status !== 'active' || $reissue !== (bool) $lead->must_change_password || ! $lead->password) {
+            if ($current->status !== 'active' || ! $lead->password) {
                 throw ValidationException::withMessages(['enrollment' => 'Esta ação não está disponível para a matrícula e a credencial atuais.']);
             }
-            $password = $reissue ? $this->temporaryPassword($lead) : null;
-            if ($reissue) {
-                $lead->save();
-            }
+            $password = $this->temporaryPassword($lead);
+            $lead->save();
             $pending = array_intersect_key($this->pendingDelivery(), array_flip($channels));
             $current->forceFill(['delivery' => array_replace($current->delivery ?? [], $pending)])->save();
             if (in_array('chait', $channels, true)) {
@@ -281,7 +278,7 @@ class EnrollmentWriter
             return [$current, $password];
         }, 3);
 
-        $this->audit($admin, $current, $reissue ? 'access_reissued' : 'notice_resent');
+        $this->audit($admin, $current, 'access_reissued');
         $this->dispatch($current, $password, $channels);
     }
 

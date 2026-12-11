@@ -42,9 +42,9 @@ class PlansRelationManager extends RelationManager
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Toggle::make('upsell_enabled')->label('Ativar upsell pré-checkout')->default(false),
-            Select::make('upsell_plan_id')->live()->label('Plano sugerido')->nullable()->options(fn (?Plan $record): array => $this->getOwnerRecord()->plans()->where('status', 'active')->when($record, fn ($query) => $query->whereKeyNot($record->id)->where('price_cents', '>', $record->price_cents))->get()->mapWithKeys(fn (Plan $plan): array => [$plan->id => $plan->name.' — '.$plan->formattedPrice()])->all())->helperText('Benefícios e certificados vêm automaticamente do plano sugerido. Confira as condições comerciais.'),
-            TextEntry::make('upsell_difference')->label('Diferença de preço')->state(function (Get $get): string {
+            Toggle::make('upsell_enabled')->label('Ativar upsell pré-checkout')->default(false)->live(),
+            Select::make('upsell_plan_id')->live()->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Plano sugerido')->nullable()->options(fn (?Plan $record): array => $this->getOwnerRecord()->plans()->where('status', 'active')->when($record, fn ($query) => $query->whereKeyNot($record->id)->where('price_cents', '>', $record->price_cents))->get()->mapWithKeys(fn (Plan $plan): array => [$plan->id => $plan->name.' — '.$plan->formattedPrice()])->all())->helperText('Benefícios e certificados vêm automaticamente do plano sugerido. Confira as condições comerciais.'),
+            TextEntry::make('upsell_difference')->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Diferença de preço')->state(function (Get $get): string {
                 $target = $this->getOwnerRecord()->plans()->find($get('upsell_plan_id'));
                 $parts = explode('.', str_replace(',', '.', (string) $get('price_cents')));
                 $price = (int) ($parts[0] ?? 0) * 100 + (int) str_pad($parts[1] ?? '', 2, '0');

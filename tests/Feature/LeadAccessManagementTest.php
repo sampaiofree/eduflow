@@ -94,7 +94,7 @@ test('CSV export respects the selected registration tab and course', function ()
 test('the modal preselects a single enrollment and available channels without sending before confirmation', function (): void {
     Queue::fake(SendEnrollmentNotice::class);
     setAdminPanel();
-    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext(true);
+    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext();
 
     $page = Livewire::test(ListLeads::class)->mountTableAction('resendAccess', $lead)
         ->assertTableActionDataSet(['enrollment_id' => $enrollment->id, 'channels' => ['email', 'chait']]);
@@ -118,7 +118,7 @@ test('the modal requires an explicit enrollment when several active enrollments 
     Queue::assertNothingPushed();
 });
 
-test('the list queues only selected channels and preserves final credentials and unselected results', function (array $channels): void {
+test('the list queues only selected channels and replaces final credentials while preserving unselected results', function (array $channels): void {
     $this->freezeTime();
     Queue::fake(SendEnrollmentNotice::class);
     setAdminPanel();
@@ -129,7 +129,7 @@ test('the list queues only selected channels and preserves final credentials and
 
     Livewire::test(ListLeads::class)->callTableAction('resendAccess', $lead, data: [
         'enrollment_id' => $enrollment->id, 'channels' => $channels,
-    ])->assertHasNoActionErrors()->assertNotified('Reenvio agendado');
+    ])->assertHasNoErrors()->assertNotified('Reenvio agendado')->assertActionMounted('accessDelivery');
 
     Queue::assertPushed(SendEnrollmentNotice::class, count($channels));
     expect(Queue::pushed(SendEnrollmentNotice::class)->pluck('channel')->all())->toBe($channels);
@@ -140,14 +140,18 @@ test('the list queues only selected channels and preserves final credentials and
     foreach (array_diff(['email', 'chait'], $channels) as $channel) {
         expect($delivery[$channel])->toBe(['id' => 'original-'.$channel, 'status' => 'accepted']);
     }
-    expect($lead->fresh()->password)->toBe($originalPassword);
-    expect($lead->fresh()->password_reset_challenge)->toBe($challenge);
+    expect($lead->fresh()->password)->not->toBe($originalPassword);
+    expect(Hash::check('CurrentPassword123', $lead->fresh()->password))->toBeFalse();
+    expect($lead->fresh()->must_change_password)->toBeTrue();
+    expect($lead->fresh()->temporary_password_expires_at->toDateTimeString())->toBe(now()->addDay()->toDateTimeString());
+    expect($lead->fresh()->password_reset_challenge)->toBeNull();
     $this->assertDatabaseCount('enrollments', 1);
 })->with(['email' => [['email']], 'chait' => [['chait']], 'both' => [['email', 'chait']]]);
 
-test('temporary password reissue sends the same new credential on both channels', function (): void {
+test('access resend sends the same new credential on both channels', function (bool $temporary): void {
+    $this->freezeTime();
     Queue::fake(SendEnrollmentNotice::class);
-    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext(true);
+    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext($temporary);
     $originalHash = $lead->password;
     app(EnrollmentWriter::class)->resendAccess($admin, $enrollment, ['email', 'chait']);
 
@@ -159,6 +163,7 @@ test('temporary password reissue sends the same new credential on both channels'
     });
     $connections->shouldReceive('sendChait')->once()->andReturnUsing(function (School $school, array $payload) use (&$temporaryPassword): array {
         expect($payload['temporary_password'])->toBe($temporaryPassword);
+        expect($payload['event'])->toBe('student.enrolled');
 
         return ['status' => 'accepted', 'reason' => 'flow_started'];
     });
@@ -168,9 +173,12 @@ test('temporary password reissue sends the same new credential on both channels'
 
     expect($lead->fresh()->password)->not->toBe($originalHash);
     expect(Hash::check($temporaryPassword, $lead->fresh()->password))->toBeTrue();
+    expect(Hash::check('CurrentPassword123', $lead->fresh()->password))->toBeFalse();
+    expect($lead->fresh()->must_change_password)->toBeTrue();
+    expect($lead->fresh()->temporary_password_expires_at->toDateTimeString())->toBe(now()->addDay()->toDateTimeString());
     expect($enrollment->fresh()->status)->toBe('active');
     $this->assertDatabaseCount('enrollments', 1);
-});
+})->with(['temporary password' => true, 'final password' => false]);
 
 test('resends enforce a per student cooldown across administrators and enrollments', function (): void {
     $this->freezeTime();
@@ -192,9 +200,9 @@ test('resends enforce a per student cooldown across administrators and enrollmen
     Queue::assertPushed(SendEnrollmentNotice::class, 2);
 });
 
-test('temporary reissue waits for pending credential deliveries in other enrollments', function (): void {
+test('access resend waits for pending deliveries in other enrollments', function (bool $temporary): void {
     Queue::fake(SendEnrollmentNotice::class);
-    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext(true);
+    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext($temporary);
     Enrollment::factory()->create(['course_id' => $course->id, 'lead_id' => $lead->id,
         'delivery' => ['email' => ['id' => 'initial-email', 'status' => 'sending']]]);
     $hash = $lead->password;
@@ -204,7 +212,7 @@ test('temporary reissue waits for pending credential deliveries in other enrollm
 
     expect($lead->fresh()->password)->toBe($hash);
     Queue::assertNothingPushed();
-});
+})->with(['temporary password' => true, 'final password' => false]);
 
 test('invalid or unavailable channels never queue a resend', function (array $channels): void {
     Queue::fake(SendEnrollmentNotice::class);
@@ -352,7 +360,11 @@ test('channel results remain independent and duplicate job execution does not re
 
     expect($enrollment->fresh()->delivery['email']['status'])->toBe('failed');
     expect($enrollment->fresh()->delivery['chait']['status'])->toBe('accepted');
-    Livewire::test(ListLeads::class)->assertSee('E-mail: Falhou')->assertSee('WhatsApp via Chait: Aceito pelo provedor');
+    $events = collect($enrollment->refresh()->delivery)->mapWithKeys(fn (array $attempt, string $channel): array => [$channel => $attempt['id']])->all();
+    $page = Livewire::test(ListLeads::class)->assertTableColumnDoesNotExist('access_delivery')
+        ->mountAction('accessDelivery', ['enrollment_id' => $enrollment->id, 'events' => $events]);
+    $content = $page->instance()->getMountedAction()->getModalContent()->render();
+    expect($content)->toContain('E-mail', 'Falhou', 'WhatsApp via Chait', 'Aceito pelo provedor')->not->toContain('wire:poll');
 });
 
 test('access revoked before processing prevents both outbound messages', function (): void {
@@ -380,7 +392,10 @@ test('a queue scheduling failure reports each channel without losing Chait recon
 
     expect($enrollment->fresh()->delivery['email']['status'])->toBe('failed');
     expect($enrollment->fresh()->delivery['chait'])->toMatchArray(['status' => 'pending', 'reason' => 'queue_unavailable'])->toHaveKey('payload');
-    Livewire::test(ListLeads::class)->assertSee('E-mail: Falhou')->assertSee('Falha ao agendar; aguardando nova tentativa');
+    $events = collect($enrollment->refresh()->delivery)->mapWithKeys(fn (array $attempt, string $channel): array => [$channel => $attempt['id']])->all();
+    $page = Livewire::test(ListLeads::class)->mountAction('accessDelivery', ['enrollment_id' => $enrollment->id, 'events' => $events]);
+    expect($page->instance()->getMountedAction()->getModalContent()->render())
+        ->toContain('Falhou', 'Falha ao agendar; aguardando nova tentativa', 'wire:poll.5s');
 });
 
 test('a terminal worker failure updates only the matching delivery event', function (): void {
@@ -397,4 +412,50 @@ test('a terminal worker failure updates only the matching delivery event', funct
 
     expect($enrollment->fresh()->delivery['email']['status'])->toBe('failed');
     expect($enrollment->fresh()->delivery['chait'])->toMatchArray(['status' => 'attention'])->not->toHaveKeys(['payload', 'lease']);
+});
+
+test('the result modal follows the selected channel and stops polling after completion', function (): void {
+    Queue::fake(SendEnrollmentNotice::class);
+    setAdminPanel();
+    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext();
+    $page = Livewire::test(ListLeads::class)->assertTableColumnDoesNotExist('access_delivery')
+        ->callTableAction('resendAccess', $lead, data: ['enrollment_id' => $enrollment->id, 'channels' => ['email']])
+        ->assertActionMounted('accessDelivery');
+
+    expect($page->instance()->getMountedAction()->getModalContent()->render())
+        ->toContain('Maria Silva', 'E-mail', 'Agendado', 'wire:poll.5s')->not->toContain('WhatsApp via Chait');
+    $attempt = $enrollment->fresh()->delivery['email'];
+    SendEnrollmentNotice::recordStatus($enrollment->id, 'email', $attempt['id'], 'pending', 'accepted');
+    $page->call('$refresh')->assertActionMounted('accessDelivery');
+
+    expect($page->instance()->getMountedAction()->getModalContent()->render())
+        ->toContain('Aceito pelo provedor')->not->toContain('wire:poll');
+    $page->call('unmountAction')->assertActionNotMounted('accessDelivery');
+    Queue::assertPushed(SendEnrollmentNotice::class, 1);
+});
+
+test('the result modal never attributes a later resend to the original request', function (): void {
+    Queue::fake(SendEnrollmentNotice::class);
+    setAdminPanel();
+    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext();
+    $page = Livewire::test(ListLeads::class)->callTableAction('resendAccess', $lead, data: [
+        'enrollment_id' => $enrollment->id, 'channels' => ['email'],
+    ]);
+    $delivery = $enrollment->fresh()->delivery;
+    $delivery['email'] = ['id' => 'later-request', 'status' => 'accepted'];
+    $enrollment->forceFill(['delivery' => $delivery])->save();
+    $page->call('$refresh');
+
+    expect($page->instance()->getMountedAction()->getModalContent()->render())
+        ->toContain('Substituído por outro envio')->not->toContain('Aceito pelo provedor', 'wire:poll');
+});
+
+test('the result modal cannot display an enrollment from another school', function (): void {
+    setAdminPanel();
+    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext();
+    $outside = Enrollment::factory()->create();
+
+    Livewire::test(ListLeads::class)->mountAction('accessDelivery', [
+        'enrollment_id' => $outside->id, 'events' => ['email' => 'original-email'],
+    ])->assertNotFound();
 });

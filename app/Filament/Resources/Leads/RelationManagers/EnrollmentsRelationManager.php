@@ -60,7 +60,7 @@ class EnrollmentsRelationManager extends RelationManager
                     fn (Enrollment $record) => $service->changeStatus(auth()->user(), $record, false)),
                 $this->operation('reactivate', 'Reativar matrícula', fn (Enrollment $record): bool => $record->status === 'revoked' && $record->source === 'manual',
                     fn (Enrollment $record) => $service->changeStatus(auth()->user(), $record, true)),
-                $this->operation('resend', 'Reenviar confirmação', fn (Enrollment $record): bool => $record->status === 'active' && ! $record->lead->must_change_password,
+                $this->operation('resend', 'Reenviar acesso', fn (Enrollment $record): bool => $record->status === 'active' && ! $record->lead->must_change_password,
                     fn (Enrollment $record) => $service->resendAccess(auth()->user(), $record,
                         EnrollmentWriter::availableChannels(app(SchoolContext::class)->requireCurrent(), $record->lead))),
                 $this->operation('reissue', 'Reemitir acesso', fn (Enrollment $record): bool => $record->status === 'active' && $record->lead->must_change_password,
@@ -72,6 +72,9 @@ class EnrollmentsRelationManager extends RelationManager
     private function operation(string $name, string $label, Closure $visible, Closure $run): Action
     {
         return Action::make($name)->label($label)->requiresConfirmation()
+            ->modalDescription(in_array($name, ['resend', 'reissue'], true)
+                ? 'Uma nova senha temporária será enviada e a anterior deixará de funcionar.'
+                : null)
             ->visible(fn (Enrollment $record): bool => app(SchoolContext::class)->current()?->status === 'active' && $visible($record))
             ->action(function (Enrollment $record, Action $action) use ($run): void {
                 try {

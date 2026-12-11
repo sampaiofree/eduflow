@@ -149,7 +149,7 @@ test('Meus Cursos keeps one course until its last active enrollment is revoked',
     $this->get($url)->assertSee($course->title);
 });
 
-test('reissuing access invalidates the earlier temporary credential and confirmation resend preserves a final password', function (): void {
+test('resending access invalidates both temporary and final passwords', function (): void {
     Queue::fake();
     [$school, $admin, $course, $plan, $input] = manualEnrollmentContext();
     $service = app(EnrollmentWriter::class);
@@ -157,7 +157,7 @@ test('reissuing access invalidates the earlier temporary credential and confirma
     $lead = $enrollment->lead;
     $original = $lead->password;
 
-    $service->resend($admin, $enrollment, true);
+    $service->resend($admin, $enrollment);
     expect($lead->refresh()->password)->not->toBe($original);
     $this->assertTrue($lead->must_change_password);
     Queue::assertPushed(SendEnrollmentNotice::class, 4);
@@ -165,9 +165,9 @@ test('reissuing access invalidates the earlier temporary credential and confirma
     $lead->forceFill([
         'password' => Hash::make('DefinitivaSenha1'), 'must_change_password' => false, 'temporary_password_expires_at' => null,
     ])->save();
-    expect(fn () => $service->resend($admin, $enrollment, true))->toThrow(ValidationException::class);
-    $service->resend($admin, $enrollment, false);
-    expect(Hash::check('DefinitivaSenha1', $lead->fresh()->password))->toBeTrue();
+    $service->resend($admin, $enrollment);
+    expect(Hash::check('DefinitivaSenha1', $lead->fresh()->password))->toBeFalse();
+    expect($lead->fresh()->must_change_password)->toBeTrue();
     Queue::assertPushed(SendEnrollmentNotice::class, 6);
 });
 
