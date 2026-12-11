@@ -234,6 +234,69 @@ class CourseRecordWriter
         });
     }
 
+    /**
+     * @param  list<int|string>  $contentIds
+     * @param  list<int|string>  $planIds
+     * @return array{updated: int, skipped: int, without_plans: int}
+     */
+    public function updateContentPlans(Course $course, array $contentIds, array $planIds, bool $detach = false): array
+    {
+        Gate::authorize('update', $course);
+        Validator::make(['content_ids' => $contentIds, 'plan_ids' => $planIds], [
+            'content_ids' => 'required|array|list|min:1',
+            'content_ids.*' => 'required|integer|min:1',
+            'plan_ids' => 'required|array|list|min:1',
+            'plan_ids.*' => 'required|integer|min:1',
+        ])->validate();
+        $contentIds = array_values(array_unique($contentIds));
+        $planIds = array_values(array_unique($planIds));
+
+        return DB::transaction(function () use ($course, $contentIds, $planIds, $detach): array {
+            $locked = Course::lockForUpdate()->findOrFail($course->id);
+            Gate::authorize('update', $locked);
+            $contents = $locked->contents()->where('school_id', $locked->school_id)->whereKey($contentIds)->lockForUpdate()->get();
+            if ($contents->count() !== count($contentIds)) {
+                throw ValidationException::withMessages(['content_ids' => 'Selecione somente conteúdos deste curso.']);
+            }
+            if ($locked->plans()->where('school_id', $locked->school_id)->whereKey($planIds)->count() !== count($planIds)) {
+                throw ValidationException::withMessages(['plan_ids' => 'Selecione somente planos deste curso.']);
+            }
+
+            $result = ['updated' => 0, 'skipped' => 0, 'without_plans' => 0];
+            $links = array_fill_keys($planIds, ['school_id' => $locked->school_id, 'course_id' => $locked->id]);
+            foreach ($contents as $content) {
+                if ($content->access_level !== 'paid') {
+                    $result['skipped']++;
+
+                    continue;
+                }
+                $this->validateRecord($content);
+                if ($detach) {
+                    $changed = $content->plans()->detach($planIds) > 0;
+                    if ($changed && ! $content->plans()->exists()) {
+                        $result['without_plans']++;
+                    }
+                } else {
+                    $changes = $content->plans()->syncWithoutDetaching($links);
+                    $changed = $changes['attached'] !== [];
+                }
+                if ($changed) {
+                    $result['updated']++;
+                }
+            }
+            if ($locked->status === 'published') {
+                app(CoursePublishing::class)->assertPublishable($locked);
+            }
+            Log::info('Vínculos de conteúdos com planos atualizados', [
+                'school_id' => $locked->school_id, 'course_id' => $locked->id,
+                'content_ids' => $contentIds, 'plan_ids' => $planIds,
+                'operation' => $detach ? 'detach' : 'attach', 'result' => $result, 'user_id' => auth()->id(),
+            ]);
+
+            return $result;
+        });
+    }
+
     private function saveIssuanceSettings(Course $course, Certificate $record, array $data, callable $store): void
     {
         $data = array_intersect_key($data, array_flip(['issue_enabled', 'template_front_path', 'template_back_path', 'layout_map']));
