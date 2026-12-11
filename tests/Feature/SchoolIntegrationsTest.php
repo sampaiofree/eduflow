@@ -161,11 +161,13 @@ test('opening, saving and testing integrations requires access to the currently 
     session(['school_context_id' => $school->id]);
     $savePage = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
     $testPage = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
+    $referencePage = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
     session(['school_context_id' => $other->id]);
     Http::preventStrayRequests()->fake();
 
     $savePage->call('saveChait', chaitIntegrationUrl())->assertForbidden();
     $testPage->call('mountAction', 'testChait')->assertForbidden();
+    $referencePage->call('mountAction', 'chaitReference')->assertForbidden();
     Http::assertNothingSent();
     expect($school->fresh()->chait_webhook_url)->toBeNull();
 });
@@ -250,7 +252,40 @@ test('SMTP blocks unresolved and nonpublic destinations before building a mailer
     'multicast' => [['224.0.0.1']],
 ]);
 
-test('the Chait test posts a fixture to the saved webhook without environment authorization while disabled', function (): void {
+test('the Chait reference opens without a saved webhook and explains all fields without sending requests', function (): void {
+    $school = School::factory()->create();
+    integrationAdministrator($school);
+    Http::preventStrayRequests()->fake();
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->assertSee('Referência do webhook')
+        ->mountAction('chaitReference')
+        ->assertActionMounted('chaitReference')
+        ->assertMountedActionModalSee([
+            'Como mapear os campos',
+            'Legenda dos 13 campos',
+            'Eventos reais',
+            'student.password_reset',
+            'student.enrolled',
+            'student.enrollment_added',
+            'event', 'event_id', 'whatsapp', 'code', 'expires_in_minutes', 'school', 'student_id', 'name', 'email', 'course', 'plan', 'login_url', 'temporary_password',
+            'string ou null',
+            'number',
+            'Preserve os zeros à esquerda.',
+            'Campos exclusivos de outros eventos estarão ausentes nos envios reais.',
+            'Exemplo JSON do teste completo',
+            '"code": "000000"',
+            '"expires_in_minutes": 10',
+            '"student_id": 123',
+            '"temporary_password": "senha-ficticia"',
+            'Fechar',
+        ]);
+
+    Http::assertNothingSent();
+    expect($school->fresh()->chait_webhook_url)->toBeNull();
+});
+
+test('the Chait test posts all thirteen mapping fields to the saved webhook without environment authorization while disabled', function (): void {
     resolveIntegrationDestination('chait.example.test');
     $url = chaitIntegrationUrl();
     $school = School::factory()->create();
@@ -271,7 +306,21 @@ test('the Chait test posts a fixture to the saved webhook without environment au
         ->assertDontSee($url);
 
     Http::assertSent(fn (Request $request): bool => $request->url() === $url && $request->method() === 'POST'
-        && $request->data() === ['event' => 'student.password_reset', 'event_id' => 'simulacao', 'whatsapp' => 'telefone-ficticio', 'code' => '000000', 'expires_in_minutes' => 10] && ! $request->hasHeader('Authorization'));
+        && $request->data() === [
+            'event' => 'student.password_reset',
+            'event_id' => 'simulacao',
+            'whatsapp' => 'telefone-ficticio',
+            'code' => '000000',
+            'expires_in_minutes' => 10,
+            'school' => 'Escola de exemplo',
+            'student_id' => 123,
+            'name' => 'Aluno de exemplo',
+            'email' => 'aluno@example.com',
+            'course' => 'Curso de exemplo',
+            'plan' => 'Plano de exemplo',
+            'login_url' => 'https://example.com/aluno/login',
+            'temporary_password' => 'senha-ficticia',
+        ] && ! $request->hasHeader('Authorization'));
     expect($school->fresh()->chait_enabled)->toBeFalse();
 });
 

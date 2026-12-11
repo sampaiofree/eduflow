@@ -63,11 +63,13 @@
                     <p role="alert" class="text-sm text-danger-600 dark:text-danger-400">{{ $message }}</p>
                 @enderror
                 <p class="text-sm text-gray-600 dark:text-gray-400">Antes de testar, coloque o webhook em modo Teste no Chait.</p>
+                <p class="text-sm text-gray-600 dark:text-gray-400">O teste envia os 13 campos com dados fictícios para mapeamento. Os eventos reais enviam apenas os campos correspondentes a cada evento.</p>
             </div>
 
             <div class="flex flex-wrap gap-3">
                 <x-filament::button type="submit" wire:loading.attr="disabled">Salvar webhook</x-filament::button>
                 {{ $this->testChaitAction }}
+                {{ $this->chaitReferenceAction }}
             </div>
         </form>
     </x-filament::section>

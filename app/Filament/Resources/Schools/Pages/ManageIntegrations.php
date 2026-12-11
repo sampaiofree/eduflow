@@ -15,6 +15,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
 use Filament\Schemas\Schema;
+use Illuminate\Contracts\View\View;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -151,6 +152,24 @@ class ManageIntegrations extends Page
 
                 Notification::make()->title('Evento de teste recebido pelo Chait')->success()->send();
             });
+    }
+
+    public function chaitReferenceAction(): Action
+    {
+        return Action::make('chaitReference')
+            ->label('Referência do webhook')
+            ->color('gray')
+            ->modalHeading('Referência do webhook Chait')
+            ->modalWidth('5xl')
+            ->modalContent(function (): View {
+                $this->authorizedSchool();
+
+                return view('filament.resources.schools.pages.chait-webhook-reference', [
+                    'testPayload' => SchoolIntegrationConnections::CHAIT_TEST_PAYLOAD,
+                ]);
+            })
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Fechar');
     }
 
     public function rotateEnrollmentTokenAction(): Action

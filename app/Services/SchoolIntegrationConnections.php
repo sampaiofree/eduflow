@@ -18,6 +18,22 @@ use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class SchoolIntegrationConnections
 {
+    public const array CHAIT_TEST_PAYLOAD = [
+        'event' => 'student.password_reset',
+        'event_id' => 'simulacao',
+        'whatsapp' => 'telefone-ficticio',
+        'code' => '000000',
+        'expires_in_minutes' => 10,
+        'school' => 'Escola de exemplo',
+        'student_id' => 123,
+        'name' => 'Aluno de exemplo',
+        'email' => 'aluno@example.com',
+        'course' => 'Curso de exemplo',
+        'plan' => 'Plano de exemplo',
+        'login_url' => 'https://example.com/aluno/login',
+        'temporary_password' => 'senha-ficticia',
+    ];
+
     private const int MAX_WEBHOOK_RESPONSE_BYTES = 16_384;
 
     public function __construct(private SchoolIntegrationSettings $settings) {}
@@ -83,13 +99,7 @@ class SchoolIntegrationConnections
     public function testChait(School $school): void
     {
         $this->limitTests($school, 'chait', 'chait_connection');
-        $this->sendChait($school, [
-            'event' => 'student.password_reset',
-            'event_id' => 'simulacao',
-            'whatsapp' => 'telefone-ficticio',
-            'code' => '000000',
-            'expires_in_minutes' => 10,
-        ], testing: true);
+        $this->sendChait($school, self::CHAIT_TEST_PAYLOAD, testing: true);
     }
 
     /** @return array{status: string, reason: string, receipt_id?: string}|null */
