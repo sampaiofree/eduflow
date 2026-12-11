@@ -7,6 +7,7 @@ use App\Filament\Resources\Courses\CourseResource;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Module;
+use App\Models\Plan;
 use App\Services\CourseOrdering;
 use App\Services\CourseRecordWriter;
 use Filament\Actions\Action;
@@ -28,8 +29,10 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
+use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -69,7 +72,11 @@ abstract class ContentsRelationManager extends RelationManager
             ->extraAttributes(['class' => 'course-contents-table'])
             ->description('Expanda os módulos para ver os conteúdos. Selecione módulos ou itens para vincular a planos.')
             ->searchPlaceholder($this->contentType === 'video' ? 'Buscar aula…' : 'Buscar apostila…')
-            ->stackedOnMobile()
+            ->content(fn (): ?View => $this->isTableReordering() ? null : view('filament.resources.courses.contents-table', [
+                'groups' => $this->contentGroups(),
+                'table' => $this->getTable(),
+                'manager' => $this,
+            ]))
             ->defaultGroup(
                 Group::make('module_id')->label('Módulo')->titlePrefixedWithLabel(false)->collapsible()
                     ->getTitleFromRecordUsing(fn (Content $record): string => $this->moduleGroupTitle($record))
@@ -90,7 +97,10 @@ abstract class ContentsRelationManager extends RelationManager
             ->columns([TextColumn::make('title')->label('Título')->searchable()->wrap()
                 ->icon($this->contentType === 'video' ? 'heroicon-o-play-circle' : 'heroicon-o-document-text')->iconColor('gray')
                 ->extraCellAttributes(['class' => 'course-content-title']), TextColumn::make('access_level')->label('Nível de acesso')->formatStateUsing(fn (string $state): string => Content::LEVELS[$state])->badge(), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'published' ? 'Publicado' : 'Rascunho')->badge(),
-                TextColumn::make('plans.name')->label('Planos vinculados')->badge()->limitList(2)->expandableLimitedList()->placeholder('—'),
+                TextColumn::make('plans.name')->label('Planos vinculados')
+                    ->state(fn (Content $record): array => $record->access_level === 'paid' ? $record->plans->pluck('name')->all() : [])
+                    ->badge()
+                    ->placeholder(fn (Content $record): string => $record->access_level === 'paid' ? 'Sem plano vinculado' : 'Não se aplica'),
                 TextColumn::make('paid_delivery')->label('Entrega')->state(function (Content $record): ?string {
                     if ($record->access_level !== 'paid') {
                         return null;
@@ -179,6 +189,35 @@ abstract class ContentsRelationManager extends RelationManager
             ->mapWithKeys(fn (Module $module, int $index): array => [$module->id => str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT).' · '.$module->title])->all();
 
         return $this->moduleGroupTitles[$record->module_id] ?? 'Sem módulo';
+    }
+
+    /**
+     * @return array<int, array{key: string, title: string, count: string, records: SupportCollection<int, Content>, recordKeys: array<int, string>, access: string, status: string, plans: array<int, string>, delivery: string}>
+     */
+    protected function contentGroups(): array
+    {
+        return $this->getTableRecords()->groupBy(fn (Content $record): string => (string) ($record->module_id ?? 'none'))
+            ->map(function (SupportCollection $contents, string|int $key): array {
+                $paid = $contents->where('access_level', 'paid');
+                $plans = $paid->flatMap(fn (Content $content): SupportCollection => $content->plans)->unique('id')->sortBy('name');
+                $unit = $this->contentType === 'video' ? 'aula' : 'apostila';
+                $configured = $paid->filter(fn (Content $content): bool => $content->plans->isNotEmpty() && ($content->type === 'video'
+                    ? filled($content->video_url)
+                    : $content->material_format === 'images' && $content->pages_exists))->count();
+
+                return [
+                    'key' => (string) $key,
+                    'title' => $this->moduleGroupTitle($contents->first()),
+                    'count' => $contents->count().' '.$unit.($contents->count() === 1 ? '' : 's'),
+                    'records' => $contents,
+                    'recordKeys' => $contents->filter(fn (Content $content): bool => $this->getTable()->isRecordSelectable($content))
+                        ->map(fn (Content $content): string => (string) $content->getKey())->values()->all(),
+                    'access' => $contents->pluck('access_level')->unique()->count() === 1 ? Content::LEVELS[$contents->first()->access_level] : 'Variados',
+                    'status' => $contents->pluck('status')->unique()->count() === 1 ? ($contents->first()->status === 'published' ? 'Publicado' : 'Rascunho') : 'Variados',
+                    'plans' => $plans->map(fn (Plan $plan): string => $plan->name.' · '.$paid->filter(fn (Content $content): bool => $content->plans->contains('id', $plan->id))->count().'/'.$paid->count().' '.$unit.($paid->count() === 1 ? ' paga' : 's pagas'))->values()->all(),
+                    'delivery' => $paid->isEmpty() ? 'Não se aplica' : $configured.'/'.$paid->count().' configurados',
+                ];
+            })->values()->all();
     }
 
     protected function accessLevelBulkAction(): BulkAction
