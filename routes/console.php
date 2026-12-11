@@ -9,3 +9,5 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('eduflow:prune-files')->daily()->withoutOverlapping();
+
+Schedule::command('eduflow:reconcile-enrollment-notices')->everyMinute()->withoutOverlapping();

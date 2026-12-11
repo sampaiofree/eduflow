@@ -31,7 +31,8 @@ class SendStudentRecoveryCode implements ShouldBeEncrypted, ShouldQueue
         $school = School::whereKey($this->schoolId)->where('status', 'active')->first();
         $lead = Lead::whereKey($this->leadId)->where('school_id', $this->schoolId)->first();
         $challenge = $lead?->password_reset_challenge;
-        if (! $school || ! $challenge || $challenge['id'] !== $this->challengeId || $challenge['expires'] <= now()->timestamp || $challenge['attempts'] >= 5) {
+        if (! $school || ! $challenge || $challenge['id'] !== $this->challengeId || $challenge['expires'] <= now()->timestamp || $challenge['attempts'] >= 5
+            || ! hash_equals($challenge['digest'], hash_hmac('sha256', "student-recovery:{$this->schoolId}:{$this->leadId}:{$this->challengeId}:{$this->code}", config('app.key')))) {
             return;
         }
 

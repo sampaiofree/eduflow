@@ -10,7 +10,7 @@ class Enrollment extends Model
 {
     use HasFactory;
 
-    protected $hidden = ['external_payload_hash'];
+    protected $hidden = ['external_payload_hash', 'delivery'];
 
     protected $attributes = ['source' => 'manual', 'status' => 'active'];
 

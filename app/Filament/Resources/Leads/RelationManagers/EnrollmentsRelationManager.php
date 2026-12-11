@@ -28,7 +28,7 @@ class EnrollmentsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         $service = app(EnrollmentWriter::class);
-        $deliveryLabels = ['pending' => 'Pendente', 'sending' => 'Em envio', 'accepted' => 'Aceito', 'failed' => 'Falhou', 'skipped' => 'Não enviado'];
+        $deliveryLabels = ['pending' => 'Pendente', 'sending' => 'Em envio', 'accepted' => 'Aceito', 'attention' => 'Requer atenção', 'failed' => 'Falhou', 'skipped' => 'Não enviado'];
 
         return $table->modifyQueryUsing(fn (Builder $query): Builder => $query
             ->where('enrollments.school_id', app(SchoolContext::class)->current()?->id)->with('lead'))
@@ -41,6 +41,20 @@ class EnrollmentsRelationManager extends RelationManager
                 TextColumn::make('created_at')->label('Matrícula')->dateTime('d/m/Y H:i'),
                 TextColumn::make('delivery.email.status')->label('E-mail')->placeholder('—')->formatStateUsing(fn (string $state): string => $deliveryLabels[$state] ?? $state),
                 TextColumn::make('delivery.chait.status')->label('Chait')->placeholder('—')->formatStateUsing(fn (string $state): string => $deliveryLabels[$state] ?? $state),
+                TextColumn::make('delivery.chait.updated_at')->label('Última tentativa Chait')->dateTime('d/m/Y H:i')->placeholder('—')->toggleable(),
+                TextColumn::make('delivery.chait.reason')->label('Diagnóstico Chait')->formatStateUsing(fn (string $state): string => match ($state) {
+                    'flow_started' => 'Fluxo iniciado; entrega da mensagem não confirmada',
+                    'ignored' => 'Evento ignorado pelo Chait',
+                    'flow_not_confirmed' => 'Evento processado sem confirmação de início do fluxo',
+                    'flow_unavailable' => 'Fluxo indisponível',
+                    'connection_unavailable', 'conversation_unavailable' => 'Canal de conversa indisponível',
+                    'human', 'paused', 'blocked' => 'Fluxo bloqueado por regra do Chait',
+                    'expired', 'retry_exceeds_expiry', 'access_unavailable' => 'Acesso indisponível ou expirado; reemita se necessário',
+                    'confirmation_unknown' => 'Envio interrompido; confirme no Chait antes de reenviar',
+                    default => 'Confirmação não recebida; confira a integração',
+                })->placeholder('—')->toggleable(),
+                TextColumn::make('delivery.chait.id')->label('Evento Chait')->toggleable(isToggledHiddenByDefault: true),
+                TextColumn::make('delivery.chait.receipt_id')->label('Recibo Chait')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             ])->recordActions([
                 $this->operation('revoke', 'Revogar acesso', fn (Enrollment $record): bool => $record->status === 'active',
                     fn (Enrollment $record) => $service->changeStatus(auth()->user(), $record, false)),

@@ -23,7 +23,7 @@ use Throwable;
 
 class EnrollmentWriter
 {
-    public function __construct(private SchoolContext $context, private CourseAccess $access) {}
+    public function __construct(private SchoolContext $context, private CourseAccess $access, private EnrollmentChaitDelivery $chaitDelivery) {}
 
     public function create(User $admin, array $input, ?Lead $contact = null): Enrollment
     {
@@ -178,6 +178,8 @@ class EnrollmentWriter
                 ...($webhook !== null ? ['enrollment_webhook_id' => $webhook->id, 'external_offer_id' => $data['external_offer_id']] : []),
             ])->save();
 
+            $this->chaitDelivery->prepare($enrollment, $currentSchool, $password);
+
             return [$enrollment, $password, true];
         }, 3);
     }
@@ -218,6 +220,7 @@ class EnrollmentWriter
                 $lead->save();
             }
             $current->forceFill(['delivery' => $this->pendingDelivery()])->save();
+            $this->chaitDelivery->prepare($current, $school, $password);
 
             return [$current, $password];
         }, 3);
@@ -273,6 +276,7 @@ class EnrollmentWriter
         foreach ($delivery as &$channel) {
             if (in_array($channel['status'], ['pending', 'sending'], true)) {
                 $channel['status'] = 'skipped';
+                unset($channel['payload'], $channel['lease'], $channel['next_attempt_at']);
             }
         }
 
@@ -284,10 +288,12 @@ class EnrollmentWriter
         DB::afterCommit(function () use ($enrollment, $password): void {
             foreach ($enrollment->delivery as $channel => $notification) {
                 try {
-                    SendEnrollmentNotice::dispatch($enrollment->id, $channel, $notification['id'], $password);
+                    SendEnrollmentNotice::dispatch($enrollment->id, $channel, $notification['id'], $channel === 'chait' ? null : $password);
                 } catch (Throwable) {
                     Log::warning('Falha ao agendar envio de matrícula', ['enrollment_id' => $enrollment->id, 'channel' => $channel]);
-                    SendEnrollmentNotice::recordStatus($enrollment->id, $channel, $notification['id'], 'pending', 'failed');
+                    if ($channel !== 'chait') {
+                        SendEnrollmentNotice::recordStatus($enrollment->id, $channel, $notification['id'], 'pending', 'failed');
+                    }
                 }
             }
         });

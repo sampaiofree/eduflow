@@ -6,6 +6,7 @@ use App\Models\School;
 use App\Models\User;
 use App\Services\SchoolIntegrationConnections;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 
 function studentAccount(School $school, array $credentials = []): Lead
@@ -176,4 +177,19 @@ test('a failed email delivery leaves WhatsApp available and a new request supers
     foreach ($original as $job) {
         $job->handle($connections);
     }
+});
+
+test('a recovery job never sends a code that differs from the active challenge digest', function (): void {
+    $school = School::factory()->create();
+    $school->forceFill(['chait_enabled' => true])->save();
+    $lead = Lead::create(['school_id' => $school->id, 'name' => 'Aluno', 'whatsapp_normalized' => '5527999999999', 'commercial_contact_allowed' => false]);
+    $lead->forceFill(['password_reset_challenge' => [
+        'id' => 'challenge-active', 'digest' => hash_hmac('sha256', "student-recovery:{$school->id}:{$lead->id}:challenge-active:123456", config('app.key')),
+        'issued' => now()->timestamp, 'expires' => now()->addMinutes(10)->timestamp, 'attempts' => 0,
+    ]])->save();
+    Http::preventStrayRequests()->fake();
+
+    (new SendStudentRecoveryCode($school->id, $lead->id, 'challenge-active', 'chait', '654321'))->handle(app(SchoolIntegrationConnections::class));
+
+    Http::assertNothingSent();
 });

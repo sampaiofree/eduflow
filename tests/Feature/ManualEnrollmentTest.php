@@ -12,6 +12,7 @@ use App\Models\School;
 use App\Models\User;
 use App\Services\EnrollmentWriter;
 use App\Services\SchoolIntegrationConnections;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
@@ -168,4 +169,15 @@ test('reissuing access invalidates the earlier temporary credential and confirma
     $service->resend($admin, $enrollment, false);
     expect(Hash::check('DefinitivaSenha1', $lead->fresh()->password))->toBeTrue();
     Queue::assertPushed(SendEnrollmentNotice::class, 6);
+});
+
+test('dispatch failure preserves the encrypted Chait event for reconciliation', function (): void {
+    [$school, $admin, $course, $plan, $input] = manualEnrollmentContext();
+    Bus::shouldReceive('dispatch')->twice()->andThrow(new RuntimeException('Queue unavailable'));
+
+    $enrollment = app(EnrollmentWriter::class)->create($admin, $input);
+
+    expect($enrollment->refresh()->delivery['chait'])->toMatchArray(['status' => 'pending', 'attempts' => 0])->toHaveKey('payload');
+    expect($enrollment->delivery['email']['status'])->toBe('failed');
+    $this->assertDatabaseCount('enrollments', 1);
 });

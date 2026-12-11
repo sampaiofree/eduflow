@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\ChaitDeliveryException;
 use App\Models\School;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Contracts\Encryption\DecryptException;
@@ -92,14 +93,15 @@ class SchoolIntegrationConnections
         ], testing: true);
     }
 
-    public function sendChait(School $school, #[\SensitiveParameter] array $payload, bool $testing = false): void
+    /** @return array{status: string, reason: string, receipt_id?: string}|null */
+    public function sendChait(School $school, #[\SensitiveParameter] array $payload, bool $testing = false): ?array
     {
         try {
             $url = $school->chait_webhook_url;
             $host = $this->settings->chaitHost($url);
             $this->assertAllowedDestination($host, config('eduflow.integrations.chait_hosts'), 'chait_connection');
             if (! extension_loaded('curl')) {
-                throw ValidationException::withMessages(['chait_connection' => 'A extensão cURL é necessária para testar o webhook.']);
+                throw ValidationException::withMessages(['chait_connection' => 'A extensão cURL é necessária para conectar ao Chait.']);
             }
             $address = $this->publicAddress($host, 'chait_connection');
 
@@ -119,15 +121,55 @@ class SchoolIntegrationConnections
                     'progress' => static fn (int $total, int $downloaded): bool => max($total, $downloaded) > self::MAX_WEBHOOK_RESPONSE_BYTES,
                 ])
                 ->post($url, $payload);
-        } catch (ConnectionException|GuzzleException|DecryptException) {
-            Log::notice('Falha no teste de webhook da escola', ['school_id' => $school->id]);
+        } catch (DecryptException) {
+            if (! $testing) {
+                throw new ChaitDeliveryException('invalid_configuration');
+            }
+
+            throw ValidationException::withMessages(['chait_connection' => 'Salve novamente a URL do Chait.']);
+        } catch (ConnectionException|GuzzleException) {
+            Log::notice('Falha na conexão com Chait', ['school_id' => $school->id, 'testing' => $testing]);
+            if (! $testing) {
+                throw new ChaitDeliveryException('connection_failed', transient: true);
+            }
 
             throw ValidationException::withMessages(['chait_connection' => 'Não foi possível conectar ao Chait. Confira a URL salva e tente novamente.']);
         }
 
-        if (! $response->ok() || strlen($response->body()) > self::MAX_WEBHOOK_RESPONSE_BYTES || $response->json('status') !== ($testing ? 'received' : 'processed')) {
-            throw ValidationException::withMessages(['chait_connection' => 'O Chait não confirmou o evento de teste. Confira a URL e coloque o webhook em modo Teste.']);
+        $body = strlen($response->body()) <= self::MAX_WEBHOOK_RESPONSE_BYTES ? $response->json() : null;
+        if ($testing) {
+            if (! $response->ok() || ! is_array($body) || ($body['status'] ?? null) !== 'received') {
+                throw ValidationException::withMessages(['chait_connection' => 'O Chait não confirmou o evento de teste. Confira a URL e coloque o webhook em modo Teste.']);
+            }
+
+            return null;
         }
+        if ($response->status() === 429 || in_array($response->status(), [500, 502, 503, 504], true)) {
+            $retryAfter = $response->header('Retry-After');
+            $delay = ctype_digit($retryAfter) ? min((int) $retryAfter, 2147483647)
+                : max(0, (strtotime($retryAfter) ?: now()->timestamp) - now()->timestamp);
+
+            throw new ChaitDeliveryException('http_'.$response->status(), transient: true, retryAfter: $delay);
+        }
+        if (! $response->ok() || ! is_array($body) || ! is_string($body['status'] ?? null)) {
+            throw new ChaitDeliveryException('invalid_confirmation');
+        }
+        $flow = data_get($body, 'flow_result.status');
+        $completed = $body['status'] === 'processed'
+            || ($body['status'] === 'duplicate' && ($body['original_status'] ?? null) === 'processed');
+        $result = ['status' => $completed && $flow === 'started' ? 'accepted' : 'attention'];
+        $result['reason'] = match (true) {
+            $completed && $flow === 'started' => 'flow_started',
+            in_array($flow, ['flow_unavailable', 'connection_unavailable', 'conversation_unavailable', 'human', 'paused', 'blocked'], true) => $flow,
+            $body['status'] === 'ignored' => 'ignored',
+            $completed => 'flow_not_confirmed',
+            default => 'unexpected_confirmation',
+        };
+        if (is_string($body['receipt_id'] ?? null) && preg_match('/\A[a-zA-Z0-9_-]{1,128}\z/', $body['receipt_id'])) {
+            $result['receipt_id'] = $body['receipt_id'];
+        }
+
+        return $result;
     }
 
     /** @param  array<string>  $allowed */

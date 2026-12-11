@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Enrollment;
 use App\Models\School;
+use App\Services\EnrollmentChaitDelivery;
 use App\Services\SchoolIntegrationConnections;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -24,6 +25,12 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
 
     public function handle(SchoolIntegrationConnections $connections): void
     {
+        if ($this->channel === 'chait' && isset(Enrollment::find($this->enrollmentId)?->delivery['chait']['expires_at'])) {
+            app(EnrollmentChaitDelivery::class)->send($this->enrollmentId, $this->eventId, $connections);
+
+            return;
+        }
+
         if (! self::recordStatus($this->enrollmentId, $this->channel, $this->eventId, 'pending', 'sending')) {
             return;
         }
@@ -72,7 +79,8 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
             if ($this->password !== null) {
                 $payload['temporary_password'] = $this->password;
             }
-            $connections->sendChait($school, $payload);
+
+            return $connections->sendChait($school, $payload)['status'] ?? 'accepted';
         } else {
             return 'skipped';
         }
