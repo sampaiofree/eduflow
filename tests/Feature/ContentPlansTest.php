@@ -203,6 +203,28 @@ test('module grouping respects module order and keeps identical names and ungrou
         ->assertHasNoTableActionErrors()->assertSee('01 · Revisado')->assertSee('02 · Introdução');
 });
 
+test('module numbering skips empty modules and order gaps and stays stable when filtered', function (string $manager, string $type): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+    Module::factory()->for($course)->create(['type' => $type, 'sort_order' => 1]);
+    $first = Module::factory()->for($course)->create(['type' => $type, 'title' => 'Fundamentos', 'sort_order' => 11]);
+    $second = Module::factory()->for($course)->create(['type' => $type, 'title' => 'Rotinas', 'sort_order' => 18]);
+    $firstContent = Content::factory()->for($course)->create(['type' => $type, 'module_id' => $first->id]);
+    Content::factory()->for($course)->create(['type' => $type, 'module_id' => $second->id]);
+
+    $table = Livewire::test($manager, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
+        ->assertSee('01 · Fundamentos')->assertSee('02 · Rotinas')
+        ->filterTable('module_group', (string) $second->id)
+        ->assertSee('02 · Rotinas')->assertDontSee('01 · Fundamentos');
+
+    $table->removeTableFilter('module_group')
+        ->callTableAction('delete', $firstContent)
+        ->assertHasNoTableActionErrors()->assertSee('01 · Rotinas')->assertDontSee('02 · Rotinas');
+})->with([
+    'videoaulas' => [VideosRelationManager::class, 'video'],
+    'apostilas' => [PdfsRelationManager::class, 'pdf'],
+]);
+
 test('group selection uses search results and changing search or filters clears the selection', function (): void {
     [$course] = managedCourse();
     setAdminPanel();

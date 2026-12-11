@@ -66,7 +66,10 @@ abstract class ContentsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table->modifyQueryUsing(fn (Builder $query) => $query->where('type', $this->contentType)->with('plans')->withExists(['pages', 'plans']))->recordTitleAttribute('title')->defaultSort('sort_order')->reorderable('sort_order', fn (): bool => filled($this->getTableFilterState('module_group')['value'] ?? null))->paginated(false)
-            ->description('Marque um módulo para selecionar os conteúdos que correspondem à pesquisa e aos filtros. A vinculação a planos vale somente para os conteúdos selecionados agora.')
+            ->extraAttributes(['class' => 'course-contents-table'])
+            ->description('Expanda os módulos para ver os conteúdos. Selecione módulos ou itens para vincular a planos.')
+            ->searchPlaceholder($this->contentType === 'video' ? 'Buscar aula…' : 'Buscar apostila…')
+            ->stackedOnMobile()
             ->defaultGroup(
                 Group::make('module_id')->label('Módulo')->titlePrefixedWithLabel(false)->collapsible()
                     ->getTitleFromRecordUsing(fn (Content $record): string => $this->moduleGroupTitle($record))
@@ -84,7 +87,9 @@ abstract class ContentsRelationManager extends RelationManager
             ->collapsedGroupsByDefault()
             ->groupingSettingsHidden()
             ->deselectAllRecordsWhenFiltered()
-            ->columns([TextColumn::make('title')->label('Título')->searchable()->wrap(), TextColumn::make('access_level')->label('Nível de acesso')->formatStateUsing(fn (string $state): string => Content::LEVELS[$state])->badge(), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'published' ? 'Publicado' : 'Rascunho')->badge(),
+            ->columns([TextColumn::make('title')->label('Título')->searchable()->wrap()
+                ->icon($this->contentType === 'video' ? 'heroicon-o-play-circle' : 'heroicon-o-document-text')->iconColor('gray')
+                ->extraCellAttributes(['class' => 'course-content-title']), TextColumn::make('access_level')->label('Nível de acesso')->formatStateUsing(fn (string $state): string => Content::LEVELS[$state])->badge(), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'published' ? 'Publicado' : 'Rascunho')->badge(),
                 TextColumn::make('plans.name')->label('Planos vinculados')->badge()->limitList(2)->expandableLimitedList()->placeholder('—'),
                 TextColumn::make('paid_delivery')->label('Entrega')->state(function (Content $record): ?string {
                     if ($record->access_level !== 'paid') {
@@ -110,6 +115,10 @@ abstract class ContentsRelationManager extends RelationManager
                 $this->modulesAction(),
             ])
             ->toolbarActions([
+                Action::make('selectAllContents')->label('Selecionar todos')->link()->color('gray')
+                    ->alpineClickHandler('selectAllRecords()')
+                    ->extraAttributes(['x-show' => 'canSelectAllRecords()', 'x-cloak' => ''])
+                    ->tooltip('Seleciona os conteúdos que correspondem à pesquisa e aos filtros.'),
                 $this->plansBulkAction(),
                 BulkActionGroup::make([
                     $this->plansBulkAction(detach: true),
@@ -163,7 +172,9 @@ abstract class ContentsRelationManager extends RelationManager
 
     protected function moduleGroupTitle(Content $record): string
     {
-        $this->moduleGroupTitles ??= $this->getOwnerRecord()->modules()->where('type', $this->contentType)->orderBy('sort_order')->orderBy('id')->get(['id', 'title'])
+        $this->moduleGroupTitles ??= $this->getOwnerRecord()->modules()->where('type', $this->contentType)
+            ->whereHas('contents', fn (Builder $query): Builder => $query->where('type', $this->contentType)->where('course_id', $this->getOwnerRecord()->id))
+            ->orderBy('sort_order')->orderBy('id')->get(['id', 'title'])
             ->mapWithKeys(fn (Module $module, int $index): array => [$module->id => str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT).' · '.$module->title])->all();
 
         return $this->moduleGroupTitles[$record->module_id] ?? 'Sem módulo';
@@ -218,6 +229,20 @@ abstract class ContentsRelationManager extends RelationManager
     {
         return Action::make('modules')->label('Organizar módulos')->modalDescription('Arraste ou use as setas para ordenar. Ao remover um módulo, suas apostilas ou aulas serão preservadas sem módulo. Módulos vazios ficam disponíveis aqui e aparecem na lista quando recebem conteúdos.')->fillForm(fn (): array => ['modules' => $this->getOwnerRecord()->modules()->where('type', $this->contentType)->orderBy('sort_order')->orderBy('id')->get(['id', 'title'])->toArray()])->schema([
             Repeater::make('modules')->label('Módulos')->schema([Hidden::make('id'), TextInput::make('title')->label('Nome do módulo')->required()->maxLength(255)])->reorderableWithButtons()->addActionLabel('Adicionar módulo')->deleteAction(fn (Action $action) => $action->requiresConfirmation())->defaultItems(0),
+        ])->extraModalFooterActions([
+            Action::make('deleteAllModules')->label('Excluir todos os módulos')->icon('heroicon-o-trash')->color('danger')
+                ->disabled(fn (): bool => ! $this->getOwnerRecord()->modules()->where('type', $this->contentType)->exists())
+                ->requiresConfirmation()->modalHeading('Excluir todos os módulos desta aba?')
+                ->modalDescription('Todos os módulos desta aba e deste curso serão excluídos. Os conteúdos serão preservados em Sem módulo, mantendo os planos vinculados. Alterações não salvas nesta janela serão descartadas.')
+                ->modalSubmitActionLabel('Excluir todos os módulos')->cancelParentActions()
+                ->action(function (): void {
+                    $deleted = app(CourseRecordWriter::class)->deleteModules($this->getOwnerRecord(), $this->contentType);
+                    $this->moduleGroupTitles = null;
+                    $this->removeTableFilter('module_group');
+                    $this->deselectAllTableRecords();
+                    $this->flushCachedTableRecords();
+                    Notification::make()->title('Módulos excluídos')->body($deleted.' módulo(s) excluído(s). Os conteúdos e seus planos foram preservados.')->success()->send();
+                }),
         ])->action(function (array $data): void {
             $course = $this->getOwnerRecord();
             Gate::authorize('update', $course);

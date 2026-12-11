@@ -464,6 +464,24 @@ class CourseRecordWriter
         $record->$relation()->sync(array_fill_keys($ids, ['school_id' => $course->school_id, 'course_id' => $course->id]));
     }
 
+    public function deleteModules(Course $course, string $type): int
+    {
+        Gate::authorize('update', $course);
+        Validator::make(['type' => $type], ['type' => 'required|in:pdf,video'])->validate();
+
+        return app(SchoolStorage::class)->serialized($course->school_id, function () use ($course, $type): int {
+            $locked = Course::lockForUpdate()->findOrFail($course->id);
+            Gate::authorize('update', $locked);
+            $modules = $locked->modules()->where('school_id', $locked->school_id)->where('type', $type)->orderBy('sort_order')->orderBy('id')->lockForUpdate()->get();
+            foreach ($modules as $module) {
+                $this->delete($locked, $module);
+            }
+            Log::info('Módulos do curso excluídos', ['school_id' => $locked->school_id, 'course_id' => $locked->id, 'type' => $type, 'module_ids' => $modules->modelKeys(), 'user_id' => auth()->id()]);
+
+            return $modules->count();
+        });
+    }
+
     public function delete(Course $course, CourseRecord $record): bool
     {
         Gate::authorize('update', $course);
