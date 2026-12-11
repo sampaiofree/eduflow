@@ -170,11 +170,10 @@ test('opening, saving and testing integrations requires access to the currently 
     expect($school->fresh()->chait_webhook_url)->toBeNull();
 });
 
-test('the SMTP test uses saved settings, pins the public address and preserves the TLS hostname', function (): void {
-    config(['eduflow.integrations.smtp_endpoints' => ['smtp.example.test:587']]);
+test('the SMTP test uses saved settings without environment authorization, pins the public address and preserves the TLS hostname', function (int $port): void {
     resolveIntegrationDestination('smtp.example.test');
     $school = School::factory()->create();
-    $school->forceFill(schoolSmtpConfiguration() + ['smtp_password' => 'stored-secret'])->save();
+    $school->forceFill(array_replace(schoolSmtpConfiguration(), ['smtp_port' => $port, 'smtp_password' => 'stored-secret']))->save();
     integrationAdministrator($school);
 
     $transport = new EsmtpTransport;
@@ -192,7 +191,7 @@ test('the SMTP test uses saved settings, pins the public address and preserves t
         return true;
     })->andReturn(Mockery::mock(SentMessage::class));
     Mail::shouldReceive('build')->once()->with(Mockery::on(fn (array $config): bool => $config['host'] === 'smtp.example.test'
-        && $config['port'] === 587 && $config['password'] === 'stored-secret'
+        && $config['port'] === $port && $config['username'] === 'mailer' && $config['password'] === 'stored-secret'
         && $config['scheme'] === 'smtp' && $config['require_tls'] === true))->andReturn($mailer);
 
     Livewire::test(ManageIntegrations::class, ['record' => $school->id])
@@ -207,10 +206,9 @@ test('the SMTP test uses saved settings, pins the public address and preserves t
         ->and($transport->getStream()->getStreamOptions()['ssl'])->toMatchArray([
             'peer_name' => 'smtp.example.test', 'verify_peer' => true, 'verify_peer_name' => true,
         ]);
-});
+})->with([587, 2525]);
 
 test('a rejected SMTP test reports a sanitized error and preserves the saved configuration', function (): void {
-    config(['eduflow.integrations.smtp_endpoints' => ['smtp.example.test:587']]);
     resolveIntegrationDestination('smtp.example.test');
     $school = School::factory()->create();
     $school->forceFill(schoolSmtpConfiguration() + ['smtp_password' => 'stored-secret'])->save();
@@ -231,8 +229,8 @@ test('a rejected SMTP test reports a sanitized error and preserves the saved con
     expect($school->fresh()->smtp_password)->toBe('stored-secret');
 });
 
-test('SMTP refuses an unapproved port before building a mailer', function (): void {
-    config(['eduflow.integrations.smtp_endpoints' => ['smtp.example.test:465']]);
+test('SMTP blocks unresolved and nonpublic destinations before building a mailer', function (array $addresses): void {
+    resolveIntegrationDestination('smtp.example.test', $addresses);
     $school = School::factory()->create();
     $school->forceFill(schoolSmtpConfiguration() + ['smtp_password' => 'stored-secret'])->save();
     integrationAdministrator($school);
@@ -241,10 +239,18 @@ test('SMTP refuses an unapproved port before building a mailer', function (): vo
     Livewire::test(ManageIntegrations::class, ['record' => $school->id])
         ->callAction('testSmtp', data: ['recipient' => 'qa@example.test'])
         ->assertNotified('Teste não concluído');
-});
+})->with([
+    'unresolved host' => [[]],
+    'private address' => [['192.168.1.50']],
+    'mixed public and private addresses' => [['8.8.8.8', '192.168.1.50']],
+    'metadata' => [['169.254.169.254']],
+    'IPv4 loopback' => [['127.0.0.1']],
+    'IPv6 loopback' => [['::1']],
+    'IPv6 private address' => [['fd00::1']],
+    'multicast' => [['224.0.0.1']],
+]);
 
-test('the Chait test posts a fixture without contact data to the saved webhook while disabled', function (): void {
-    config(['eduflow.integrations.chait_hosts' => ['chait.example.test']]);
+test('the Chait test posts a fixture to the saved webhook without environment authorization while disabled', function (): void {
     resolveIntegrationDestination('chait.example.test');
     $url = chaitIntegrationUrl();
     $school = School::factory()->create();
@@ -270,7 +276,6 @@ test('the Chait test posts a fixture without contact data to the saved webhook w
 });
 
 test('the Chait test rejects an active webhook response and redirects without retrying', function (int $status, array $body): void {
-    config(['eduflow.integrations.chait_hosts' => ['chait.example.test']]);
     resolveIntegrationDestination('chait.example.test');
     $url = chaitIntegrationUrl();
     $school = School::factory()->create();
@@ -289,11 +294,8 @@ test('the Chait test rejects an active webhook response and redirects without re
     [422, ['code' => 'invalid_phone']],
 ]);
 
-test('the Chait test blocks unauthorized and nonpublic destinations before connecting', function (array $allowed, ?array $addresses): void {
-    config(['eduflow.integrations.chait_hosts' => $allowed]);
-    if ($addresses !== null) {
-        resolveIntegrationDestination('chait.example.test', $addresses);
-    }
+test('the Chait test blocks unresolved and nonpublic destinations before connecting', function (array $addresses): void {
+    resolveIntegrationDestination('chait.example.test', $addresses);
     $school = School::factory()->create();
     $school->forceFill(['chait_webhook_url' => chaitIntegrationUrl()])->save();
     integrationAdministrator($school);
@@ -304,15 +306,17 @@ test('the Chait test blocks unauthorized and nonpublic destinations before conne
         ->assertNotified('Teste não concluído');
     Http::assertNothingSent();
 })->with([
-    'unapproved host' => [[], null],
-    'mixed public and private addresses' => [['chait.example.test'], ['8.8.8.8', '192.168.1.50']],
-    'metadata' => [['chait.example.test'], ['169.254.169.254']],
-    'IPv6 loopback' => [['chait.example.test'], ['::1']],
-    'multicast' => [['chait.example.test'], ['224.0.0.1']],
+    'unresolved host' => [[]],
+    'private address' => [['192.168.1.50']],
+    'mixed public and private addresses' => [['8.8.8.8', '192.168.1.50']],
+    'metadata' => [['169.254.169.254']],
+    'IPv4 loopback' => [['127.0.0.1']],
+    'IPv6 loopback' => [['::1']],
+    'IPv6 private address' => [['fd00::1']],
+    'multicast' => [['224.0.0.1']],
 ]);
 
 test('a school can run at most three webhook tests per minute', function (): void {
-    config(['eduflow.integrations.chait_hosts' => ['chait.example.test']]);
     $url = chaitIntegrationUrl();
     $school = School::factory()->create();
     $school->forceFill(['chait_webhook_url' => $url])->save();

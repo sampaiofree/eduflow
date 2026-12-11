@@ -15,7 +15,6 @@ use Illuminate\Support\Facades\Queue;
 
 function chaitDeliveryFixture(): array
 {
-    config(['eduflow.integrations.chait_hosts' => ['chait.example.test']]);
     $school = School::factory()->create(['chait_enabled' => true, 'chait_webhook_url' => 'https://chait.example.test/webhooks/'.str_repeat('a', 64)]);
     $enrollment = Enrollment::factory()->create(['school_id' => $school->id]);
     $enrollment->lead->forceFill([

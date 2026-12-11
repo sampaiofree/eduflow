@@ -11,9 +11,7 @@ return [
     'signed_url_seconds' => 600,
 
     'integrations' => [
-        'smtp_endpoints' => array_filter(array_map('trim', explode(',', (string) env('EDUFLOW_SMTP_ALLOWED_ENDPOINTS', '')))),
         'chait_idempotency_confirmed' => (bool) env('EDUFLOW_CHAIT_IDEMPOTENCY_CONFIRMED', false),
-        'chait_hosts' => array_filter(array_map('trim', explode(',', (string) env('EDUFLOW_CHAIT_ALLOWED_HOSTS', '')))),
     ],
 
     'reserved_slugs' => ['admin', 'up', 'storage', 'livewire', 'build', 'preview', 'api'],

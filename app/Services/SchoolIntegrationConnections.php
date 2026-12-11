@@ -41,7 +41,6 @@ class SchoolIntegrationConnections
             $host = $smtp['smtp_host'];
             $port = $smtp['smtp_port'];
 
-            $this->assertAllowedDestination($host.':'.$port, config('eduflow.integrations.smtp_endpoints'), 'smtp_connection');
             $address = $this->publicAddress($host, 'smtp_connection');
 
             $mailer = Mail::build([
@@ -99,7 +98,6 @@ class SchoolIntegrationConnections
         try {
             $url = $school->chait_webhook_url;
             $host = $this->settings->chaitHost($url);
-            $this->assertAllowedDestination($host, config('eduflow.integrations.chait_hosts'), 'chait_connection');
             if (! extension_loaded('curl')) {
                 throw ValidationException::withMessages(['chait_connection' => 'A extensão cURL é necessária para conectar ao Chait.']);
             }
@@ -170,14 +168,6 @@ class SchoolIntegrationConnections
         }
 
         return $result;
-    }
-
-    /** @param  array<string>  $allowed */
-    private function assertAllowedDestination(string $destination, array $allowed, string $field): void
-    {
-        if (! in_array($destination, array_map('strtolower', $allowed), true)) {
-            throw ValidationException::withMessages([$field => 'O destino salvo não está autorizado no ambiente.']);
-        }
     }
 
     private function limitTests(School $school, string $channel, string $field): void
