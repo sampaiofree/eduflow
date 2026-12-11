@@ -122,6 +122,7 @@ abstract class ContentsRelationManager extends RelationManager
                 $this->plansBulkAction(),
                 BulkActionGroup::make([
                     $this->plansBulkAction(detach: true),
+                    $this->accessLevelBulkAction(),
                     BulkAction::make('moveToModule')->label('Mover para módulo')->icon('heroicon-o-arrows-right-left')
                         ->modalDescription('Os conteúdos selecionados serão adicionados ao final do módulo de destino. Os planos vinculados serão preservados.')
                         ->modalSubmitActionLabel('Mover conteúdos')
@@ -178,6 +179,49 @@ abstract class ContentsRelationManager extends RelationManager
             ->mapWithKeys(fn (Module $module, int $index): array => [$module->id => str_pad((string) ($index + 1), 2, '0', STR_PAD_LEFT).' · '.$module->title])->all();
 
         return $this->moduleGroupTitles[$record->module_id] ?? 'Sem módulo';
+    }
+
+    protected function accessLevelBulkAction(): BulkAction
+    {
+        return BulkAction::make('changeAccessLevel')->label('Alterar nível de acesso')->icon('heroicon-o-lock-closed')
+            ->requiresConfirmation()->modalSubmitActionLabel('Alterar nível de acesso')
+            ->modalDescription(fn (Collection $records): string => 'O novo nível será aplicado aos '.$records->count().' conteúdos selecionados e afetará o acesso dos alunos atuais. Se algum conteúdo não atender às regras de publicação, nenhuma alteração será salva.')
+            ->schema([
+                Select::make('access_level')->label('Nível de acesso')->options(Content::LEVELS)->required()->live()
+                    ->helperText(fn (Get $get): string => match ($get('access_level')) {
+                        'public' => 'Qualquer visitante poderá acessar os conteúdos publicados. Os vínculos com planos serão removidos.',
+                        'registered' => 'Será aplicada a regra de acesso após cadastro do curso. Os vínculos com planos serão removidos.',
+                        'paid' => 'O acesso dependerá dos planos vinculados. Os vínculos existentes serão preservados; vínculos removidos anteriormente não serão restaurados. Use Vincular a planos para liberar conteúdos sem plano.',
+                        default => 'Escolha Público, Após cadastro ou Pago para todos os conteúdos selecionados.',
+                    }),
+            ])
+            ->action(function (Collection $records, array $data): void {
+                Validator::make($data, ['access_level' => 'required|in:public,registered,paid'])->validate();
+                $result = DB::transaction(function () use ($records, $data): array {
+                    $updated = 0;
+                    $withoutPlans = 0;
+                    foreach ($records as $record) {
+                        $previousLevel = $record->access_level;
+                        $saved = app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Content::class, ['access_level' => $data['access_level']], $record);
+                        if ($previousLevel !== $saved->access_level) {
+                            $updated++;
+                        }
+                        if ($saved->access_level === 'paid' && ! $saved->plans()->exists()) {
+                            $withoutPlans++;
+                        }
+                    }
+
+                    return ['updated' => $updated, 'without_plans' => $withoutPlans];
+                });
+                $notification = Notification::make()->title('Nível de acesso atualizado')
+                    ->body($result['updated'].' conteúdo(s) alterado(s).'.($result['without_plans'] > 0 ? ' Atenção: '.$result['without_plans'].' conteúdo(s) pago(s) estão sem plano vinculado. Use Vincular a planos para liberar o acesso.' : ''));
+                if ($result['without_plans'] > 0) {
+                    $notification->warning()->persistent();
+                } else {
+                    $notification->success();
+                }
+                $notification->send();
+            })->deselectRecordsAfterCompletion();
     }
 
     protected function plansBulkAction(bool $detach = false): BulkAction
