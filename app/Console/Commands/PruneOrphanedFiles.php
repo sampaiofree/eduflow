@@ -53,7 +53,7 @@ class PruneOrphanedFiles extends Command
                     continue;
                 }
                 $path = $object->path();
-                if (! str_starts_with($path, $prefix.'/brand/') && ! str_starts_with($path, $prefix.'/courses/') && ! str_starts_with($path, $prefix.'/.connection-test/')) {
+                if (! str_starts_with($path, $prefix.'/brand/') && ! str_starts_with($path, $prefix.'/courses/') && ! str_starts_with($path, $prefix.'/certificate-issuance/') && ! str_starts_with($path, $prefix.'/.connection-test/')) {
                     continue;
                 }
 
@@ -95,7 +95,7 @@ class PruneOrphanedFiles extends Command
 
         $testimonialPhotos = array_map(fn (int $index): string => "presentation_testimonials->[{$index}]->photo", range(0, 19));
 
-        return School::whereKey($schoolId)->where('logo_path', $path)->exists()
+        return School::whereKey($schoolId)->whereAny(['logo_path', 'certificate_template_front_path', 'certificate_template_back_path'], $path)->exists()
             || Course::where('school_id', $schoolId)->whereAny(['cover_path', 'cover_variants->files[0]->path', 'cover_variants->files[1]->path', 'cover_variants->files[2]->path', ...$testimonialPhotos], '=', $path)->exists()
             || Content::where('school_id', $schoolId)->where('pdf_path', $path)->exists()
             || ContentPage::where('school_id', $schoolId)->whereAny(['image_path', 'thumbnail_path', 'reading_path'], '=', $path)->exists()

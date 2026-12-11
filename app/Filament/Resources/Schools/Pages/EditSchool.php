@@ -88,6 +88,7 @@ class EditSchool extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('certificateTemplate')->label('Modelo padrão de certificado')->url(fn (): string => SchoolResource::getUrl('certificate-template', ['record' => $this->getRecord()])),
             Action::make('faqInstructions')->label('Baixar instruções do FAQ')->action(function () {
                 return response()->streamDownload(function (): void {
                     echo "# Instruções para organizar o FAQ\n\nUse ## seguido da pergunta em uma linha. Escreva a resposta nas linhas seguintes. Preserve perguntas, respostas e ordem fornecidas. Não invente conteúdo.\n\n## Como acesso o curso?\nAcesse pelo link recebido.\n";

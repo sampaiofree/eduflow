@@ -19,7 +19,7 @@ use SensitiveParameter;
 
 class CertificateIssuer
 {
-    public function __construct(private SchoolStorage $storage, private CertificateMedia $media, private CertificateRenderer $renderer) {}
+    public function __construct(private SchoolStorage $storage, private CertificateMedia $media, private CertificateRenderer $renderer, private CertificateTemplateResolver $templates, private CertificateCurriculum $curriculum) {}
 
     public function reference(Lead $lead, Course $course, Certificate $certificate): ?Enrollment
     {
@@ -28,6 +28,7 @@ class CertificateIssuer
             ->selectRaw('1')->from('certificate_plan')->where('certificate_plan.school_id', $course->school_id)
             ->where('certificate_plan.course_id', $course->id)->where('certificate_plan.certificate_id', $certificate->id)
             ->whereColumn('certificate_plan.plan_id', 'enrollments.plan_id'))
+            ->addSelect(['eligible_video_count' => $this->curriculum->enrollmentCount($course)])->orderByDesc('eligible_video_count')
             ->with('plan')->oldest('enrollments.created_at')->orderBy('enrollments.id')->first();
     }
 
@@ -49,6 +50,14 @@ class CertificateIssuer
             throw ValidationException::withMessages(['certificate' => 'A emissão deste certificado está temporariamente indisponível.']);
         }
 
+        $template = $this->templates->resolve($certificate);
+        $curriculum = array_key_exists('curriculum', $template->layout_map)
+            ? ($template->mode === 'school_default' ? $this->curriculum->text($course, $enrollment->plan_id) : trim($certificate->curriculum_text ?? ''))
+            : null;
+        if ($curriculum === '') {
+            throw ValidationException::withMessages(['certificate' => 'O conteúdo programático deste certificado está indisponível. Entre em contato com a escola para ajustar a grade.']);
+        }
+        $issueDate = $this->today();
         $record = $this->record($lead, $course, $certificate) ?? new IssuedCertificate;
         if (! $record->name_changed_once && $record->status === 'draft') {
             $record->student_name = Str::squish($lead->name);
@@ -58,16 +67,17 @@ class CertificateIssuer
         $revision = hash_hmac('sha256', json_encode([
             $record->status, $record->student_name, $record->name_changed_once, $record->cpf, $record->show_cpf,
             $start, $completion, $record->start_date?->toDateString(), $record->completion_date?->toDateString(),
-            $lead->password, $enrollment->id, $certificate->template_front_path, $certificate->template_back_path, $certificate->layout_map,
-            $certificate->title, $certificate->hours, $course->title, $course->school->name,
+            $lead->password, $enrollment->id, $enrollment->plan_id, $template->revision(), $curriculum,
+            array_key_exists('issue_date', $template->layout_map) ? $issueDate : null,
+            $certificate->title, $certificate->hours, $course->title, $course->effectiveCertificateTitle(), $course->school->name,
         ], JSON_THROW_ON_ERROR), config('app.key'));
 
-        return compact('certificate', 'enrollment', 'record', 'start', 'completion', 'revision');
+        return compact('certificate', 'enrollment', 'record', 'start', 'completion', 'revision', 'template', 'curriculum', 'issueDate', 'course');
     }
 
     public function configured(Certificate $certificate): bool
     {
-        return $certificate->issue_enabled && filled($certificate->template_front_path) && filled($certificate->layout_map);
+        return $certificate->issue_enabled && $this->templates->ready($this->templates->resolve($certificate));
     }
 
     public function hasAcquiredRight(Course $course, Certificate $certificate): bool
@@ -119,10 +129,10 @@ class CertificateIssuer
     public function studentPreview(Lead $lead, Course $course, Certificate $certificate, string $side): string
     {
         $state = $this->conference($lead, $course, $certificate);
-        abort_unless($state['record']->status === 'draft' && in_array($side, $this->renderer->sides($certificate), true), 404);
-        $this->renderer->validateMap($certificate->layout_map, (bool) $certificate->template_back_path, true);
+        abort_unless($state['record']->status === 'draft' && in_array($side, $this->renderer->sides($state['template']), true), 404);
+        $this->templates->validate($state['template']);
 
-        return $this->renderer->render($course, $certificate, $side, $this->text($state), preview: true);
+        return $this->render($state, $side, preview: true);
     }
 
     public function issue(Lead $lead, Course $course, Certificate $certificate, string $revision): IssuedCertificate
@@ -142,7 +152,7 @@ class CertificateIssuer
                     'start_date' => $state['start'], 'completion_date' => $state['completion'],
                     'show_cpf' => $state['record']->show_cpf, 'cpf' => $state['record']->cpf,
                 ]);
-                $this->renderer->validateMap($currentCertificate->layout_map, (bool) $currentCertificate->template_back_path, true);
+                $this->templates->validate($state['template']);
 
                 return $state + ['course' => $currentCourse, 'settings' => $this->storage->requireSettings($currentCourse->school_id)];
             });
@@ -157,9 +167,9 @@ class CertificateIssuer
             ]);
             $this->assertVerificationOrigin();
             $paths = [];
-            foreach ($this->renderer->sides($state['certificate']) as $side) {
+            foreach ($this->renderer->sides($state['template']) as $side) {
                 $paths[$side] = $this->media->path($course, 'issued');
-                $png = $this->renderer->render($state['course'], $state['certificate'], $side, $this->text($state), $record->verificationUrl(), settings: $state['settings']);
+                $png = $this->render($state, $side, $record->verificationUrl());
                 $this->media->write($state['settings'], $paths[$side], $png);
                 unset($png);
             }
@@ -181,6 +191,9 @@ class CertificateIssuer
                     'enrollment_id' => $current['enrollment']->id, 'plan_id' => $current['enrollment']->plan_id,
                     'status' => 'issued', 'start_date' => $current['start'], 'completion_date' => $current['completion'],
                     'school_name_snapshot' => $currentCourse->school->name, 'course_title_snapshot' => $currentCourse->title,
+                    'course_certificate_title_snapshot' => $currentCourse->effectiveCertificateTitle(),
+                    'curriculum_snapshot' => $current['curriculum'], 'template_mode_snapshot' => $current['template']->mode,
+                    'template_revision_snapshot' => $current['template']->revision(),
                     'certificate_title_snapshot' => $currentCertificate->title, 'hours_snapshot' => $currentCertificate->hours,
                     'front_image_path' => $paths['front'], 'back_image_path' => $paths['back'] ?? null, 'issued_at' => now('UTC'),
                 ]);
@@ -193,6 +206,21 @@ class CertificateIssuer
         });
     }
 
+    /** @param array<string, mixed> $state */
+    private function render(#[SensitiveParameter] array $state, string $side, ?string $url = null, bool $preview = false): string
+    {
+        try {
+            return $this->renderer->render($state['course'], $state['template'], $side, $this->text($state), $url, $preview, $state['settings'] ?? null);
+        } catch (ValidationException $exception) {
+            Log::warning('Configuração de certificado impede renderização', [
+                'school_id' => $state['course']->school_id, 'certificate_id' => $state['certificate']->id,
+                'template_mode' => $state['template']->mode, 'reason' => $exception->errors()['layout_map'][0] ?? 'Confira a configuração do modelo.',
+            ]);
+
+            throw ValidationException::withMessages(['certificate' => 'Não foi possível ajustar os dados ao certificado. Entre em contato com a escola para revisar o modelo.']);
+        }
+    }
+
     /** @return array<string, ?string> */
     private function text(#[SensitiveParameter] array $state): array
     {
@@ -203,6 +231,12 @@ class CertificateIssuer
         }
 
         return [
+            'course_title' => $state['course']->title,
+            'course_certificate_title' => $state['course']->effectiveCertificateTitle(),
+            'certificate_title' => $state['certificate']->title,
+            'hours' => (string) $state['certificate']->hours,
+            'issue_date' => Carbon::parse($state['issueDate'])->format('d/m/Y'),
+            'curriculum' => $state['curriculum'],
             'student_name' => $record->student_name,
             'cpf' => $cpf ? 'CPF: '.substr($cpf, 0, 3).'.'.substr($cpf, 3, 3).'.'.substr($cpf, 6, 3).'-'.substr($cpf, 9) : null,
             'start_date' => Carbon::parse($state['start'])->format('d/m/Y'),

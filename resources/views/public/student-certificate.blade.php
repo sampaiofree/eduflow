@@ -43,7 +43,7 @@
             <div @class(['grid gap-6', 'lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]' => ! $isIssued])>
                 <div class="grid content-start gap-5">
                     @foreach(['front' => 'Frente', 'back' => 'Verso'] as $side => $label)
-                        @continue($side === 'back' && ! ($isIssued ? $issued->back_image_path : $certificate->template_back_path))
+                        @continue($side === 'back' && ! ($isIssued ? $issued->back_image_path : $template->template_back_path))
                         <figure class="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5" x-data="{ failed: false }">
                             <figcaption class="font-semibold">{{ $label }}</figcaption>
                             <img class="w-full rounded-md border border-slate-200"

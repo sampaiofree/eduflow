@@ -77,7 +77,7 @@ class CourseRecordWriter
             }
         }
         if ($record instanceof Certificate) {
-            $rules += ['title' => 'required|string|max:255', 'hours' => 'required|integer|min:1|max:100000', 'status' => 'required|in:draft,published', 'description' => 'nullable|string|max:10000', 'requirements' => 'nullable|string|max:10000'];
+            $rules += ['title' => 'required|string|max:255', 'hours' => 'required|integer|min:1|max:100000', 'template_mode' => 'required|in:custom,school_default', 'curriculum_text' => 'nullable|string|max:60000', 'status' => 'required|in:draft,published', 'description' => 'nullable|string|max:10000', 'requirements' => 'nullable|string|max:10000'];
             $this->validateCertificateImages($record, $course, $validateStoredMedia);
         }
         if ($record instanceof Plan) {
@@ -167,6 +167,10 @@ class CourseRecordWriter
                 }
                 $record->school_id = $locked->school_id;
                 $record->course_id = $locked->id;
+                if ($record instanceof Certificate && ! array_key_exists('template_mode', $data)) {
+                    $resolver = app(CertificateTemplateResolver::class);
+                    $data['template_mode'] = $resolver->ready($resolver->school($locked->school)) ? 'school_default' : 'custom';
+                }
             }
             if ($record instanceof Content && ($data['pdf_path'] ?? null) instanceof UploadedFile) {
                 throw ValidationException::withMessages(['pdf_path' => 'Envie as páginas como imagens.']);
@@ -299,11 +303,25 @@ class CourseRecordWriter
 
     private function saveIssuanceSettings(Course $course, Certificate $record, array $data, callable $store): void
     {
-        $data = array_intersect_key($data, array_flip(['issue_enabled', 'template_front_path', 'template_back_path', 'layout_map']));
+        $data = array_intersect_key($data, array_flip(['issue_enabled', 'template_mode', 'curriculum_text', 'template_front_path', 'template_back_path', 'layout_map']));
         if ($data === []) {
             return;
         }
-        Validator::make($data, ['issue_enabled' => 'sometimes|boolean', 'layout_map' => 'nullable|array'])->validate();
+        Validator::make($data, ['issue_enabled' => 'sometimes|boolean', 'layout_map' => 'nullable|array', 'template_mode' => 'sometimes|in:custom,school_default', 'curriculum_text' => 'nullable|string|max:60000'])->validate();
+        $record->template_mode = $data['template_mode'] ?? $record->template_mode;
+        $record->issue_enabled = $data['issue_enabled'] ?? $record->issue_enabled;
+        if ($record->template_mode === 'school_default') {
+            $template = app(CertificateTemplateResolver::class)->resolve($record);
+            app(CertificateTemplateResolver::class)->validate($template);
+            if ($record->issue_enabled) {
+                app(CertificateRenderer::class)->validateConfiguration($course, $template);
+            }
+
+            return;
+        }
+        if (array_key_exists('curriculum_text', $data)) {
+            $record->curriculum_text = $data['curriculum_text'];
+        }
         $map = array_key_exists('layout_map', $data) ? $data['layout_map'] : $record->layout_map;
         $enabled = $data['issue_enabled'] ?? $record->issue_enabled;
         foreach (['front', 'back'] as $side) {

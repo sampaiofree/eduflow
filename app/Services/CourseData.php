@@ -29,6 +29,9 @@ class CourseData
         $contents = $course->contents;
         $plans = $offers ? $course->plans : $course->plans->take(0);
         $certificates = $course->certificates;
+        foreach ($certificates as $certificate) {
+            $certificate->setRelation('course', $course)->setRelation('school', $course->school);
+        }
         $tabs = [];
         if ($contents->contains('type', 'pdf')) {
             $tabs['apostilas'] = self::TABS['apostilas'];

@@ -6,8 +6,9 @@ use App\Filament\Concerns\EditsPageIntroduction;
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Models\Certificate;
 use App\Models\Course;
-use App\Services\CourseFiles;
 use App\Services\CertificateMedia;
+use App\Services\CertificateTemplateResolver;
+use App\Services\CourseFiles;
 use App\Services\CourseOrdering;
 use App\Services\CourseRecordWriter;
 use App\Services\SchoolStorage;
@@ -25,6 +26,8 @@ use Filament\Forms\Components\ViewField;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Text;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -81,10 +84,26 @@ class CertificatesRelationManager extends RelationManager
             Select::make('plan_ids')->label('Planos vinculados')->options(fn (): array => $this->getOwnerRecord()->plans()->orderBy('sort_order')->pluck('name', 'id')->all())->multiple()->searchable()->default([]),
             Section::make('Emissão do certificado')->columnSpanFull()->schema([
                 Toggle::make('issue_enabled')->label('Habilitar emissão')->default(false),
+                Select::make('template_mode')->label('Modelo de emissão')->options(function (?Certificate $record): array {
+                    $resolver = app(CertificateTemplateResolver::class);
+                    $available = $resolver->ready($resolver->school($this->getOwnerRecord()->school));
+
+                    return ['custom' => 'Personalizado'] + ($available || $record?->template_mode === 'school_default' ? ['school_default' => 'Padrão da escola'] : []);
+                })->default(function (): string {
+                    $resolver = app(CertificateTemplateResolver::class);
+
+                    return $resolver->ready($resolver->school($this->getOwnerRecord()->school)) ? 'school_default' : 'custom';
+                })->required()->live(),
+                Text::make('Usa a arte e o mapa da escola. A grade automática reúne todas as videoaulas publicadas do plano de referência. Para conferir a arte, abra a prévia abaixo.')
+                    ->visible(fn (Get $get): bool => $get('template_mode') === 'school_default'),
+                ViewField::make('school_template_preview')->view('filament.resources.courses.school-certificate-preview')->dehydrated(false)
+                    ->visible(fn (Get $get): bool => $get('template_mode') === 'school_default')->columnSpanFull(),
                 $this->templateUpload('front', 'Imagem base da frente'),
                 $this->templateUpload('back', 'Imagem base do verso'),
                 ViewField::make('layout_map')->label('Posições dos campos')->default([])->view('filament.resources.courses.certificate-layout')
-                    ->columnSpanFull(),
+                    ->visible(fn (Get $get): bool => $get('template_mode') === 'custom')->columnSpanFull(),
+                Textarea::make('curriculum_text')->label('Conteúdo programático manual')->maxLength(60000)->rows(8)
+                    ->helperText('Impresso somente quando a variável estiver mapeada no verso.')->visible(fn (Get $get): bool => $get('template_mode') === 'custom'),
             ]),
         ]);
     }
@@ -93,16 +112,16 @@ class CertificatesRelationManager extends RelationManager
     {
         $attribute = 'template_'.$side.'_path';
 
-        return FileUpload::make($attribute)->label($label)->image()->acceptedFileTypes(CertificateMedia::TEMPLATE_MIMES)
+        return FileUpload::make($attribute)->visible(fn (Get $get): bool => $get('template_mode') === 'custom')->label($label)->image()->acceptedFileTypes(CertificateMedia::TEMPLATE_MIMES)
             ->helperText('Salve a arte para posicionar os campos. Trocar a arte desativa a emissão até revisar o mapa.')
             ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))
             ->disabled(fn (): bool => ! app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id))->saved()
             ->getUploadedFileUsing(function (string $file, ?Certificate $record) use ($attribute, $side): ?array {
-                return $record?->$attribute === $file
+                return $file === $record?->$attribute
                     ? ['type' => 'image/png'] + app(CourseFiles::class)->previewFile($file, route('preview.certificate.template', [$this->getOwnerRecord(), $record->id, $side]))
                     : null;
             })
-            ->preventFilePathTampering(allowFilePathUsing: fn (string $file, ?Certificate $record): bool => $record?->$attribute === $file);
+            ->preventFilePathTampering(allowFilePathUsing: fn (string $file, ?Certificate $record): bool => $file === $record?->$attribute);
     }
 
     public function table(Table $table): Table

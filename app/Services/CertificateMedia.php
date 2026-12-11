@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Course;
+use App\Models\School;
 use App\Models\SchoolStorageSetting;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\UploadedFile;
@@ -27,7 +28,7 @@ class CertificateMedia
 
     public function __construct(private SchoolStorage $storage, private CourseFiles $files) {}
 
-    public function path(Course $course, string $folder): string
+    public function path(Course|School $course, string $folder): string
     {
         return $this->prefix($course, $folder).Str::uuid().'.enc';
     }
@@ -70,10 +71,10 @@ class CertificateMedia
         }
     }
 
-    public function read(Course $course, ?string $path, string $folder, ?SchoolStorageSetting $settings = null): string
+    public function read(Course|School $course, ?string $path, string $folder, ?SchoolStorageSetting $settings = null): string
     {
         abort_unless($this->storage->authorizedPath($path, $this->prefix($course, $folder)) && str_ends_with($path, '.enc'), 404);
-        $settings ??= $this->storage->settings($course->school_id) ?? throw new MediaUnavailable;
+        $settings ??= $this->storage->settings(($course instanceof School ? $course->id : $course->school_id)) ?? throw new MediaUnavailable;
         $disk = $this->storage->disk($settings);
         $stream = $this->storage->perform(fn () => $disk->readStream($path));
         if (! is_resource($stream)) {
@@ -95,8 +96,8 @@ class CertificateMedia
         }
     }
 
-    private function prefix(Course $course, string $folder): string
+    private function prefix(Course|School $course, string $folder): string
     {
-        return $this->files->prefix($course).'certificate-issuance/'.$folder.'/';
+        return ($course instanceof School ? 'schools/'.$course->id.'/' : $this->files->prefix($course)).'certificate-issuance/'.$folder.'/';
     }
 }

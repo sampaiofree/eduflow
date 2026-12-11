@@ -6,6 +6,7 @@ use App\Filament\Resources\Schools\Pages\CreateSchool;
 use App\Filament\Resources\Schools\Pages\EditEnrollmentWebhook;
 use App\Filament\Resources\Schools\Pages\EditSchool;
 use App\Filament\Resources\Schools\Pages\ListSchools;
+use App\Filament\Resources\Schools\Pages\ManageCertificateTemplate;
 use App\Filament\Resources\Schools\Pages\ManageEnrollmentWebhooks;
 use App\Filament\Resources\Schools\Pages\ManageIntegrations;
 use App\Filament\Resources\Schools\Pages\ManageStorage;
@@ -67,7 +68,7 @@ class SchoolResource extends Resource
         foreach ($items as $item) {
             $item->isActiveWhen(fn (): bool => original_request()->routeIs($schoolRoutePattern)
                 && ! $recordPageIsActive('edit') && ! $recordPageIsActive('storage') && ! $recordPageIsActive('integrations')
-                && ! $recordPageIsActive('webhooks') && ! $recordPageIsActive('webhook'));
+                && ! $recordPageIsActive('certificate-template') && ! $recordPageIsActive('webhooks') && ! $recordPageIsActive('webhook'));
         }
 
         return [
@@ -78,6 +79,10 @@ class SchoolResource extends Resource
                 ->sort(1)
                 ->isActiveWhen(fn (): bool => $recordPageIsActive('edit'))
                 ->url(static::getUrl('edit', ['record' => $school])),
+            NavigationItem::make('Modelo de certificado')
+                ->icon(Heroicon::OutlinedAcademicCap)->group(self::SETTINGS_NAVIGATION_GROUP)->sort(4)
+                ->isActiveWhen(fn (): bool => $recordPageIsActive('certificate-template'))
+                ->url(static::getUrl('certificate-template', ['record' => $school])),
             NavigationItem::make('Armazenamento')
                 ->icon(Heroicon::OutlinedCircleStack)
                 ->group(self::SETTINGS_NAVIGATION_GROUP)
@@ -185,6 +190,7 @@ class SchoolResource extends Resource
             'index' => ListSchools::route('/'),
             'create' => CreateSchool::route('/create'),
             'edit' => EditSchool::route('/{record}/edit'),
+            'certificate-template' => ManageCertificateTemplate::route('/{record}/certificate-template'),
             'storage' => ManageStorage::route('/{record}/storage'),
             'integrations' => ManageIntegrations::route('/{record}/integrations'),
             'webhooks' => ManageEnrollmentWebhooks::route('/{record}/integrations/webhooks'),

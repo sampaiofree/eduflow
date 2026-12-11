@@ -158,7 +158,7 @@ class CourseFiles
                     }
                 };
 
-                $storeCertificateTemplate = function (Course $course, UploadedFile $file) use ($schoolId, &$settings, &$paths): string {
+                $storeCertificateTemplate = function (Course|School $course, UploadedFile $file) use ($schoolId, &$settings, &$paths): string {
                     $media = app(CertificateMedia::class);
                     $settings ??= $this->storage->requireSettings($schoolId);
                     $bytes = $media->templateBytes($file);

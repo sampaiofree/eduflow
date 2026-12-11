@@ -17,6 +17,7 @@ class CertificateTemplateController extends Controller
     {
         Gate::authorize('update', $course);
         $record = $course->certificates()->where('school_id', $course->school_id)->findOrFail($certificate);
+        $record->template_mode = 'custom';
 
         try {
             $bytes = $request->routeIs('preview.certificate.test')

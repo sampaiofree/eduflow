@@ -60,7 +60,12 @@ class PlansRelationManager extends RelationManager
             }),
             Select::make('status')->options(['inactive' => 'Inativo', 'active' => 'Ativo'])->default('inactive')->required(),
             Repeater::make('benefits')->label('Benefícios')->simple(TextInput::make('benefit')->required()->maxLength(500))->reorderableWithButtons()->defaultItems(0)->columnSpanFull(),
-            Select::make('certificate_ids')->label('Certificados incluídos')->options(fn (): array => $this->getOwnerRecord()->certificates()->orderBy('sort_order')->get()->mapWithKeys(fn ($c): array => [$c->id => $c->title.' — '.$c->hours.'h'])->all())->multiple()->searchable()->default([]),
+            Select::make('certificate_ids')->label('Certificados incluídos')->options(fn (): array => $this->getOwnerRecord()->certificates()->orderBy('sort_order')->get()->mapWithKeys(fn ($c): array => [$c->id => $c->title.' — '.$c->hours.'h'])->all())->multiple()->searchable()->default([])->live()
+                ->helperText(function (Get $get): ?string {
+                    $count = $this->getOwnerRecord()->certificates()->where('template_mode', 'school_default')->whereIn('id', $get('certificate_ids') ?? [])->count();
+
+                    return $count > 1 ? 'Os certificados no padrão da escola compartilham a grade integral das videoaulas deste plano. Use personalizados para grades individuais.' : null;
+                }),
             TextInput::make('button_text')->label('Texto do botão')->default('Escolher plano')->required()->maxLength(100),
             TextInput::make('checkout_url')->label('Link HTTPS do checkout')->helperText('Obrigatório para ativar o plano. Confira o preço e a entrega na plataforma externa.')->rules(['nullable', 'url:https'])->maxLength(2048)->columnSpanFull(),
             Textarea::make('delivery_info')->label('Plataforma de entrega e condições comerciais')->maxLength(10000)->columnSpanFull(),

@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 #[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'default_certificate_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token', 'faq'])]
-#[Hidden(['meta_access_token', 'faq', 'smtp_password', 'chait_webhook_url', 'enrollment_api_token_hash'])]
+#[Hidden(['meta_access_token', 'faq', 'certificate_template_front_path', 'certificate_template_back_path', 'certificate_layout_map', 'smtp_password', 'chait_webhook_url', 'enrollment_api_token_hash'])]
 class School extends Model
 {
     use HasFactory;
@@ -37,6 +37,7 @@ class School extends Model
             'tracking_requires_consent' => 'boolean',
             'meta_access_token' => 'encrypted',
             'faq' => 'array',
+            'certificate_layout_map' => 'array',
             'smtp_enabled' => 'boolean',
             'smtp_port' => 'integer',
             'smtp_password' => 'encrypted',

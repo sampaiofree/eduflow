@@ -10,6 +10,7 @@ use App\Http\Controllers\PublicRegistrationController;
 use App\Http\Controllers\PublicSchoolLegalController;
 use App\Http\Controllers\PublicTrackingController;
 use App\Http\Controllers\PublicUpsellController;
+use App\Http\Controllers\SchoolCertificateTemplateController;
 use App\Http\Controllers\SchoolContextController;
 use App\Http\Controllers\StudentAccessController;
 use App\Http\Controllers\StudentCertificateController;
@@ -25,6 +26,8 @@ Route::middleware(['auth', EnsureAdministratorIsActive::class])->group(function 
     Route::get('/admin/preview/{course}/certificado/{certificate}/arte/{side}', CertificateTemplateController::class)->whereNumber('certificate')->whereIn('side', ['front', 'back'])->name('preview.certificate.template');
     Route::get('/admin/preview/{course}/certificado/{certificate}/teste/{side}', CertificateTemplateController::class)->whereNumber('certificate')->whereIn('side', ['front', 'back'])->middleware('throttle:20,1')->name('preview.certificate.test');
     Route::post('/admin/preview/{course}/apostilas/{content}/falha', [MaterialFailureController::class, 'previewFailure'])->whereNumber('content')->middleware('throttle:30,1')->name('preview.material.failure');
+    Route::get('/admin/preview/schools/{school}/certificate/arte/{side}', SchoolCertificateTemplateController::class)->whereIn('side', ['front', 'back'])->name('preview.school-certificate.template');
+    Route::get('/admin/preview/schools/{school}/certificate/teste/{side}', SchoolCertificateTemplateController::class)->whereIn('side', ['front', 'back'])->middleware('throttle:20,1')->name('preview.school-certificate.test');
     Route::get('/admin/preview/schools/{school}/logo', [PublicAssetController::class, 'previewSchoolLogo'])->name('preview.school-logo');
     Route::get('/admin/preview/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'previewFile'])->whereIn('kind', ['logo', 'cover', 'certificate', 'testimonial'])->whereNumber('id')->name('preview.asset');
     Route::get('/admin/preview/{course}/apostilas/temporaria', [PublicAssetController::class, 'previewStagedPage'])->name('preview.material.staged');

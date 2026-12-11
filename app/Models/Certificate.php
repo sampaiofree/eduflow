@@ -16,7 +16,7 @@ class Certificate extends CourseRecord
 
     public const int MAX_IMAGE_LABEL_LENGTH = 60;
 
-    protected $attributes = ['status' => 'draft', 'sort_order' => 0, 'issue_enabled' => false];
+    protected $attributes = ['status' => 'draft', 'sort_order' => 0, 'issue_enabled' => false, 'template_mode' => 'custom'];
 
     protected function casts(): array
     {

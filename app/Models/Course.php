@@ -17,7 +17,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 #[Fillable([
-    'school_id', 'title', 'slug', 'description', 'cover_path', 'meta_pixel_id', 'requires_commercial_review', 'capture_enabled', 'offers_visibility', 'conversion_texts', 'meta_access_token',
+    'school_id', 'title', 'certificate_title', 'slug', 'description', 'cover_path', 'meta_pixel_id', 'requires_commercial_review', 'capture_enabled', 'offers_visibility', 'conversion_texts', 'meta_access_token',
     'status', 'bar_plan_id', 'bar_headline', 'bar_button_text', 'recommended_plan_id', 'default_home_variant',
     'default_plan_variant', 'default_certificate_variant', 'plan_page_title', 'plan_page_description',
     'certificate_page_title', 'certificate_page_description', 'presentation_enabled', 'presentation_style',
@@ -86,7 +86,7 @@ class Course extends Model
                 }
             }
             Validator::make(array_replace($course->getAttributes(), $course->only(['conversion_texts', 'presentation_benefits', 'presentation_testimonials'])), [
-                'school_id' => ['required', Rule::exists('schools', 'id')], 'title' => 'required|string|max:255',
+                'school_id' => ['required', Rule::exists('schools', 'id')], 'title' => 'required|string|max:255', 'certificate_title' => 'nullable|string|max:255',
                 'slug' => ['required', 'max:150', Rule::notIn($course->isDirty('slug') ? ['login', 'logout', 'alterar-senha', 'esqueci-minha-senha', 'redefinir-senha', 'meus-cursos', 'marca-escola'] : []), 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses')->where('school_id', $course->school_id)->ignore($course->id)],
                 'status' => 'required|in:draft,published,archived', 'meta_pixel_id' => 'nullable|regex:/^[0-9]{5,25}$/',
                 'bar_headline' => 'nullable|string|max:80',
@@ -172,6 +172,11 @@ class Course extends Model
             'title' => $this->certificate_page_title ?? 'Escolha o seu certificado',
             'description' => $this->certificate_page_description ?? 'Conheça as certificações incluídas nos planos.',
         ];
+    }
+
+    public function effectiveCertificateTitle(): string
+    {
+        return filled($this->certificate_title) ? trim($this->certificate_title) : $this->title;
     }
 
     public function school(): BelongsTo
