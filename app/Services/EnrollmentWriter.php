@@ -11,6 +11,7 @@ use App\Models\PaymentOfferMapping;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
@@ -206,10 +207,62 @@ class EnrollmentWriter
         }
     }
 
-    public function resend(User $admin, Enrollment $enrollment, bool $reissue): void
+    /** @param list<string> $channels */
+    public function resendAccess(User $admin, Enrollment $enrollment, array $channels): void
     {
         $school = $this->school($admin);
-        [$current, $password] = DB::transaction(function () use ($school, $enrollment, $reissue): array {
+        $channels = Validator::make(['channels' => $channels], [
+            'channels' => 'required|array|min:1',
+            'channels.*' => ['required', 'string', 'distinct', Rule::in(['email', 'chait'])],
+        ])->validate()['channels'];
+
+        DB::transaction(function () use ($admin, $school, $enrollment, $channels): void {
+            $current = $this->locked($school, $enrollment);
+            $lead = Lead::where('school_id', $school->id)->lockForUpdate()->findOrFail($current->lead_id);
+            $available = self::availableChannels($school, $lead);
+            if (array_diff($channels, $available)) {
+                throw ValidationException::withMessages(['channels' => 'Selecione apenas canais disponíveis para este aluno.']);
+            }
+
+            $enrollments = $lead->enrollments()->where('school_id', $school->id)->lockForUpdate()->get();
+            foreach ($enrollments as $existing) {
+                foreach ($existing->delivery ?? [] as $attempt) {
+                    if (isset($attempt['requested_at']) && Carbon::parse($attempt['requested_at'])->gt(now()->subMinute())) {
+                        throw ValidationException::withMessages(['enrollment' => 'Aguarde um minuto antes de reenviar o acesso deste aluno.']);
+                    }
+                    if (($existing->id === $current->id || $lead->must_change_password)
+                        && in_array($attempt['status'] ?? null, ['pending', 'sending'], true)) {
+                        throw ValidationException::withMessages(['enrollment' => 'Já existe um envio pendente para este acesso. Aguarde a conclusão.']);
+                    }
+                }
+            }
+
+            $this->resend($admin, $current, $lead->must_change_password, $channels);
+            $delivery = $current->fresh()->delivery;
+            foreach ($channels as $channel) {
+                $delivery[$channel]['requested_at'] = now()->toIso8601String();
+                $delivery[$channel]['requested_by'] = $admin->id;
+            }
+            $current->forceFill(['delivery' => $delivery])->save();
+            Log::info('Reenvio de acesso solicitado', [
+                'school_id' => $school->id, 'enrollment_id' => $current->id, 'user_id' => $admin->id, 'channels' => $channels,
+            ]);
+        }, 3);
+    }
+
+    /** @return list<string> */
+    public static function availableChannels(School $school, Lead $lead): array
+    {
+        return array_values(array_filter(['email', 'chait'], fn (string $channel): bool => $channel === 'email'
+            ? $school->smtp_enabled && filled($lead->email)
+            : $school->chait_enabled && filled($lead->whatsapp_normalized)));
+    }
+
+    /** @param list<string> $channels */
+    public function resend(User $admin, Enrollment $enrollment, bool $reissue, array $channels = ['email', 'chait']): void
+    {
+        $school = $this->school($admin);
+        [$current, $password] = DB::transaction(function () use ($school, $enrollment, $reissue, $channels): array {
             $current = $this->locked($school, $enrollment);
             $lead = Lead::where('school_id', $school->id)->whereKey($current->lead_id)->lockForUpdate()->firstOrFail();
             if ($current->status !== 'active' || $reissue !== (bool) $lead->must_change_password || ! $lead->password) {
@@ -219,14 +272,17 @@ class EnrollmentWriter
             if ($reissue) {
                 $lead->save();
             }
-            $current->forceFill(['delivery' => $this->pendingDelivery()])->save();
-            $this->chaitDelivery->prepare($current, $school, $password);
+            $pending = array_intersect_key($this->pendingDelivery(), array_flip($channels));
+            $current->forceFill(['delivery' => array_replace($current->delivery ?? [], $pending)])->save();
+            if (in_array('chait', $channels, true)) {
+                $this->chaitDelivery->prepare($current, $school, $password);
+            }
 
             return [$current, $password];
         }, 3);
 
         $this->audit($admin, $current, $reissue ? 'access_reissued' : 'notice_resent');
-        $this->dispatch($current, $password);
+        $this->dispatch($current, $password, $channels);
     }
 
     private function school(User $admin): School
@@ -239,7 +295,11 @@ class EnrollmentWriter
 
     private function locked(School $school, Enrollment $enrollment): Enrollment
     {
-        School::whereKey($school->id)->where('status', 'active')->lockForUpdate()->firstOrFail();
+        $schoolQuery = School::whereKey($school->id)->where('status', 'active');
+        if (DB::getDriverName() === 'sqlite') {
+            $schoolQuery->toBase()->update(['id' => DB::raw('id')]);
+        }
+        $schoolQuery->lockForUpdate()->firstOrFail();
 
         return Enrollment::where('school_id', $school->id)->lockForUpdate()->findOrFail($enrollment->id);
     }
@@ -283,16 +343,19 @@ class EnrollmentWriter
         return $delivery;
     }
 
-    private function dispatch(Enrollment $enrollment, #[SensitiveParameter] ?string $password): void
+    /** @param list<string> $channels */
+    private function dispatch(Enrollment $enrollment, #[SensitiveParameter] ?string $password, array $channels = ['email', 'chait']): void
     {
-        DB::afterCommit(function () use ($enrollment, $password): void {
-            foreach ($enrollment->delivery as $channel => $notification) {
+        DB::afterCommit(function () use ($enrollment, $password, $channels): void {
+            foreach (array_intersect_key($enrollment->delivery, array_flip($channels)) as $channel => $notification) {
                 try {
                     SendEnrollmentNotice::dispatch($enrollment->id, $channel, $notification['id'], $channel === 'chait' ? null : $password);
                 } catch (Throwable) {
                     Log::warning('Falha ao agendar envio de matrícula', ['enrollment_id' => $enrollment->id, 'channel' => $channel]);
                     if ($channel !== 'chait') {
                         SendEnrollmentNotice::recordStatus($enrollment->id, $channel, $notification['id'], 'pending', 'failed');
+                    } else {
+                        SendEnrollmentNotice::recordStatus($enrollment->id, $channel, $notification['id'], 'pending', 'pending', 'queue_unavailable');
                     }
                 }
             }

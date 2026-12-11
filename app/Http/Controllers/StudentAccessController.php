@@ -70,6 +70,7 @@ class StudentAccessController extends Controller
         return match (true) {
             $lead === null => $this->redirect($studentSchool, 'login'),
             default => $this->page($studentSchool, 'courses', 'Meus Cursos', [
+                'firstName' => Str::of($lead->name ?? '')->trim()->explode(' ')->first(),
                 'courses' => $studentSchool->courses()->publiclyVisible()->whereIn('id', $lead->enrollments()
                     ->where('school_id', $studentSchool->id)->where('status', 'active')->select('course_id'))
                     ->orderBy('title')->get(['id', 'slug', 'title']),
@@ -312,8 +313,9 @@ class StudentAccessController extends Controller
     private function page(School $school, string $screen, string $title, array $data = []): Response
     {
         $brandInk = app(BrandColor::class)->onSurface($school->primary_color);
+        $view = $screen === 'courses' ? 'public.student-courses' : 'public.student-access';
 
-        return response()->view('public.student-access', compact('school', 'screen', 'title', 'brandInk') + $data)->header('Cache-Control', 'private, no-store');
+        return response()->view($view, compact('school', 'screen', 'title', 'brandInk') + $data)->header('Cache-Control', 'private, no-store');
     }
 
     private function redirect(School $school, string $screen): RedirectResponse

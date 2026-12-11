@@ -53,7 +53,7 @@ function resolveIntegrationDestination(string $host, array $addresses = ['8.8.8.
     app()->instance(SchoolIntegrationConnections::class, $connections);
 }
 
-test('the administrator can save each channel independently with write-only credentials', function (): void {
+test('the administrator can save each channel independently and view the saved webhook while the SMTP password stays hidden', function (): void {
     $school = School::factory()->create();
     integrationAdministrator($school);
     Http::preventStrayRequests()->fake();
@@ -95,7 +95,8 @@ test('the administrator can save each channel independently with write-only cred
         ->assertSee('Senha salva.')
         ->assertSee('URL salva.')
         ->assertDontSee(trim($password))
-        ->assertDontSee($url)
+        ->assertSeeHtml('value="'.$url.'"')
+        ->assertSeeHtml('type="url"')
         ->assertSet('smtpData', $school->only(SchoolIntegrationSettings::SMTP_FIELDS))
         ->assertSet('chaitData', ['chait_enabled' => true]);
     Http::assertNothingSent();
@@ -303,7 +304,7 @@ test('the Chait test posts all thirteen mapping fields to the saved webhook with
     Livewire::test(ManageIntegrations::class, ['record' => $school->id])
         ->callAction('testChait')
         ->assertNotified('Evento de teste recebido pelo Chait')
-        ->assertDontSee($url);
+        ->assertSee($url);
 
     Http::assertSent(fn (Request $request): bool => $request->url() === $url && $request->method() === 'POST'
         && $request->data() === [
@@ -335,7 +336,7 @@ test('the Chait test rejects an active webhook response and redirects without re
     Livewire::test(ManageIntegrations::class, ['record' => $school->id])
         ->callAction('testChait')
         ->assertNotified('Teste não concluído')
-        ->assertDontSee($url);
+        ->assertSee($url);
     Http::assertSentCount(1);
 })->with([
     [302, []],

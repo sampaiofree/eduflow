@@ -88,9 +88,15 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
         return 'accepted';
     }
 
-    public static function recordStatus(int $id, string $channel, string $eventId, string $from, string $to): bool
+    public function failed(?Throwable $exception): void
     {
-        return DB::transaction(function () use ($id, $channel, $eventId, $from, $to): bool {
+        self::recordStatus($this->enrollmentId, $this->channel, $this->eventId, 'pending', 'failed');
+        self::recordStatus($this->enrollmentId, $this->channel, $this->eventId, 'sending', $this->channel === 'chait' ? 'attention' : 'failed');
+    }
+
+    public static function recordStatus(int $id, string $channel, string $eventId, string $from, string $to, ?string $reason = null): bool
+    {
+        return DB::transaction(function () use ($id, $channel, $eventId, $from, $to, $reason): bool {
             $enrollment = Enrollment::lockForUpdate()->find($id);
             $delivery = $enrollment?->delivery ?? [];
             $attempt = $delivery[$channel] ?? null;
@@ -99,6 +105,12 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
             }
             $delivery[$channel]['status'] = $to;
             $delivery[$channel]['updated_at'] = now()->toIso8601String();
+            if ($reason !== null) {
+                $delivery[$channel]['reason'] = $reason;
+            }
+            if (in_array($to, ['accepted', 'failed', 'skipped', 'attention'], true)) {
+                unset($delivery[$channel]['payload'], $delivery[$channel]['lease'], $delivery[$channel]['next_attempt_at']);
+            }
             $enrollment->forceFill(['delivery' => $delivery])->save();
 
             return true;

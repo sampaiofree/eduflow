@@ -127,7 +127,9 @@ test('only the enrolled student can confer and issue an immutable PNG with a pub
     $this->get(route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug, 'tab' => 'certificados']))
         ->assertOk()->assertSee('Gerar certificado')->assertDontSee($certificate->template_front_path);
     $conference = $this->get($route('conference'))->assertOk()->assertSee('João de Araújo')
-        ->assertSee('2026-12-01')->assertSee('2026-12-10')->assertSee('R$ 49,90');
+        ->assertSee('2026-12-01')->assertSee('2026-12-10')->assertSee('R$ 49,90')
+        ->assertSeeTextInOrder(['1. Confira seus dados', 'Salvar e atualizar prévia', '2. Confira seu certificado', 'Frente', 'Verso', 'Gerar meu certificado'])
+        ->assertSeeText('A emissão usa os dados salvos, e não alterações pendentes neste formulário.');
     $this->assertDatabaseCount('issued_certificates', 0);
     $revision = $conference->viewData('revision');
     $this->from($route('conference'))->post($route('issue'), ['revision' => $revision])->assertSessionHasErrors('confirmed');
@@ -152,7 +154,8 @@ test('only the enrolled student can confer and issue an immutable PNG with a pub
     expect($issued->enrollment_id)->toBe($enrollment->id)
         ->and($issued->getRawOriginal('issued_at'))->toBe('2026-12-10 15:00:00')
         ->and($issued->start_date->toDateString())->toBe('2026-11-27');
-    $this->get($show)->assertOk()->assertSee('Baixar frente')->assertSee('Baixar verso')->assertSee($issued->verificationUrl());
+    $this->get($show)->assertOk()->assertSee('Baixar frente')->assertSee('Baixar verso')->assertSee($issued->verificationUrl())
+        ->assertSeeText(['Seu certificado foi emitido!', '(PNG)', 'Verificação do certificado', 'Copiar link']);
     $frontUrl = route('student.certificates.download', $history + ['side' => 'front']);
     $front = $this->get($frontUrl)->assertOk()->assertDownload('certificado-frente.png')->getContent();
     expect(decodeCertificateQr($front))->toBe($issued->verificationUrl());

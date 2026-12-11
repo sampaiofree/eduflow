@@ -223,6 +223,10 @@
         }
     }
 
+    .fi-body .fi-btn:not(.fi-color):not(label):not([aria-pressed]):not(.fi-btn-group > .fi-btn) {
+        --tw-ring-color: var(--admin-input-border);
+    }
+
     :root:not(.dark) .fi-body .fi-btn.fi-color-primary:not(.fi-outlined):not(label):not([aria-pressed]) {
         background-color: var(--admin-primary);
         color: #fff;

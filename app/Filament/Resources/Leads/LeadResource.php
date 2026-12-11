@@ -6,13 +6,16 @@ use App\Filament\Resources\Leads\Pages\ListLeads;
 use App\Filament\Resources\Leads\Pages\ViewLead;
 use App\Filament\Resources\Leads\RelationManagers\EnrollmentsRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\IssuedCertificatesRelationManager;
+use App\Models\Enrollment;
 use App\Models\Lead;
 use App\Models\Plan;
+use App\Models\School;
 use App\Services\CourseTracking;
 use App\Services\EnrollmentWriter;
 use App\Services\SchoolContext;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
@@ -29,6 +32,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -40,7 +44,9 @@ class LeadResource extends Resource
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedUsers;
 
-    protected static ?string $pluralModelLabel = 'Leads';
+    protected static ?string $pluralModelLabel = 'Leads e alunos';
+
+    protected static bool $hasTitleCaseModelLabel = false;
 
     public static function getEloquentQuery(): Builder
     {
@@ -50,43 +56,126 @@ class LeadResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->defaultSort('created_at', 'desc')->columns([
-            TextColumn::make('name')->label('Nome')->searchable()->wrap(),
-            TextColumn::make('whatsapp_normalized')->label('WhatsApp')->searchable(query: fn (Builder $query, string $search): Builder => $query->where('whatsapp_normalized', 'like', '%'.(preg_replace('/\D/', '', $search) ?: 'sem-numero').'%')),
-            TextColumn::make('firstCourse.title')->label('Curso de origem'),
-            TextColumn::make('interests.title')->label('Interesses')->listWithLineBreaks()->wrap(),
-            TextColumn::make('attribution.utm_source')->label('Origem')->placeholder('—'),
-            TextColumn::make('attribution.utm_campaign')->label('Campanha')->placeholder('—'),
-            TextColumn::make('created_at')->label('Cadastro')->dateTime('d/m/Y H:i'),
-            TextColumn::make('last_seen_at')->label('Último acesso')->dateTime('d/m/Y H:i'),
-            IconColumn::make('commercial_contact_allowed')->label('Contato autorizado')->boolean(),
-        ])->filters([
-            SelectFilter::make('course')->label('Curso de interesse')
-                ->options(fn (): array => app(SchoolContext::class)->current()?->courses()->orderBy('title')->pluck('title', 'id')->all() ?? [])
-                ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
-                    fn (Builder $leads, $id): Builder => $leads->whereHas('interests', fn (Builder $courses) => $courses->whereKey($id)))),
-            Filter::make('period')->label('Período do cadastro')->schema([
-                DatePicker::make('from')->label('De'), DatePicker::make('until')->label('Até'),
-            ])->query(fn (Builder $query, array $data): Builder => $query
-                ->when($data['from'] ?? null, fn (Builder $leads, string $date) => $leads->whereDate('leads.created_at', '>=', $date))
-                ->when($data['until'] ?? null, fn (Builder $leads, string $date) => $leads->whereDate('leads.created_at', '<=', $date))),
-            Filter::make('attribution')->label('Origem e campanha')->schema([
-                TextInput::make('source')->label('Origem'), TextInput::make('campaign')->label('Campanha'),
-            ])->query(fn (Builder $query, array $data): Builder => $query
-                ->when($data['source'] ?? null, fn (Builder $leads, string $source) => $leads->where('attribution->utm_source', $source))
-                ->when($data['campaign'] ?? null, fn (Builder $leads, string $campaign) => $leads->where('attribution->utm_campaign', $campaign))),
-            TernaryFilter::make('commercial_contact_allowed')->label('Contato autorizado'),
-        ])->recordActions([
-            Action::make('enrollments')->label('Matrículas')->url(fn (Lead $record): string => self::getUrl('view', ['record' => $record])),
-            Action::make('whatsapp')->label('Abrir WhatsApp')->openUrlInNewTab()
-                ->visible(fn (Lead $record): bool => $record->commercial_contact_allowed && Gate::allows('view', $record))
-                ->url(fn (Lead $record): ?string => $record->commercial_contact_allowed && Gate::allows('view', $record)
-                    ? 'https://wa.me/'.$record->whatsapp_normalized : null),
-        ])->headerActions([
-            self::enrollAction(),
-            Action::make('csv')->label('Exportar CSV')->visible(fn (): bool => app(SchoolContext::class)->current() !== null)
-                ->action(fn (ListLeads $livewire): StreamedResponse => self::export($livewire)),
-        ])->emptyStateHeading('Nenhum lead encontrado');
+        $school = app(SchoolContext::class)->current();
+
+        return $table->defaultSort('created_at', 'desc')->poll('5s')
+            ->searchPlaceholder('Buscar por nome, e-mail ou telefone...')
+            ->modifyQueryUsing(fn (Builder $query, ListLeads $livewire): Builder => $query
+                ->withExists(['enrollments as has_active_enrollment' => fn (Builder $enrollments): Builder => self::activeEnrollmentsQuery($enrollments, $livewire->selectedCourseId())])
+                ->with(['enrollments' => fn (HasMany $enrollments): HasMany => $enrollments
+                    ->where('enrollments.school_id', $school?->id ?? 0)
+                    ->when($livewire->selectedCourseId(), fn (Builder $enrollments, int $courseId): Builder => $enrollments->where('course_id', $courseId))
+                    ->with(['course', 'plan'])->orderByDesc('id')]))
+            ->columns([
+                TextColumn::make('name')->label('Nome')->searchable(['name', 'email'])->wrap(),
+                TextColumn::make('has_active_enrollment')->label('Tipo')->badge()
+                    ->formatStateUsing(fn (bool $state): string => $state ? 'Aluno' : 'Lead gratuito')
+                    ->color(fn (bool $state): string => $state ? 'success' : 'gray'),
+                TextColumn::make('whatsapp_normalized')->label('WhatsApp')->searchable(query: fn (Builder $query, string $search): Builder => $query->where('whatsapp_normalized', 'like', '%'.(preg_replace('/\D/', '', $search) ?: 'sem-numero').'%')),
+                TextColumn::make('firstCourse.title')->label('Curso de origem'),
+                TextColumn::make('interests.title')->label('Interesses')->listWithLineBreaks()->wrap(),
+                TextColumn::make('attribution.utm_source')->label('Origem')->placeholder('—'),
+                TextColumn::make('attribution.utm_campaign')->label('Campanha')->placeholder('—'),
+                TextColumn::make('created_at')->label('Cadastro')->dateTime('d/m/Y H:i'),
+                TextColumn::make('last_seen_at')->label('Último acesso')->dateTime('d/m/Y H:i'),
+                IconColumn::make('commercial_contact_allowed')->label('Contato autorizado')->boolean(),
+                TextColumn::make('access_delivery')->label('Envio do acesso')->listWithLineBreaks()->wrap()
+                    ->getStateUsing(fn (Lead $record): array => $record->enrollments->flatMap(function (Enrollment $enrollment): array {
+                        $labels = ['pending' => 'Agendado', 'sending' => 'Em envio', 'accepted' => 'Aceito pelo provedor',
+                            'attention' => 'Requer atenção', 'failed' => 'Falhou', 'skipped' => 'Não enviado'];
+                        $results = [];
+                        foreach (['email' => 'E-mail', 'chait' => 'WhatsApp via Chait'] as $channel => $label) {
+                            $status = $enrollment->delivery[$channel]['status'] ?? null;
+                            if ($status !== null) {
+                                $result = $status === 'pending' && ($enrollment->delivery[$channel]['reason'] ?? null) === 'queue_unavailable'
+                                    ? 'Falha ao agendar; aguardando nova tentativa' : ($labels[$status] ?? $status);
+                                $results[] = $enrollment->course->title.' / '.$enrollment->plan->name.' (#'.$enrollment->id.') — '.$label.': '.$result;
+                            }
+                        }
+
+                        return $results;
+                    })->all())->placeholder('—'),
+            ])->filters([
+                SelectFilter::make('course')->label('Curso')
+                    ->options(fn (): array => app(SchoolContext::class)->current()?->courses()->orderBy('title')->pluck('title', 'id')->all() ?? [])
+                    ->query(fn (Builder $query, array $data): Builder => $query->when($data['value'] ?? null,
+                        fn (Builder $leads, $id): Builder => $leads->where(fn (Builder $leads): Builder => $leads
+                            ->whereHas('interests', fn (Builder $courses): Builder => $courses->whereKey($id))
+                            ->orWhereHas('enrollments', fn (Builder $enrollments): Builder => $enrollments
+                                ->where('school_id', $school?->id ?? 0)->where('course_id', $id))))),
+                Filter::make('period')->label('Período do cadastro')->schema([
+                    DatePicker::make('from')->label('De'), DatePicker::make('until')->label('Até'),
+                ])->query(fn (Builder $query, array $data): Builder => $query
+                    ->when($data['from'] ?? null, fn (Builder $leads, string $date) => $leads->whereDate('leads.created_at', '>=', $date))
+                    ->when($data['until'] ?? null, fn (Builder $leads, string $date) => $leads->whereDate('leads.created_at', '<=', $date))),
+                Filter::make('attribution')->label('Origem e campanha')->schema([
+                    TextInput::make('source')->label('Origem'), TextInput::make('campaign')->label('Campanha'),
+                ])->query(fn (Builder $query, array $data): Builder => $query
+                    ->when($data['source'] ?? null, fn (Builder $leads, string $source) => $leads->where('attribution->utm_source', $source))
+                    ->when($data['campaign'] ?? null, fn (Builder $leads, string $campaign) => $leads->where('attribution->utm_campaign', $campaign))),
+                TernaryFilter::make('commercial_contact_allowed')->label('Contato autorizado'),
+            ])->recordActions([
+                self::resendAccessAction($school),
+                Action::make('enrollments')->label('Matrículas')->url(fn (Lead $record): string => self::getUrl('view', ['record' => $record])),
+                Action::make('whatsapp')->label('Abrir WhatsApp')->openUrlInNewTab()
+                    ->visible(fn (Lead $record): bool => $record->commercial_contact_allowed && Gate::allows('view', $record))
+                    ->url(fn (Lead $record): ?string => $record->commercial_contact_allowed && Gate::allows('view', $record)
+                        ? 'https://wa.me/'.$record->whatsapp_normalized : null),
+            ])->headerActions([
+                self::enrollAction(),
+                Action::make('csv')->label('Exportar CSV')->visible(fn (): bool => app(SchoolContext::class)->current() !== null)
+                    ->action(fn (ListLeads $livewire): StreamedResponse => self::export($livewire)),
+            ])->emptyStateHeading('Nenhum lead ou aluno encontrado');
+    }
+
+    public static function activeEnrollmentsQuery(Builder $query, ?int $courseId = null): Builder
+    {
+        return $query->where('enrollments.school_id', app(SchoolContext::class)->current()?->id ?? 0)
+            ->where('status', 'active')
+            ->when($courseId, fn (Builder $query): Builder => $query->where('course_id', $courseId));
+    }
+
+    private static function resendAccessAction(?School $school): Action
+    {
+        return Action::make('resendAccess')->label('Reenviar acesso')->button()->outlined()->color('gray')
+            ->visible(fn (Lead $record): bool => $school?->status === 'active'
+                && (bool) $record->has_active_enrollment)
+            ->modalHeading('Reenviar acesso')->modalSubmitActionLabel('Reenviar acesso')->modalCancelActionLabel('Cancelar')
+            ->modalDescription(fn (Lead $record): string => 'Enviar novamente os dados de acesso para '.$record->name.'?'
+                .($record->must_change_password ? ' Uma nova senha temporária será enviada e a anterior deixará de funcionar.' : ' A senha atual será mantida.'))
+            ->fillForm(function (Lead $record) use ($school): array {
+                $enrollments = $record->enrollments->where('status', 'active');
+
+                return ['enrollment_id' => $enrollments->count() === 1 ? $enrollments->first()->id : null,
+                    'channels' => $school ? EnrollmentWriter::availableChannels($school, $record) : []];
+            })
+            ->schema([
+                Select::make('enrollment_id')->label('Matrícula')->required()
+                    ->options(fn (Lead $record): array => $record->enrollments->where('status', 'active')
+                        ->mapWithKeys(fn (Enrollment $enrollment): array => [$enrollment->id => $enrollment->course->title.' — '.$enrollment->plan->name.' (#'.$enrollment->id.')'])->all()),
+                CheckboxList::make('channels')->label('Enviar por')->options(['email' => 'E-mail', 'chait' => 'WhatsApp via Chait'])
+                    ->required()->minItems(1)
+                    ->disableOptionWhen(fn (string $value, Lead $record): bool => ! in_array($value,
+                        $school ? EnrollmentWriter::availableChannels($school, $record) : [], true))
+                    ->descriptions(fn (Lead $record): array => [
+                        'email' => ! $school?->smtp_enabled ? 'E-mail não habilitado nesta escola.'
+                            : (blank($record->email) ? 'Aluno sem e-mail cadastrado.' : 'Enviar para '.$record->email),
+                        'chait' => ! $school?->chait_enabled ? 'Chait não habilitado nesta escola.'
+                            : (blank($record->whatsapp_normalized) ? 'Aluno sem WhatsApp cadastrado.' : 'Enviar para +'.$record->whatsapp_normalized),
+                    ]),
+            ])
+            ->action(function (Lead $record, array $data, Action $action, ListLeads $livewire): void {
+                Gate::authorize('view', $record);
+                $enrollment = self::activeEnrollmentsQuery($record->enrollments()->getQuery(), $livewire->selectedCourseId())
+                    ->findOrFail($data['enrollment_id']);
+                try {
+                    app(EnrollmentWriter::class)->resendAccess(auth()->user(), $enrollment, $data['channels']);
+                } catch (ValidationException $exception) {
+                    Notification::make()->title('Confira o reenvio')->body($exception->validator->errors()->first())->danger()->send();
+                    $action->halt();
+                }
+                Notification::make()->title('Reenvio agendado')->body('Acompanhe o resultado de cada canal na coluna Envio do acesso.')->success()->send();
+            });
     }
 
     private static function export(ListLeads $page): StreamedResponse

@@ -33,6 +33,11 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     opacity: .75;
 }
 @layer components {
+    .student-panel { @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm; }
+    .student-primary { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-brand px-5 py-3 text-center text-sm font-bold hover:brightness-95; color: var(--brand-foreground, #fff); }
+    .student-secondary { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-brand-ink hover:bg-slate-50; }
+    .student-area input:not([type="checkbox"]):not([type="hidden"]) { @apply min-h-12 min-w-0 max-w-full bg-white text-base; }
+    .student-area input[type="checkbox"] { @apply size-5 shrink-0 accent-brand; }
     .page-width { @apply mx-auto w-full max-w-6xl px-4 md:px-8; }
     .eyebrow { @apply mb-2 text-xs font-bold tracking-widest text-brand-ink uppercase; }
     .button-primary { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-cta px-5 py-3 text-center text-sm leading-snug font-bold transition hover:brightness-95; color: var(--cta-foreground, #fff); }

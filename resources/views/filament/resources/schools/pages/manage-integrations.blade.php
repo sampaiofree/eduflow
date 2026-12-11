@@ -40,7 +40,7 @@
     <x-filament::section heading="Webhook do Chait">
         <form
             x-data
-            x-on:submit.prevent="$wire.saveChait($refs.webhookUrl.value); $refs.webhookUrl.value = ''"
+            x-on:submit.prevent="$wire.saveChait($refs.webhookUrl.value)"
             class="space-y-6"
         >
             {{ $this->chaitForm }}
@@ -50,14 +50,15 @@
                 <x-filament::input.wrapper :valid="! $errors->has('chaitData.chait_webhook_url')">
                     <x-filament::input
                         id="school-chait-url"
-                        type="password"
+                        type="url"
+                        :value="$this->getRecord()->chait_webhook_url"
                         x-ref="webhookUrl"
                         autocomplete="off"
                         aria-describedby="school-chait-url-help"
                     />
                 </x-filament::input.wrapper>
                 <p id="school-chait-url-help" class="text-sm text-gray-600 dark:text-gray-400">
-                    {{ $hasChaitUrl ? 'URL salva. Deixe em branco para manter a URL atual.' : 'Cole a URL gerada em Configurações → Webhooks no Chait.' }}
+                    {{ $hasChaitUrl ? 'URL salva. Você pode consultar ou editar o endereço acima.' : 'Cole a URL gerada em Configurações → Webhooks no Chait.' }}
                 </p>
                 @error('chaitData.chait_webhook_url')
                     <p role="alert" class="text-sm text-danger-600 dark:text-danger-400">{{ $message }}</p>

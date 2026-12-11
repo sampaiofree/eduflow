@@ -1,97 +1,57 @@
-<!DOCTYPE html>
-<html lang="pt-BR" style="--school-primary: {{ $school->primary_color }}; --school-primary-ink: {{ $brandInk }};">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{{ $title }} · {{ $school->name }}</title>
-    @vite('resources/css/app.css')
-</head>
-<body class="bg-slate-50 text-slate-900 antialiased">
-    <main class="mx-auto max-w-md px-5 py-10 sm:py-16">
-        <div class="space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-            @if($school->logo_path)
-                <img class="h-12 max-w-full object-contain object-left" src="{{ route('student.logo', $school->slug) }}" alt="{{ $school->name }}">
-            @else
-                <p class="font-bold text-brand-ink">{{ $school->name }}</p>
-            @endif
-            <h1 class="text-2xl font-bold">{{ $title }}</h1>
-            @if(session('status'))
-                <p role="status" class="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">{{ session('status') }}</p>
-            @endif
-            @if($errors->any())
-                <ul role="alert" class="space-y-1 rounded-lg bg-red-50 p-3 text-sm text-red-900">
-                    @foreach($errors->all() as $error)
-                        <li>{{ $error }}</li>
-                    @endforeach
-                </ul>
-            @endif
+@extends('public.student-layout', ['authenticated' => $screen === 'change'])
 
-            @if($screen === 'courses')
-                <ul class="space-y-3">
-                    @forelse($courses as $course)
-                        <li>
-                            <a class="block rounded-lg border border-slate-200 p-4 font-semibold text-brand-ink hover:underline" href="{{ route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug]) }}">
-                                {{ $course->title }}
-                            </a>
-                        </li>
-                    @empty
-                        <li class="text-sm text-slate-600">Você ainda não tem cursos disponíveis nesta escola.</li>
-                    @endforelse
-                </ul>
-                @if($issuedCertificates->isNotEmpty())
-                    <section class="space-y-3" aria-labelledby="issued-title">
-                        <h2 id="issued-title" class="text-lg font-bold">Certificados emitidos</h2>
-                        <ul class="space-y-3">
-                            @foreach($issuedCertificates as $issuedCertificate)
-                                <li>
-                                    <a class="block rounded-lg border border-slate-200 p-4 text-brand-ink hover:underline" href="{{ route('student.certificates.show', ['studentSchool' => $school->slug, 'issuedCertificate' => $issuedCertificate->id]) }}">
-                                        <span class="block font-semibold">{{ $issuedCertificate->certificate_title_snapshot }}</span>
-                                        <span class="text-sm">{{ $issuedCertificate->course_title_snapshot }}</span>
-                                        @if($issuedCertificate->status === 'disabled')
-                                            <span class="block text-sm">Desativado — imagens e downloads indisponíveis.</span>
-                                        @endif
-                                    </a>
-                                </li>
-                            @endforeach
-                        </ul>
-                    </section>
-                @endif
-            @endif
-            <form method="POST" action="{{ route('student.'.($screen === 'courses' ? 'logout' : $screen), $school->slug) }}" class="space-y-4">
+@section('content')
+    <div class="mx-auto grid max-w-md gap-6">
+        <header class="grid gap-2">
+            <h1 class="text-2xl font-extrabold">{{ $screen === 'login' ? 'Acesse sua área do aluno' : $title }}</h1>
+            <p class="text-slate-600">{{ [
+                'login' => 'Entre com seu e-mail ou WhatsApp e sua senha.',
+                'recover' => 'Informe seu e-mail ou WhatsApp cadastrado para solicitar um código.',
+                'reset' => 'Informe o código recebido e escolha sua nova senha.',
+                'change' => 'Confirme sua senha atual e escolha uma nova senha.',
+            ][$screen] }}</p>
+        </header>
+        <div class="student-panel grid gap-5 sm:p-6">
+            <form method="POST" action="{{ route('student.'.$screen, $school->slug) }}" class="space-y-4" x-data="{ sending: false }" x-on:submit="if (sending) { $event.preventDefault() } else { sending = true }" x-on:pageshow.window="sending = false">
                 @csrf
                 @if(in_array($screen, ['login', 'recover', 'reset'], true))
                     <label class="block space-y-1 text-sm font-medium">
                         <span>E-mail ou WhatsApp</span>
-                        <input name="identifier" value="{{ old('identifier') }}" autocomplete="username" required maxlength="255" class="block w-full rounded-lg border border-slate-300 px-3 py-2">
+                        <input name="identifier" value="{{ old('identifier') }}" autocomplete="username" required maxlength="255" class="block w-full rounded-lg border border-slate-300 px-3 py-2" @if($errors->has('identifier')) aria-invalid="true" aria-describedby="identifier-error" @endif>
+                        @error('identifier')<span id="identifier-error" class="block text-sm text-red-700">{{ $message }}</span>@enderror
                     </label>
                 @endif
                 @if($screen === 'reset')
                     <label class="block space-y-1 text-sm font-medium">
                         <span>Código de recuperação</span>
-                        <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required class="block w-full rounded-lg border border-slate-300 px-3 py-2">
+                        <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required class="block w-full rounded-lg border border-slate-300 px-3 py-2" @if($errors->has('code')) aria-invalid="true" aria-describedby="code-error" @endif>
+                        @error('code')<span id="code-error" class="block text-sm text-red-700">{{ $message }}</span>@enderror
                     </label>
                 @endif
                 @if($screen === 'change')
                     <label class="block space-y-1 text-sm font-medium">
                         <span>Senha atual</span>
-                        <input type="password" name="current_password" autocomplete="current-password" maxlength="72" required class="block w-full rounded-lg border border-slate-300 px-3 py-2">
+                        <input type="password" name="current_password" autocomplete="current-password" maxlength="72" required class="block w-full rounded-lg border border-slate-300 px-3 py-2" @if($errors->has('current_password')) aria-invalid="true" aria-describedby="current_password-error" @endif>
+                        @error('current_password')<span id="current_password-error" class="block text-sm text-red-700">{{ $message }}</span>@enderror
                     </label>
                 @endif
                 @if(in_array($screen, ['login', 'change', 'reset'], true))
                     <label class="block space-y-1 text-sm font-medium">
                         <span>{{ $screen === 'login' ? 'Senha' : 'Nova senha' }}</span>
-                        <input type="password" name="password" autocomplete="{{ $screen === 'login' ? 'current-password' : 'new-password' }}" required class="block w-full rounded-lg border border-slate-300 px-3 py-2">
+                        <input type="password" name="password" autocomplete="{{ $screen === 'login' ? 'current-password' : 'new-password' }}" required class="block w-full rounded-lg border border-slate-300 px-3 py-2" @if($errors->has('password')) aria-invalid="true" aria-describedby="password-error" @endif>
+                        @error('password')<span id="password-error" class="block text-sm text-red-700">{{ $message }}</span>@enderror
                     </label>
                 @endif
                 @if(in_array($screen, ['change', 'reset'], true))
                     <label class="block space-y-1 text-sm font-medium">
                         <span>Confirme a nova senha</span>
-                        <input type="password" name="password_confirmation" autocomplete="new-password" required class="block w-full rounded-lg border border-slate-300 px-3 py-2">
+                        <input type="password" name="password_confirmation" autocomplete="new-password" required class="block w-full rounded-lg border border-slate-300 px-3 py-2" @if($errors->has('password_confirmation')) aria-invalid="true" aria-describedby="password_confirmation-error" @endif>
+                        @error('password_confirmation')<span id="password_confirmation-error" class="block text-sm text-red-700">{{ $message }}</span>@enderror
                     </label>
                     <p class="text-sm text-slate-600">Use ao menos 12 caracteres, com letras e números.</p>
                 @endif
-                <button class="w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-700" type="submit">
-                    {{ ['login' => 'Entrar', 'recover' => 'Enviar código', 'reset' => 'Redefinir senha', 'change' => 'Salvar nova senha', 'courses' => 'Sair'][$screen] }}
+                <button class="student-primary w-full" type="submit" :disabled="sending" :aria-busy="sending">
+                    {{ ['login' => 'Entrar', 'recover' => 'Enviar código', 'reset' => 'Redefinir senha', 'change' => 'Salvar nova senha'][$screen] }}
                 </button>
             </form>
             @if($screen === 'login')
@@ -100,12 +60,9 @@
                 <a class="text-sm font-semibold text-brand-ink underline" href="{{ route('student.recover', $school->slug) }}">Solicitar outro código</a>
             @elseif($screen === 'recover')
                 <a class="text-sm font-semibold text-brand-ink underline" href="{{ route('student.login', $school->slug) }}">Voltar para o login</a>
-            @elseif($screen === 'courses')
-                <a class="text-sm font-semibold text-brand-ink underline" href="{{ route('student.change', $school->slug) }}">Alterar senha</a>
             @elseif($screen === 'change')
                 <a class="text-sm font-semibold text-brand-ink underline" href="{{ route('student.courses', $school->slug) }}">Voltar para Meus Cursos</a>
             @endif
         </div>
-    </main>
-</body>
-</html>
+    </div>
+@endsection

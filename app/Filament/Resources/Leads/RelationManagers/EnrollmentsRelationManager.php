@@ -61,9 +61,11 @@ class EnrollmentsRelationManager extends RelationManager
                 $this->operation('reactivate', 'Reativar matrícula', fn (Enrollment $record): bool => $record->status === 'revoked' && $record->source === 'manual',
                     fn (Enrollment $record) => $service->changeStatus(auth()->user(), $record, true)),
                 $this->operation('resend', 'Reenviar confirmação', fn (Enrollment $record): bool => $record->status === 'active' && ! $record->lead->must_change_password,
-                    fn (Enrollment $record) => $service->resend(auth()->user(), $record, false)),
+                    fn (Enrollment $record) => $service->resendAccess(auth()->user(), $record,
+                        EnrollmentWriter::availableChannels(app(SchoolContext::class)->requireCurrent(), $record->lead))),
                 $this->operation('reissue', 'Reemitir acesso', fn (Enrollment $record): bool => $record->status === 'active' && $record->lead->must_change_password,
-                    fn (Enrollment $record) => $service->resend(auth()->user(), $record, true)),
+                    fn (Enrollment $record) => $service->resendAccess(auth()->user(), $record,
+                        EnrollmentWriter::availableChannels(app(SchoolContext::class)->requireCurrent(), $record->lead))),
             ]);
     }
 

@@ -73,8 +73,8 @@
 <main id="main-content" @class(['page-width', 'material-main' => $materialReader, 'pb-10' => $item?->type === 'video', 'pb-10 pt-4 md:pt-7' => !$materialReader && $isOfferTab && $compactPlans, 'pb-10 pt-7 md:pt-10' => !$materialReader && $item?->type !== 'video' && !($isOfferTab && $compactPlans)])>
     @if($memberStudy)
         <div class="mb-4 flex items-center justify-between gap-4 text-sm">
-            <a class="font-semibold text-brand-ink underline" href="{{ route('student.courses', $school->slug) }}">Meus Cursos</a>
-            <form method="POST" action="{{ route('student.logout', $school->slug) }}">@csrf<button type="submit" class="font-semibold underline">Sair</button></form>
+            <a class="inline-flex min-h-12 items-center gap-2 rounded-lg px-2 font-semibold text-brand-ink hover:bg-brand/5" href="{{ route('student.courses', $school->slug) }}"><span aria-hidden="true">←</span> Meus Cursos</a>
+            <form method="POST" action="{{ route('student.logout', $school->slug) }}">@csrf<button type="submit" class="inline-flex min-h-12 items-center rounded-lg px-3 font-semibold text-brand-ink hover:bg-brand/5">Sair</button></form>
         </div>
     @endif
     @if(!$item && !$isOfferTab)
