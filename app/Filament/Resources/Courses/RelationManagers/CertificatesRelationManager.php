@@ -5,7 +5,6 @@ namespace App\Filament\Resources\Courses\RelationManagers;
 use App\Filament\Concerns\EditsPageIntroduction;
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Models\Certificate;
-use App\Models\CertificateFormation;
 use App\Models\Course;
 use App\Services\CertificateMedia;
 use App\Services\CertificateTemplateResolver;
@@ -50,12 +49,6 @@ class CertificatesRelationManager extends RelationManager
     {
         return $schema->components([
             TextInput::make('title')->label('Título')->required()->maxLength(255),
-            Select::make('formation_id')->label('Formação')->searchable()
-                ->helperText('Certificados da mesma formação aparecem juntos. Deixe vazio para apresentar separadamente.')
-                ->options(fn (): array => CertificateFormation::where('school_id', $this->getOwnerRecord()->school_id)->where('course_id', $this->getOwnerRecord()->id)->orderBy('name')->pluck('name', 'id')->all())
-                ->createOptionForm([TextInput::make('name')->label('Nome da formação')->required()->maxLength(255)])
-                ->createOptionUsing(fn (array $data): int => app(CourseRecordWriter::class)->createFormation($this->getOwnerRecord(), $data['name'])->id)
-                ->createOptionAction(fn (Action $action): Action => $action->authorize(fn (): bool => auth()->user()->can('update', $this->getOwnerRecord()))),
             TextInput::make('hours')->label('Carga horária (horas)')->integer()->minValue(1)->maxValue(100000)->required(),
             Repeater::make('model_images')
                 ->label('Imagens do certificado')

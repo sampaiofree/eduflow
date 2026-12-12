@@ -59,6 +59,16 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .premium-icon { @apply bg-slate-100 text-slate-400; }
     .current-content { @apply bg-brand/5 ring-1 ring-brand/15 ring-inset; }
     .plan-card { @apply relative rounded-2xl border border-slate-200 bg-white shadow-sm; scroll-margin-top: 24px; }
+    .plans-carousel { @apply flex max-w-full snap-x snap-mandatory gap-5 overflow-x-auto overscroll-x-contain px-2 pt-6 pb-3; scroll-padding-inline: .5rem; }
+    .plans-carousel > .plan-card { @apply min-w-0 shrink-0 snap-start; flex-basis: 85%; }
+    .plans-carousel.single-plan { @apply justify-center; }
+    .plans-carousel.single-plan > .plan-card { flex-basis: 100%; max-width: 28rem; }
+    @media (min-width: 48rem) {
+        .plans-carousel > .plan-card { flex-basis: calc((100% - 1.25rem) / 2); min-width: 20rem; }
+    }
+    @media (min-width: 80rem) {
+        .plans-carousel > .plan-card { flex-basis: calc((100% - 2.5rem) / 3); }
+    }
     .recommended-plan { @apply border-2 border-cta; }
     .recommendation-label { @apply absolute top-0 left-1/2 flex max-w-[90%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 rounded-full bg-cta px-4 py-2 text-center text-xs font-bold; color: var(--cta-foreground, #fff); overflow-wrap: anywhere; }
     .matching-plan { @apply outline-2 outline-offset-4 outline-brand; }

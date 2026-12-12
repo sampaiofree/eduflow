@@ -1,3 +1,4 @@
+import { plansCarousel } from './plans-carousel';
 import { initializePlanUpsell } from './plan-upsell';
 import { initializeCourseNavigation } from './course-navigation';
 import Alpine from 'alpinejs';
@@ -13,6 +14,7 @@ import { initializeFocusVisibility } from './focus-visibility';
 
 initializeFocusVisibility();
 
+Alpine.data('plansCarousel', plansCarousel);
 Alpine.data('courseDescription', courseDescription);
 Alpine.data('certificateGallery', certificateGallery);
 Alpine.data('certificateShowcase', certificateShowcase);
@@ -38,7 +40,7 @@ if (footer) {
 }
 const matchingPlan = window.document.querySelector('[data-matching-plan]');
 const requestedPlan = /^#plano-\d+$/.test(location.hash) ? document.getElementById(location.hash.slice(1)) : null;
-if (requestedPlan || matchingPlan) requestAnimationFrame(() => (requestedPlan || matchingPlan).scrollIntoView({ block: 'start' }));
+if (requestedPlan || matchingPlan) requestAnimationFrame(() => (requestedPlan || matchingPlan).scrollIntoView({ block: 'start', inline: 'start' }));
 
 const tracking = initializeCourseTracking();
 initializePlanUpsell(tracking);

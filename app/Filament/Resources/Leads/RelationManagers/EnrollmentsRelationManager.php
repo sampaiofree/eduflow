@@ -58,6 +58,15 @@ class EnrollmentsRelationManager extends RelationManager
                 TextColumn::make('delivery.chait.id')->label('Evento Chait')->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('delivery.chait.receipt_id')->label('Recibo Chait')->placeholder('—')->toggleable(isToggledHiddenByDefault: true),
             ])->recordActions([
+                Action::make('delete')->label('Excluir matrícula')->color('danger')->icon('heroicon-o-trash')
+                    ->requiresConfirmation()->modalHeading('Excluir matrícula definitivamente?')
+                    ->modalDescription('Esta ação não pode ser desfeita. A matrícula, seus certificados e os registros de compra vinculados serão excluídos em cascata. O acesso concedido por esta matrícula será removido. O cadastro do aluno e as demais matrículas serão mantidos.')
+                    ->modalSubmitActionLabel('Excluir definitivamente')
+                    ->visible(fn (): bool => app(SchoolContext::class)->current()?->status === 'active')
+                    ->action(function (Enrollment $record) use ($service): void {
+                        $service->delete(auth()->user(), $record);
+                        Notification::make()->title('Matrícula excluída')->success()->send();
+                    }),
                 $this->operation('revoke', 'Revogar acesso', fn (Enrollment $record): bool => $record->status === 'active',
                     fn (Enrollment $record) => $service->changeStatus(auth()->user(), $record, false)),
                 $this->operation('reactivate', 'Reativar matrícula', fn (Enrollment $record): bool => $record->status === 'revoked' && $record->source === 'manual',

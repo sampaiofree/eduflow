@@ -22,8 +22,8 @@
         <div class="grid min-w-0 content-start gap-5">
             @if($group['options']->count() > 1)
                 <fieldset>
-                    <legend class="font-bold">Escolha a carga horária</legend>
-                    <p class="mt-1 text-sm text-slate-600">Quantas horas de formação você deseja realizar?</p>
+                    <legend class="font-bold">Escolha o certificado</legend>
+                    <p class="mt-1 text-sm text-slate-600">Confira os certificados incluídos neste plano.</p>
                     <div class="mt-3 flex flex-wrap gap-2">
                         @foreach($group['options'] as $option)
                             <button type="button" @click="select({{ $option['certificate']->id }})" :aria-pressed="selected === {{ $option['certificate']->id }}"
@@ -35,7 +35,7 @@
                     </div>
                 </fieldset>
             @else
-                <p class="font-semibold text-brand-ink">{{ $firstCertificate->hours }} horas</p>
+                <p class="font-semibold text-brand-ink">{{ $firstCertificate->title }} — {{ $firstCertificate->hours }} horas</p>
             @endif
             @foreach($group['options'] as $option)
                 @php($certificate = $option['certificate'])
@@ -47,7 +47,7 @@
                         <details :open="expanded && selected === {{ $certificate->id }}" class="rounded-xl border border-slate-200 p-4">
                             <summary @click.prevent="toggleContent({{ $certificate->id }})" :aria-expanded="expanded && selected === {{ $certificate->id }}" class="min-h-11 cursor-pointer text-sm font-semibold text-brand-ink">
                                 Ver conteúdo do certificado
-                                <span class="mt-1 block font-normal text-slate-600">Formação de {{ $certificate->hours }} horas</span>
+                                <span class="mt-1 block font-normal text-slate-600">Certificado de {{ $certificate->hours }} horas</span>
                             </summary>
                             <div class="mt-3 grid gap-4 text-sm leading-relaxed">
                                 @foreach($option['curricula'] as $grade)
@@ -64,7 +64,7 @@
                     @endif
                     @if($offers)
                         <div class="grid gap-3">
-                            <h3 class="font-bold">Planos com certificado de {{ $certificate->hours }}h</h3>
+                            <h3 class="font-bold">Plano que inclui este certificado</h3>
                             @foreach($option['plans'] as $plan)
                                 @php($recommended = (int) $course->recommended_plan_id === (int) $plan->id)
                                 <a href="{{ $url('planos', null, ['certificado' => $certificate->id]) }}#plano-{{ $plan->id }}"

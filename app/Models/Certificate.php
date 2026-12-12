@@ -4,11 +4,10 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['school_id', 'course_id', 'formation_id', 'title', 'hours', 'model_image_path', 'model_images', 'description', 'requirements', 'status', 'sort_order'])]
+#[Fillable(['school_id', 'course_id', 'title', 'hours', 'model_image_path', 'model_images', 'description', 'requirements', 'status', 'sort_order'])]
 class Certificate extends CourseRecord
 {
     use HasFactory;
@@ -28,11 +27,6 @@ class Certificate extends CourseRecord
     public function modelImages(): array
     {
         return $this->model_images ?? ($this->model_image_path ? [['path' => $this->model_image_path, 'label' => null]] : []);
-    }
-
-    public function formation(): BelongsTo
-    {
-        return $this->belongsTo(CertificateFormation::class, 'formation_id');
     }
 
     public function issuedCertificates(): HasMany

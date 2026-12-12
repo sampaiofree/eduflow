@@ -33,11 +33,14 @@ test('curriculum events occur on opening and never on closing or initial display
     assert.deepEqual(events, [['certificate_content_view', 4]]);
 });
 
-test('different formation groups keep independent selections', () => {
+test('different plan groups keep independent selections', () => {
     const first = certificateShowcase([1, 2]);
-    const second = certificateShowcase([3, 4]);
+    const second = certificateShowcase([1, 2]);
     first.track = () => {};
     first.select(2);
+    first.toggleContent(2);
     assert.equal(first.selected, 2);
-    assert.equal(second.selected, 3);
+    assert.equal(first.expanded, true);
+    assert.equal(second.selected, 1);
+    assert.equal(second.expanded, false);
 });

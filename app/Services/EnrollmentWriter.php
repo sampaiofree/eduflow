@@ -7,6 +7,7 @@ use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\EnrollmentWebhook;
 use App\Models\EnrollmentWebhookPurchase;
+use App\Models\IssuedCertificate;
 use App\Models\Lead;
 use App\Models\PaymentOfferMapping;
 use App\Models\Plan;
@@ -296,6 +297,18 @@ class EnrollmentWriter
 
             return [$enrollment, $password, true];
         }, 3);
+    }
+
+    public function delete(User $admin, Enrollment $enrollment): void
+    {
+        $school = $this->school($admin);
+        DB::transaction(function () use ($school, $enrollment): void {
+            $current = $this->locked($school, $enrollment);
+            IssuedCertificate::where('enrollment_id', $current->id)->delete();
+            EnrollmentWebhookPurchase::where('notice_enrollment_id', $current->id)->delete();
+            $current->delete();
+        }, 3);
+        $this->audit($admin, $enrollment, 'deleted');
     }
 
     public function changeStatus(User $admin, Enrollment $enrollment, bool $active): void

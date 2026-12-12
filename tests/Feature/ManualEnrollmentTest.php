@@ -6,12 +6,16 @@ use App\Filament\Resources\Leads\RelationManagers\EnrollmentsRelationManager;
 use App\Jobs\SendEnrollmentNotice;
 use App\Models\Course;
 use App\Models\Enrollment;
+use App\Models\EnrollmentWebhookPurchase;
+use App\Models\IssuedCertificate;
 use App\Models\Lead;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
 use App\Services\EnrollmentWriter;
 use App\Services\SchoolIntegrationConnections;
+use Filament\Actions\Testing\TestAction;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
@@ -181,4 +185,36 @@ test('dispatch failure preserves the encrypted Chait event for reconciliation', 
     expect($enrollment->refresh()->delivery['chait'])->toMatchArray(['status' => 'pending', 'attempts' => 0])->toHaveKey('payload');
     expect($enrollment->delivery['email']['status'])->toBe('failed');
     $this->assertDatabaseCount('enrollments', 1);
+});
+
+test('deleting an enrollment requires confirmation and cascades without deleting the student or other enrollments', function (): void {
+    setAdminPanel();
+    [$school, $admin, $course, $plan] = manualEnrollmentContext();
+    $enrollment = Enrollment::factory()->create(['school_id' => $school->id, 'course_id' => $course->id, 'plan_id' => $plan->id]);
+    $other = Enrollment::factory()->create(['school_id' => $school->id, 'lead_id' => $enrollment->lead_id]);
+    $certificate = IssuedCertificate::factory()->create(['enrollment_id' => $enrollment->id]);
+    $purchase = EnrollmentWebhookPurchase::factory()->create(['school_id' => $school->id, 'notice_enrollment_id' => $enrollment->id]);
+    $lead = $enrollment->lead;
+    $component = Livewire::test(EnrollmentsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class]);
+
+    $component->mountTableAction('delete', $enrollment)
+        ->assertActionMounted(TestAction::make('delete')->table($enrollment));
+    $this->assertModelExists($enrollment);
+    $component->callMountedTableAction()->assertNotified('Matrícula excluída');
+
+    $this->assertModelMissing($enrollment);
+    $this->assertModelMissing($certificate);
+    $this->assertModelMissing($purchase);
+    $this->assertModelExists($lead);
+    $this->assertModelExists($other);
+});
+
+test('an administrator cannot delete an enrollment from another school', function (): void {
+    [$school, $admin] = manualEnrollmentContext();
+    $outside = Enrollment::factory()->create();
+
+    expect(fn () => app(EnrollmentWriter::class)->delete($admin, $outside))
+        ->toThrow(ModelNotFoundException::class);
+
+    $this->assertModelExists($outside);
 });

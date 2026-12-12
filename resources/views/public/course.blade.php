@@ -184,7 +184,7 @@
         </section>
         @endforeach
     @elseif($tab === 'planos')
-        <section aria-labelledby="section-title" class="{{ $compactPlans ? 'mx-auto max-w-3xl' : '' }}">
+        <section aria-labelledby="section-title" class="{{ $compactPlans && $course->plans_layout !== 'carousel' ? 'mx-auto max-w-3xl' : '' }}">
             <p class="mb-3 inline-flex max-w-full items-center gap-2 rounded-full bg-brand/5 px-3 py-1 text-sm font-semibold text-brand-ink"><i data-lucide="folder-open" class="size-4 shrink-0" aria-hidden="true"></i><span class="min-w-0 wrap-break-word">{{ $course->title }}</span></p>
             @include('public.offer-heading', ['title' => $memberStudy ? 'Meu plano' : $planPageIntroduction['title'], 'compact' => $compactPlans])
             @if($plans->isEmpty())
@@ -196,11 +196,7 @@
                     <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
                 @endif
                 @if($selectedCertificate)<p class="mb-5 rounded-xl border border-brand/20 bg-brand/5 p-4 text-sm text-brand-ink" role="status">Destacamos os planos que incluem <strong>{{ $selectedCertificate->title }}</strong>. {{ $memberStudy ? 'Exibimos os planos adquiridos e as opções de maior valor.' : 'Todas as opções continuam disponíveis.' }}</p>@endif
-                <div @class(['grid items-start', 'gap-3' => $compactPlans, 'gap-x-5 gap-y-10 pt-5' => !$compactPlans, 'md:grid-cols-2' => !$compactPlans && $plans->count() > 1, 'xl:grid-cols-3' => !$compactPlans && $plans->count() > 2])>
-                    @foreach($plans as $plan)
-                        @include('public.plan-card', ['plan' => $plan, 'compact' => $compactPlans])
-                    @endforeach
-                </div>
+                @include('public.plans')
                 @if($compactPlans && filled($planPageIntroduction['description']))
                     <p class="mt-4 text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
                 @endif

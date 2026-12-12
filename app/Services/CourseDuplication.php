@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\CertificateFormation;
 use App\Models\Course;
 use App\Models\Plan;
 use App\Models\SchoolStorageSetting;
@@ -56,15 +55,8 @@ class CourseDuplication
                 };
                 $moduleIds = [];
                 $certificateIds = [];
-                $formationIds = [];
                 $planIds = [];
                 $contentCopies = [];
-                foreach (CertificateFormation::where('school_id', $source->school_id)->where('course_id', $source->id)->get() as $formation) {
-                    $formationCopy = $formation->replicate();
-                    $formationCopy->course_id = $copy->id;
-                    $formationCopy->save();
-                    $formationIds[$formation->id] = $formationCopy->id;
-                }
                 foreach ($source->modules as $module) {
                     $item = $module->replicate();
                     $item->course_id = $copy->id;
@@ -95,7 +87,6 @@ class CourseDuplication
                 foreach ($source->certificates as $certificate) {
                     $item = $certificate->replicate();
                     $item->course_id = $copy->id;
-                    $item->formation_id = $formationIds[$certificate->formation_id] ?? null;
                     $item->model_images = array_map(function (array $image) use ($copyFile): array {
                         $primary = $copyFile($image['path']);
                         if (isset($image['thumbnail'])) {

@@ -25,10 +25,11 @@
                 <a href="https://wa.me/{{ $school->whatsapp }}" @class(['student-header-action', 'max-sm:hidden' => $authenticated]) aria-label="Ajuda pelo WhatsApp da {{ $school->name }}" rel="noopener noreferrer">Ajuda</a>
             @endif
             @if($authenticated)
-                <a class="student-header-home" href="{{ route('student.courses', $school->slug) }}"><i data-lucide="book-open" aria-hidden="true"></i><span>Meus Cursos</span></a>
+                <a class="student-header-home max-sm:hidden" href="{{ route('student.courses', $school->slug) }}"><i data-lucide="book-open" aria-hidden="true"></i><span>Meus Cursos</span></a>
                 <details class="relative" x-on:keydown.escape.prevent="$el.open = false; $el.querySelector('summary').focus()" x-on:click.outside="$el.open = false">
-                    <summary class="student-header-action list-none [&::-webkit-details-marker]:hidden">Conta <i data-lucide="chevron-down" aria-hidden="true"></i></summary>
+                    <summary class="student-header-action list-none [&::-webkit-details-marker]:hidden"><span class="sm:hidden">Menu</span><span class="max-sm:hidden">Conta</span> <i data-lucide="chevron-down" aria-hidden="true"></i></summary>
                     <div class="absolute right-0 z-40 mt-2 grid w-48 gap-1 rounded-xl border border-slate-200 bg-white p-2 text-slate-900 shadow-lg">
+                        <a class="student-secondary justify-start sm:hidden" href="{{ route('student.courses', $school->slug) }}"><i data-lucide="book-open" class="size-4" aria-hidden="true"></i> Meus Cursos</a>
                         <a class="student-secondary justify-start" href="{{ route('student.change', $school->slug) }}">Alterar senha</a>
                         @if($school->whatsapp)
                             <a class="student-secondary justify-start sm:hidden" href="https://wa.me/{{ $school->whatsapp }}" rel="noopener noreferrer">Ajuda pelo WhatsApp</a>

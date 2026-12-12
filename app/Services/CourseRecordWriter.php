@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Models\Certificate;
-use App\Models\CertificateFormation;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\CourseRecord;
@@ -78,10 +77,6 @@ class CourseRecordWriter
             }
         }
         if ($record instanceof Certificate) {
-            Validator::make(['formation_id' => $record->formation_id], ['formation_id' => 'nullable|integer|min:1'])->validate();
-            if ($record->formation_id !== null && ! CertificateFormation::where('school_id', $course->school_id)->where('course_id', $course->id)->whereKey($record->formation_id)->exists()) {
-                throw ValidationException::withMessages(['formation_id' => 'Selecione uma formação desta escola e curso.']);
-            }
             $rules += ['title' => 'required|string|max:255', 'hours' => 'required|integer|min:1|max:100000', 'template_mode' => 'required|in:custom,school_default', 'curriculum_text' => 'nullable|string|max:60000', 'status' => 'required|in:draft,published', 'description' => 'nullable|string|max:10000', 'requirements' => 'nullable|string|max:10000'];
             $this->validateCertificateImages($record, $course, $validateStoredMedia);
         }
@@ -139,21 +134,6 @@ class CourseRecordWriter
         if ($certificate->model_images !== null) {
             $certificate->model_image_path = $images[0]['path'] ?? null;
         }
-    }
-
-    public function createFormation(Course $course, string $name): CertificateFormation
-    {
-        Gate::authorize('update', $course);
-        $name = trim($name);
-        Validator::make(['name' => $name], ['name' => 'required|string|max:255'])->validate();
-
-        return DB::transaction(function () use ($course, $name): CertificateFormation {
-            $locked = Course::lockForUpdate()->findOrFail($course->id);
-            Gate::authorize('update', $locked);
-            $existing = CertificateFormation::where('school_id', $locked->school_id)->where('course_id', $locked->id)->where('normalized_name', Str::lower($name))->first();
-
-            return $existing ?? CertificateFormation::create(['school_id' => $locked->school_id, 'course_id' => $locked->id, 'name' => $name]);
-        });
     }
 
     /** @param class-string<CourseRecord> $class */

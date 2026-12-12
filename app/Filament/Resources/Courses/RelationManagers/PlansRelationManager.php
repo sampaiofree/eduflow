@@ -79,6 +79,20 @@ class PlansRelationManager extends RelationManager
             TextColumn::make('name')->label('Plano')->wrap(),
             TextColumn::make('upsell')->label('Upsell')->state(fn (Plan $record): string => ! $record->upsell_enabled ? 'Desativado' : (app(PlanUpsell::class)->offer($record) ? 'Configurado' : 'Pendente: revise o destino'))->wrap(), TextColumn::make('price_cents')->label('Preço')->formatStateUsing(fn (Plan $record): string => $record->formattedPrice()), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativo' : 'Inativo')->badge(), IconColumn::make('recommended')->label('Recomendado')->state(fn (Plan $record): bool => (int) $this->getOwnerRecord()->fresh()->recommended_plan_id === (int) $record->id)->boolean(), IconColumn::make('bar')->label('Barra')->state(fn (Plan $record): bool => (int) $this->getOwnerRecord()->fresh()->bar_plan_id === (int) $record->id)->boolean(),
         ])->headerActions([
+            Action::make('editPlansLayout')->label('Formato de exibição dos planos')
+                ->modalSubmitActionLabel('Salvar')
+                ->authorize(fn (): bool => auth()->user()->can('update', $this->getOwnerRecord()))
+                ->fillForm(fn (): array => ['plans_layout' => $this->getOwnerRecord()->fresh()->plans_layout])
+                ->schema([
+                    Select::make('plans_layout')->label('Formato de exibição dos planos')
+                        ->options(Course::PLANS_LAYOUTS)->required()->in(array_keys(Course::PLANS_LAYOUTS))
+                        ->helperText('Lista: um card abaixo do outro no celular. Carrossel: cards lado a lado, com rolagem horizontal. Confira na prévia pública.'),
+                ])
+                ->action(function (array $data, Action $action): void {
+                    app(CourseRecordWriter::class)->updateCourse($this->getOwnerRecord(), ['plans_layout' => $data['plans_layout']]);
+                    $action->success();
+                })
+                ->successNotificationTitle('Formato dos planos atualizado'),
             $this->editPageIntroductionAction('plan_page_title', 'plan_page_description', fn (Course $course): array => $course->planPageIntroduction()),
             CreateAction::make()->using(fn (array $data): Plan => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Plan::class, $data)),
         ])->recordActions([

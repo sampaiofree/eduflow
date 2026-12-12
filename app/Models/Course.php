@@ -19,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 #[Fillable([
     'school_id', 'title', 'certificate_title', 'slug', 'description', 'cover_path', 'meta_pixel_id', 'requires_commercial_review', 'capture_enabled', 'offers_visibility', 'conversion_texts', 'meta_access_token',
     'status', 'bar_plan_id', 'bar_headline', 'bar_button_text', 'recommended_plan_id', 'default_home_variant',
-    'default_plan_variant', 'default_certificate_variant', 'plan_page_title', 'plan_page_description',
+    'plans_layout', 'default_plan_variant', 'default_certificate_variant', 'plan_page_title', 'plan_page_description',
     'certificate_page_title', 'certificate_page_description', 'presentation_enabled', 'presentation_style',
     'registration_display', 'registration_required', 'presentation_show_plans', 'presentation_description',
     'presentation_video_url', 'learning_title', 'learning_description', 'presentation_benefits', 'presentation_testimonials', 'commercial_bar_enabled',
@@ -36,6 +36,8 @@ class Course extends Model
     public const DEFAULT_HOME_VARIANT = 'comercial';
 
     public const HOME_VARIANTS = ['comercial' => 'Comercial', 'minimalista' => 'Minimalista'];
+
+    public const PLANS_LAYOUTS = ['vertical' => 'Lista vertical (padrão)', 'carousel' => 'Carrossel horizontal'];
 
     public const PLAN_VARIANTS = ['completos' => 'Completos', 'compactos' => 'Compactos'];
 
@@ -60,7 +62,7 @@ class Course extends Model
         return filled($this->conversion_texts[$key] ?? null) ? $this->conversion_texts[$key] : self::CONVERSION_TEXTS[$key];
     }
 
-    protected $attributes = ['status' => 'draft', 'capture_enabled' => false, 'offers_visibility' => 'after_register', 'requires_commercial_review' => false,
+    protected $attributes = ['plans_layout' => 'vertical', 'status' => 'draft', 'capture_enabled' => false, 'offers_visibility' => 'after_register', 'requires_commercial_review' => false,
         'presentation_enabled' => false, 'presentation_style' => 'C', 'registration_display' => 'button',
         'registration_required' => false, 'presentation_show_plans' => false, 'commercial_bar_enabled' => true];
 
@@ -92,6 +94,7 @@ class Course extends Model
                 'bar_headline' => 'nullable|string|max:80',
                 'bar_button_text' => 'nullable|string|max:32',
                 'default_home_variant' => ['nullable', Rule::in(array_keys(self::HOME_VARIANTS))],
+                'plans_layout' => ['required', Rule::in(array_keys(self::PLANS_LAYOUTS))],
                 'default_plan_variant' => ['nullable', Rule::in(array_keys(self::PLAN_VARIANTS))],
                 'default_certificate_variant' => ['nullable', Rule::in(array_keys(self::CERTIFICATE_VARIANTS))],
                 'plan_page_title' => 'nullable|string|max:255',

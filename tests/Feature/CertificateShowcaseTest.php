@@ -3,11 +3,9 @@
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\RelationManagers\CertificatesRelationManager;
 use App\Models\Certificate;
-use App\Models\CertificateFormation;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Plan;
-use App\Models\User;
 use App\Services\CertificateShowcase;
 use App\Services\CertificateTemplateResolver;
 use App\Services\CourseData;
@@ -16,12 +14,9 @@ use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
 use App\Services\SchoolCertificateTemplateSettings;
 use Dom\HTMLDocument;
-use Filament\Actions\Testing\TestAction;
-use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 function showcaseCertificate(Course $course, Plan $plan, array $attributes = []): Certificate
@@ -33,59 +28,44 @@ function showcaseCertificate(Course $course, Plan $plan, array $attributes = [])
     ], $attributes));
 }
 
-test('formations reuse their normalized name only inside the same school and course', function (): void {
-    [$course] = managedCourse();
-    $writer = app(CourseRecordWriter::class);
-    $formation = $writer->createFormation($course, '  Administração  ');
-    $same = $writer->createFormation($course, 'ADMINISTRAÇÃO');
-    $anotherCourse = Course::factory()->for($course->school)->create();
-    $other = $writer->createFormation($anotherCourse, 'Administração');
-
-    expect($same->id)->toBe($formation->id);
-    expect($other->id)->not->toBe($formation->id);
-    $this->assertDatabaseHas('certificate_formations', ['id' => $formation->id, 'name' => 'Administração', 'school_id' => $course->school_id, 'course_id' => $course->id]);
-    $this->assertDatabaseCount('certificate_formations', 2);
-    expect(fn () => $writer->createFormation($course, '  '))->toThrow(ValidationException::class);
-    $this->actingAs(User::factory()->create());
-    expect(fn () => $writer->createFormation($course, 'Informática'))->toThrow(AuthorizationException::class);
-    $this->assertDatabaseCount('certificate_formations', 2);
-});
-
-test('a certificate cannot use a formation belonging to another course or school', function (bool $sameSchool): void {
+test('the showcase excludes plans and certificates from other courses and schools', function (bool $sameSchool): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
-    $otherCourse = Course::factory()->create($sameSchool ? ['school_id' => $course->school_id] : []);
-    $writer = app(CourseRecordWriter::class);
-    $formation = $writer->createFormation($otherCourse, 'Administração');
     $plan = Plan::factory()->for($course)->active()->create();
+    $certificate = showcaseCertificate($course, $plan);
+    $otherCourse = Course::factory()->create($sameSchool ? ['school_id' => $course->school_id] : []);
+    $otherPlan = Plan::factory()->for($otherCourse)->active()->create();
+    $otherCertificate = Certificate::factory()->for($otherCourse)->make(['id' => $certificate->id + 1, 'status' => 'published']);
+    $otherPlan->setRelation('certificates', collect([$otherCertificate, $certificate]));
+    $plan->setRelation('certificates', collect([$certificate, $otherCertificate]));
 
-    expect(fn () => showcaseCertificate($course, $plan, ['formation_id' => $formation->id]))
-        ->toThrow(ValidationException::class, 'Selecione uma formação desta escola e curso.');
-    $this->assertDatabaseCount('certificates', 0);
+    $groups = app(CertificateShowcase::class)->groups($course, collect([$certificate, $otherCertificate]), collect([$plan, $otherPlan]));
+
+    expect($groups)->toHaveCount(1);
+    expect($groups->sole()['options']->pluck('certificate.id')->all())->toBe([$certificate->id]);
 })->with(['another course' => true, 'another school' => false]);
 
-test('the showcase groups by formation id and distinguishes options with identical hours', function (): void {
+test('the showcase groups by plan and labels certificates with identical hours', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create(['name' => 'Profissional', 'price_cents' => 4990]);
     $course->update(['recommended_plan_id' => $plan->id]);
-    $formation = app(CourseRecordWriter::class)->createFormation($course, 'Administração');
-    $first = showcaseCertificate($course, $plan, ['formation_id' => $formation->id, 'title' => 'Rotinas administrativas', 'sort_order' => 2]);
-    $second = showcaseCertificate($course, $plan, ['formation_id' => $formation->id, 'title' => 'Gestão de pessoas', 'sort_order' => 1]);
+    $first = showcaseCertificate($course, $plan, ['title' => 'Rotinas administrativas', 'sort_order' => 2]);
+    $second = showcaseCertificate($course, $plan, ['title' => 'Gestão de pessoas', 'sort_order' => 1]);
     showcaseCertificate($course, $plan, ['title' => 'Administração', 'sort_order' => 3]);
     showcaseCertificate($course, $plan, ['title' => 'Administração', 'sort_order' => 4]);
     app(CoursePublishing::class)->publish($course);
 
     $response = $this->get(route('public.course', [$course->school->slug, $course->slug, 'certificados']))->assertOk()
-        ->assertSeeText(['40 horas — Rotinas administrativas', '40 horas — Gestão de pessoas', 'R$ 49,90', 'Recomendado', 'Ver todos os planos'])
+        ->assertSeeText(['Rotinas administrativas — 40 horas', 'Gestão de pessoas — 40 horas', 'R$ 49,90', 'Recomendado', 'Ver todos os planos'])
         ->assertSee('#plano-'.$plan->id, false)->assertDontSee('data-event="checkout_click"', false)
         ->assertDontSee('aria-label="Oferta do curso"', false);
     $document = HTMLDocument::createFromString($response->getContent());
-    expect($document->querySelectorAll('[data-certificate-group]'))->toHaveCount(3);
+    expect($document->querySelectorAll('[data-certificate-group]'))->toHaveCount(1);
     expect($document->querySelectorAll('fieldset'))->toHaveCount(1);
-    expect($document->querySelector('[data-certificate-group]')->getAttribute('x-data'))->toContain('['.$second->id.','.$first->id.']');
+    expect($document->querySelector('[data-certificate-group]')->getAttribute('x-data'))->toContain('['.$second->id.','.$first->id.',');
     expect($document->querySelector('[data-certificate-group] template img[data-full]'))->toBeNull();
-    expect($document->querySelectorAll('img[data-full]'))->toHaveCount(3);
+    expect($document->querySelectorAll('img[data-full]'))->toHaveCount(1);
 });
 
 test('the public showcase and preview exclude drafts and certificates without active plans', function (): void {
@@ -120,9 +100,8 @@ test('standard curricula use each matching plans real published lessons with bou
     $course->setRelation('school', $school);
     $basic = Plan::factory()->for($course)->active()->create(['name' => 'Profissional']);
     $complete = Plan::factory()->for($course)->active()->create(['name' => 'Completo']);
-    $formation = app(CourseRecordWriter::class)->createFormation($course, 'Administração');
     foreach ([20, 40, 120] as $hours) {
-        showcaseCertificate($course, $basic, ['formation_id' => $formation->id, 'hours' => $hours, 'template_mode' => 'school_default', 'plan_ids' => [$basic->id, $complete->id]]);
+        showcaseCertificate($course, $basic, ['hours' => $hours, 'template_mode' => 'school_default', 'plan_ids' => [$basic->id, $complete->id]]);
     }
     $writer = app(CourseRecordWriter::class);
     $writer->save($course, Content::class, ['type' => 'video', 'access_level' => 'paid', 'status' => 'published', 'title' => 'Rotinas reais', 'video_url' => 'https://youtu.be/dQw4w9WgXcQ', 'plan_ids' => [$basic->id, $complete->id]]);
@@ -135,11 +114,10 @@ test('standard curricula use each matching plans real published lessons with bou
     $queryCount = count(DB::getQueryLog());
     DB::disableQueryLog();
 
-    expect($queryCount)->toBe(2);
-    expect($groups->sole()['options']->first()['curricula'])->toBe([
-        ['plan' => 'Profissional', 'text' => 'Rotinas reais'],
-        ['plan' => 'Completo', 'text' => "Rotinas reais\nGestão adicional"],
-    ]);
+    expect($queryCount)->toBe(1);
+    expect($groups)->toHaveCount(2);
+    expect($groups->first()['options']->first()['curricula'])->toBe([['plan' => 'Profissional', 'text' => 'Rotinas reais']]);
+    expect($groups->last()['options']->first()['curricula'])->toBe([['plan' => 'Completo', 'text' => "Rotinas reais\nGestão adicional"]]);
     app(CoursePublishing::class)->publish($course);
     $this->get(route('public.course', [$course->school->slug, $course->slug, 'certificados']))->assertOk()
         ->assertSeeText(['Ver conteúdo do certificado', 'Rotinas reais', 'Gestão adicional'])
@@ -178,50 +156,45 @@ test('certificate content events validate eligibility and preserve tracking cons
     $this->assertDatabaseCount('analytics_events', 1);
 });
 
-test('the existing certificate editor accepts a formation without a separate management screen', function (): void {
+test('the certificate editor saves certificates using only plan links', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create();
     $certificate = showcaseCertificate($course, $plan);
-    $formation = app(CourseRecordWriter::class)->createFormation($course, 'Administração');
     setAdminPanel();
     Livewire::test(CertificatesRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
-        ->callTableAction('edit', $certificate, data: ['formation_id' => $formation->id])
+        ->callTableAction('edit', $certificate, data: ['title' => 'Título atualizado'])
         ->assertHasNoTableActionErrors();
-    expect($certificate->fresh()->formation_id)->toBe($formation->id);
+    expect($certificate->fresh()->title)->toBe('Título atualizado');
+    expect($certificate->plans()->sole()->id)->toBe($plan->id);
 });
 
-test('duplicating a course creates independent formations and preserves its certificate groups', function (): void {
+test('duplicating a course preserves independent certificates and plan links', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create();
-    $formation = app(CourseRecordWriter::class)->createFormation($course, 'Administração');
-    showcaseCertificate($course, $plan, ['formation_id' => $formation->id, 'hours' => 40]);
-    showcaseCertificate($course, $plan, ['formation_id' => $formation->id, 'hours' => 120]);
-    showcaseCertificate($course, $plan, ['title' => 'Certificado avulso']);
+    showcaseCertificate($course, $plan, ['hours' => 40]);
+    showcaseCertificate($course, $plan, ['hours' => 120]);
 
     $copy = app(CourseDuplication::class)->duplicate($course);
-    $grouped = $copy->certificates()->whereNotNull('formation_id')->get();
-    expect($grouped)->toHaveCount(2);
-    expect($grouped->pluck('formation_id')->unique())->toHaveCount(1);
-    expect($grouped->first()->formation_id)->not->toBe($formation->id);
-    expect($grouped->first()->formation->only(['name', 'school_id', 'course_id']))
-        ->toBe(['name' => 'Administração', 'school_id' => $course->school_id, 'course_id' => $copy->id]);
-    expect($copy->certificates()->whereNull('formation_id')->count())->toBe(1);
+    $copiedPlan = $copy->plans()->sole();
+    expect($copiedPlan->id)->not->toBe($plan->id);
+    expect($copiedPlan->certificates()->pluck('hours')->all())->toBe([40, 120]);
+    expect($copiedPlan->certificates()->pluck('certificates.course_id')->unique()->all())->toBe([$copy->id]);
 });
 
-test('a formation can be created inline and is selected before saving the certificate', function (): void {
+test('shared certificates appear in each plan while empty plans are omitted and order is preserved', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
-    $plan = Plan::factory()->for($course)->active()->create();
-    $certificate = showcaseCertificate($course, $plan);
-    setAdminPanel();
-    $editor = Livewire::test(CertificatesRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
-        ->mountTableAction('edit', $certificate)
-        ->callAction(TestAction::make('createOption')->schemaComponent('formation_id', schema: 'mountedActionSchema0'), data: ['name' => 'Nova formação'])
-        ->assertHasNoFormErrors();
-    $formation = CertificateFormation::where('course_id', $course->id)->sole();
-    $editor->assertTableActionDataSet(['formation_id' => $formation->id])->callMountedTableAction()->assertHasNoTableActionErrors();
-    expect($certificate->fresh()->formation_id)->toBe($formation->id);
-    expect($formation->school_id)->toBe($course->school_id);
+    $first = Plan::factory()->for($course)->active()->create(['sort_order' => 2]);
+    $second = Plan::factory()->for($course)->active()->create(['sort_order' => 1]);
+    $empty = Plan::factory()->for($course)->active()->create();
+    $certificate = showcaseCertificate($course, $first, ['plan_ids' => [$first->id, $second->id]]);
+    $groups = app(CertificateShowcase::class)->groups($course, collect([$certificate]), collect([$first, $empty, $second]));
+
+    expect($groups->pluck('plan.id')->all())->toBe([$second->id, $first->id]);
+    foreach ($groups as $group) {
+        expect($group['options']->sole()['certificate']->id)->toBe($certificate->id);
+        expect($group['options']->sole()['plans']->sole()->id)->toBe($group['plan']->id);
+    }
 });

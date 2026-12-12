@@ -17,6 +17,13 @@ class ContentImport
     public function preview(Course $course, string $type, string $text): array
     {
         Gate::authorize('update', $course);
+        $result = $this->parse($type, $text);
+
+        return $result + ['warnings' => $this->warnings($course, $type, $result['rows'])];
+    }
+
+    public function parse(string $type, string $text): array
+    {
         abort_unless(in_array($type, ['pdf', 'video'], true), 422);
         $rows = [];
         $errors = [];
@@ -97,7 +104,7 @@ class ContentImport
             $errors[] = 'O lote ultrapassa o limite de '.config('eduflow.import_max_items').' itens.';
         }
 
-        return ['rows' => $rows, 'errors' => $errors, 'warnings' => $this->warnings($course, $type, $rows), 'modules' => count(array_unique(array_filter(array_column($rows, 'module_title'))))];
+        return ['rows' => $rows, 'errors' => $errors, 'modules' => count(array_unique(array_filter(array_column($rows, 'module_title'))))];
     }
 
     public function warnings(Course $course, string $type, array $rows): array

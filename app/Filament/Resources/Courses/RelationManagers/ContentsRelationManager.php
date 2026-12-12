@@ -8,6 +8,7 @@ use App\Models\Content;
 use App\Models\Course;
 use App\Models\Module;
 use App\Models\Plan;
+use App\Services\ContentMarkdownEditor;
 use App\Services\CourseOrdering;
 use App\Services\CourseRecordWriter;
 use Filament\Actions\Action;
@@ -24,6 +25,8 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View as SchemaView;
+use Filament\Schemas\Components\Wizard\Step;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
@@ -37,6 +40,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Livewire\Attributes\Locked;
 
 abstract class ContentsRelationManager extends RelationManager
 {
@@ -47,6 +51,10 @@ abstract class ContentsRelationManager extends RelationManager
     protected static ?string $recordTitleAttribute = 'title';
 
     protected string $contentType;
+
+    /** @var array<int, array{id: int, before: array, after: array}> */
+    #[Locked]
+    public array $markdownReview = [];
 
     /** @var array<int, string>|null */
     protected ?array $moduleGroupTitles = null;
@@ -130,6 +138,7 @@ abstract class ContentsRelationManager extends RelationManager
                     ->extraAttributes(['x-show' => 'canSelectAllRecords()', 'x-cloak' => ''])
                     ->tooltip('Seleciona os conteúdos que correspondem à pesquisa e aos filtros.'),
                 $this->plansBulkAction(),
+                $this->markdownBulkAction(),
                 BulkActionGroup::make([
                     $this->plansBulkAction(detach: true),
                     $this->accessLevelBulkAction(),
@@ -296,6 +305,34 @@ abstract class ContentsRelationManager extends RelationManager
                 $notification->send();
             })
             ->deselectRecordsAfterCompletion();
+    }
+
+    protected function markdownBulkAction(): BulkAction
+    {
+        return BulkAction::make('editMarkdown')
+            ->label('Editar em Markdown')->icon('heroicon-o-pencil-square')->slideOver()->modalWidth('6xl')
+            ->modalDescription('Edite títulos, descrições, módulos e links. Preserve os comentários com identificadores. Use # [Sem módulo] para conteúdos sem módulo. Arquivos, planos, acesso e publicação serão preservados.')
+            ->modalSubmitActionLabel('Salvar alterações')
+            ->fillForm(fn (Collection $records): array => app(ContentMarkdownEditor::class)->open($this->getOwnerRecord(), $this->contentType, $records->modelKeys()))
+            ->steps([
+                Step::make('Editar')->schema([
+                    Hidden::make('snapshot')->required(),
+                    Textarea::make('markdown')->label('Conteúdos em Markdown')->required()->maxLength(100000)->rows(24)
+                        ->helperText('Use # Módulo, Título | URL para aulas e Descrição: texto. Para títulos com caracteres especiais, preserve a representação escapada gerada pelo editor.')
+                        ->extraInputAttributes(['class' => 'font-mono']),
+                ])->afterValidation(function (Get $get): void {
+                    $this->markdownReview = app(ContentMarkdownEditor::class)->review($this->getOwnerRecord(), $this->contentType, $get('markdown'), $get('snapshot'));
+                }),
+                Step::make('Revisar alterações')->schema([
+                    SchemaView::make('filament.resources.courses.markdown-review')
+                        ->viewData(fn (): array => ['changes' => $this->markdownReview]),
+                ]),
+            ])
+            ->action(function (array $data): void {
+                $count = app(ContentMarkdownEditor::class)->save($this->getOwnerRecord(), $this->contentType, $data['markdown'], $data['snapshot']);
+                $this->moduleGroupTitles = null;
+                Notification::make()->title('Conteúdos atualizados')->body($count.' conteúdo(s) alterado(s).')->success()->send();
+            })->deselectRecordsAfterCompletion();
     }
 
     protected function createContentAction(): Action
