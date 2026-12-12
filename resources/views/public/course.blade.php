@@ -12,7 +12,7 @@
     @if($mediaOrigin)
         <link rel="preconnect" href="{{ $mediaOrigin }}">
     @endif
-    @if($hasCourseCover && (!$presentation || !$course->presentation_video_url) && $coverSources !== [])
+    @if($hasCourseCover && ($tab !== 'certificados' || $memberStudy) && (!$presentation || !$course->presentation_video_url) && $coverSources !== [])
         <link rel="preload" as="image" type="image/webp" imagesrcset="{{ implode(', ', $coverSources) }}" imagesizes="100vw" fetchpriority="high">
     @endif
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -27,6 +27,7 @@
 @endphp
 <body data-course-key="{{ $preview ? 'preview' : 'public' }}:{{ $school->id }}:{{ $course->id }}" data-course-view="{{ $tab }}" @if($item) data-course-item @endif @unless($preview) data-course-tracking="{{ json_encode($trackingConfiguration) }}" @endunless @if(!$presentation && $tab === 'planos') style="--footer-height: env(safe-area-inset-bottom, 0px)" @endif class="{{ $memberStudy ? 'student-area' : '' }} bg-slate-50 text-slate-900 antialiased">
 <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
+@php($publicCertificates = !$memberStudy && $tab === 'certificados')
 @php($isOfferTab = in_array($tab, ['planos', 'certificados'], true))
 @php($compactPlans = !$memberStudy && $planVariant === 'compactos')
 @if($memberStudy)
@@ -67,10 +68,10 @@
             @include('public.school-header')
         </div>
     </header>
-@elseif($hasCourseCover)
+@elseif($hasCourseCover && ($tab !== 'certificados' || $memberStudy))
     @include('public.course-cover', ['heroDescription' => $course->description, 'expandDescription' => true, 'showSupport' => true])
 @endif
-<main id="main-content" @class(['page-width', 'material-main' => $materialReader, 'pb-10' => $item?->type === 'video', 'pb-10 pt-4 md:pt-7' => !$materialReader && $isOfferTab && $compactPlans, 'pb-10 pt-7 md:pt-10' => !$materialReader && $item?->type !== 'video' && !($isOfferTab && $compactPlans)])>
+<main id="main-content" @class(['page-width', 'material-main' => $materialReader, 'pb-6 pt-3 md:pt-4' => $publicCertificates, 'pb-10' => $item?->type === 'video', 'pb-10 pt-4 md:pt-7' => !$publicCertificates && !$materialReader && $isOfferTab && $compactPlans, 'pb-10 pt-7 md:pt-10' => !$publicCertificates && !$materialReader && $item?->type !== 'video' && !($isOfferTab && $compactPlans)])>
     @if($memberStudy && $item)
         <a class="student-secondary mb-3" href="{{ $url($tab) }}"><i data-lucide="arrow-left" class="size-4" aria-hidden="true"></i> Voltar ao curso</a>
     @endif
@@ -104,13 +105,13 @@
     @endif
     @if($tab === 'certificados')
         <section aria-labelledby="section-title" class="mx-auto max-w-4xl">
-            @unless($memberStudy)<p class="mb-3 text-sm font-semibold text-brand-ink">{{ $course->title }}</p>@endunless
-            @include('public.offer-heading', ['title' => $emptyPreviewSection ? 'Certificados' : $certificatePageIntroduction['title'], 'compact' => $compactPlans])
+            @unless($memberStudy)<p class="mb-1 text-xs font-semibold text-brand-ink">{{ $course->title }}</p>@endunless
+            @include('public.offer-heading', ['title' => $emptyPreviewSection ? 'Certificados' : $certificatePageIntroduction['title'], 'compact' => $compactPlans, 'hasCourseCover' => $hasCourseCover && $memberStudy])
             @if($emptyPreviewSection)
                 <div class="empty-state mt-3"><p>Vincule um certificado a um plano ativo para conferir este layout.</p></div>
             @else
                 @if(filled($certificatePageIntroduction['description']))
-                    <p class="mt-3 mb-6 text-sm leading-relaxed text-slate-600">{{ $certificatePageIntroduction['description'] }}</p>
+                    <p class="mt-1 mb-3 text-sm leading-relaxed text-slate-600">{{ $certificatePageIntroduction['description'] }}</p>
                 @endif
                 @if($memberStudy)
                     <div class="grid items-start gap-6">
@@ -207,6 +208,8 @@
 <div id="course-bar" class="site-footer">
     @if($memberStudy || $tab !== 'certificados')
         @include('public.course-bar')
+    @elseif($offers && $certificateOptions->isNotEmpty())
+        @include('public.certificate-offer-bar')
     @endif
     @if(!$presentation && !$item && $navigationTabs)
         @php($navigationIcons = ['apostilas' => 'book-open', 'aulas' => 'circle-play', 'certificados' => 'award', 'planos' => 'layers'])

@@ -18,9 +18,9 @@
     @if($slides === [])
         <div class="rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-600">Modelo temporariamente indisponível</div>
     @else
-        <div x-ref="slides" class="flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain scroll-smooth motion-reduce:scroll-auto" @if($hasCarousel) role="group" aria-roledescription="carrossel" aria-label="Imagens de {{ $certificate->title }}" tabindex="0" @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)" @endif>
+        <div x-ref="slides" class="flex aspect-[1.414] items-center gap-3 snap-x snap-mandatory overflow-x-auto overscroll-x-contain scroll-smooth motion-reduce:scroll-auto" @if($hasCarousel) role="group" aria-roledescription="carrossel" aria-label="Imagens de {{ $certificate->title }}" tabindex="0" @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)" @endif>
             @foreach($slides as $index => $slide)
-                <div class="min-w-0 w-full shrink-0 snap-center" x-data="courseImage">
+                <div @class(['min-w-0 shrink-0 snap-start', 'w-[85%]' => $hasCarousel, 'w-full' => !$hasCarousel]) x-data="courseImage">
                     <div class="relative aspect-[1.414]">
                         <button type="button" :class="{ invisible: imageState === 'failed' }" :disabled="imageState !== 'ready'"
                             @click="openModel($refs.model, $refs.enlargedImage, $refs.image)"

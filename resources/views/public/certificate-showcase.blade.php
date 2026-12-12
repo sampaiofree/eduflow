@@ -2,9 +2,9 @@
 @php($optionIds = $certificateOptions->pluck('certificate.id')->all())
 <article class="min-w-0" data-certificate-layout="unico" data-certificate-group
     x-data="certificateShowcase({{ Illuminate\Support\Js::from($optionIds) }})">
-    <div class="grid min-w-0 gap-5">
-        <div class="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/80 p-3 sm:p-5 [&_img[data-full]]:drop-shadow-lg">
-            <div class="grid min-w-0">
+    <div class="grid min-w-0 gap-3">
+        <div class="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/80 p-2 sm:p-3 [&_img[data-full]]:drop-shadow-lg">
+            <div class="mx-auto grid w-full min-w-0 max-w-[min(100%,35dvh)]">
                 @foreach($certificateOptions as $option)
                     @php($certificate = $option['certificate'])
                     @if($loop->first)
@@ -20,16 +20,15 @@
             </div>
             <p class="mt-2 text-center text-xs text-slate-500">Modelo ilustrativo do certificado</p>
         </div>
-        <div class="grid min-w-0 content-start gap-5">
+        <div class="grid min-w-0 content-start gap-3">
             @if($certificateOptions->count() > 1)
                 <fieldset class="min-w-0">
-                    <legend class="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">Escolha a carga horária</legend>
-                    <p class="mt-1 text-sm text-slate-600">Quantas horas de formação você deseja realizar?</p>
-                    <div class="mt-4 flex gap-2 overflow-x-auto p-1">
+                    <legend class="text-base font-extrabold tracking-tight text-slate-950 sm:text-xl">Escolha a carga horária</legend>
+                    <div class="mt-2 flex gap-2 overflow-x-auto p-1">
                         @foreach($certificateOptions as $option)
                             <button type="button" @click="select({{ $option['certificate']->id }})" :aria-pressed="selected === {{ $option['certificate']->id }}"
                                 :class="selected === {{ $option['certificate']->id }} ? 'border-brand bg-brand/5 text-brand-ink ring-1 ring-brand' : 'border-slate-300 bg-white text-slate-900 hover:border-brand/60'"
-                                class="flex min-h-16 min-w-24 flex-1 shrink-0 basis-24 items-center gap-2 rounded-2xl border px-3 py-3 text-left text-sm font-bold sm:px-4 sm:text-base wrap-break-word transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                                class="flex min-h-11 min-w-24 flex-1 shrink-0 basis-24 items-center gap-2 rounded-2xl border px-3 py-2 text-left text-sm font-bold sm:px-4 sm:text-base wrap-break-word transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
                                 <span aria-hidden="true" class="flex size-6 shrink-0 items-center justify-center rounded-full border-2" :class="selected === {{ $option['certificate']->id }} ? 'border-brand bg-brand text-(--brand-foreground)' : 'border-slate-400'">
                                     <svg x-show="selected === {{ $option['certificate']->id }}" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 12 4 4L19 6" /></svg>
                                 </span>
@@ -43,30 +42,21 @@
             @endif
             @foreach($certificateOptions as $option)
                 @php($certificate = $option['certificate'])
-                <div x-show="selected === {{ $certificate->id }}" @if(!$loop->first) x-cloak @endif class="grid min-w-0 gap-5" data-certificate-option="{{ $certificate->id }}">
+                <div x-show="selected === {{ $certificate->id }}" @if(!$loop->first) x-cloak @endif class="grid min-w-0 gap-3" data-certificate-option="{{ $certificate->id }}">
                     @if($offers)
-                        <div class="grid gap-3 border-t border-slate-200 pt-5">
-                            <h3 class="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">Planos com certificado de {{ $certificate->hours }} horas</h3>
+                        <div class="grid gap-2 border-t border-slate-200 pt-3">
+                            <h3 class="text-base font-extrabold tracking-tight text-slate-950 sm:text-xl">Planos com certificado de {{ $certificate->hours }} horas</h3>
                             @foreach($option['plans'] as $plan)
                                 @php($recommended = (int) $course->recommended_plan_id === (int) $plan->id)
                                 <a href="{{ $url('planos', null, ['certificado' => $certificate->id]) }}#plano-{{ $plan->id }}"
                                     data-event="certificate_click" data-subject="{{ $certificate->id }}"
-                                    @class(['grid gap-4 rounded-2xl border p-4 transition hover:border-cta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:grid-cols-[minmax(0,1fr)_auto]', 'border-cta bg-cta/5 ring-1 ring-cta' => $recommended, 'border-slate-200 bg-white' => !$recommended])>
-                                    <div class="min-w-0">
-                                        <div class="flex flex-wrap items-center justify-between gap-2">
-                                            <span class="text-lg font-extrabold tracking-tight text-slate-950">{{ $plan->name }}</span>
-                                            @if($recommended)<span class="inline-flex items-center gap-1 rounded-lg bg-cta px-2.5 py-1 text-xs font-bold text-(--cta-foreground)"><i data-lucide="star" class="size-3.5 fill-current" aria-hidden="true"></i>{{ $plan->highlight_text }}</span>@endif
-                                        </div>
-                                        <ul class="mt-3 grid gap-2 text-sm leading-relaxed text-slate-600">
-                                            @foreach($plan->certificates as $includedCertificate)
-                                                <li class="flex items-start gap-2"><i data-lucide="circle-check" class="mt-0.5 size-4 shrink-0 text-cta" aria-hidden="true"></i><span>Certificado de {{ $includedCertificate->title }} de {{ $includedCertificate->hours }}h.</span></li>
-                                            @endforeach
-                                        </ul>
+                                    @class(['flex min-h-16 items-center gap-3 rounded-xl border px-3 py-2 transition hover:border-cta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand', 'border-cta bg-cta/5 ring-1 ring-cta' => $recommended, 'border-slate-200 bg-white' => !$recommended])>
+                                    <div class="min-w-0 flex-1">
+                                        <span class="block text-sm font-extrabold text-slate-950">{{ $plan->name }}</span>
+                                        @if($recommended)<span class="text-xs font-semibold text-cta-ink">{{ $plan->highlight_text }}</span>@endif
                                     </div>
-                                    <div class="flex items-center justify-between gap-3 border-t border-slate-200 pt-3 sm:min-w-40 sm:flex-col sm:justify-center sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
-                                        <span class="text-2xl font-extrabold tracking-tight text-slate-950">{{ $plan->formattedPrice() }}</span>
-                                        <span class="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-cta px-5 py-2 text-sm font-bold text-(--cta-foreground)">Ver no plano <i data-lucide="arrow-right" class="size-4" aria-hidden="true"></i></span>
-                                    </div>
+                                    <span class="shrink-0 text-lg font-extrabold text-slate-950">{{ $plan->formattedPrice() }}</span>
+                                    <span class="inline-flex min-h-10 shrink-0 items-center rounded-full bg-cta px-3 text-xs font-bold text-(--cta-foreground)">Ver no plano</span>
                                 </a>
                             @endforeach
                         </div>

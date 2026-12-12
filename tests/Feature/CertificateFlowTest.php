@@ -56,19 +56,19 @@ test('a certificate can belong to multiple plans and highlights matching offers'
     foreach ([$publicCertificates, $previewCertificates] as $certificates) {
         $certificates->assertSeeText(['Formação Administrativa', '40 horas'])
             ->assertSee('alt="Modelo ilustrativo de Formação Administrativa"', false)
-            ->assertSee('course-hero-image', false)
+            ->assertDontSee('course-hero-image', false)
             ->assertDontSee('aria-label="Imagem anterior"', false)
             ->assertSeeText('Concluir a formação externa.')
             ->assertDontSeeText(['Certificado digital', 'Ver todos os planos', 'Ver conteúdo do certificado'])
             ->assertDontSeeText(['Modelo ilustrativo ·', 'Como obter'])
-            ->assertSeeText($course->description);
+            ->assertDontSeeText($course->description);
 
         $document = new DOMDocument;
         $document->loadHTML($certificates->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new DOMXPath($document);
         expect($xpath->query('//h1'))->toHaveCount(1);
-        expect($xpath->query('//h1')->item(0)->textContent)->toBe($course->title);
-        expect($xpath->query('//main//h2[@id="section-title"]')->item(0)->textContent)->toBe('Escolha o seu certificado');
+        expect($xpath->query('//h1')->item(0)->textContent)->toBe('Escolha o seu certificado');
+        expect($xpath->query('//main//h1[@id="section-title"]')->item(0)->textContent)->toBe('Escolha o seu certificado');
         expect($xpath->query('//main')->item(0)->textContent)
             ->toContain($course->title)
             ->not->toContain('Escola Modelo');

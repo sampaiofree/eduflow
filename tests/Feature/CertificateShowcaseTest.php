@@ -204,6 +204,7 @@ test('hour choices share one showcase and keep each certificates matching plans'
     $complete = Plan::factory()->for($course)->active()->create(['name' => 'Completo']);
     $short = showcaseCertificate($course, $basic, ['hours' => 20, 'sort_order' => 1]);
     $long = showcaseCertificate($course, $complete, ['hours' => 120, 'sort_order' => 2, 'plan_ids' => [$basic->id, $complete->id]]);
+    $course->update(['recommended_plan_id' => $complete->id]);
     app(CoursePublishing::class)->publish($course);
 
     $response = $this->get(route('public.course', [$course->school->slug, $course->slug, 'certificados']))->assertOk()
@@ -217,6 +218,10 @@ test('hour choices share one showcase and keep each certificates matching plans'
     expect($shortOption->textContent)->toContain('Profissional')->not->toContain('Completo');
     expect($longOption->textContent)->toContain('Profissional', 'Completo');
     expect($longOption->hasAttribute('x-cloak'))->toBeTrue();
+    expect($document->querySelectorAll('[data-certificate-footer]'))->toHaveCount(2);
+    expect($document->querySelector('[data-certificate-footer="'.$short->id.'"]')->textContent)->toContain('Profissional')->not->toContain('Completo');
+    expect($document->querySelector('[data-certificate-footer="'.$long->id.'"]')->hasAttribute('x-cloak'))->toBeTrue();
+    expect($document->querySelector('[data-certificate-footer="'.$long->id.'"]')->textContent)->toContain('Completo')->not->toContain('Profissional');
     expect(trim($shortOption->lastElementChild->textContent))->toContain('Requisitos para obtenção', $short->requirements);
     expect(trim($longOption->lastElementChild->textContent))->toContain('Requisitos para obtenção', $long->requirements);
 });
