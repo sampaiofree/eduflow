@@ -1,9 +1,7 @@
-export function certificateGallery(imageCount) {
+export function certificateGallery() {
     return {
-        activeImage: 0,
-
         step(direction) {
-            this.activeImage = (this.activeImage + direction + imageCount) % imageCount;
+            this.$refs.slides.scrollBy({ left: direction * this.$refs.slides.clientWidth });
         },
 
         openModel(dialog, enlargedImage, sourceImage) {

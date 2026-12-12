@@ -153,17 +153,21 @@ test('the public showcase offers every certificate image in a carousel', functio
         $secondImageUrl = route($scope.'.asset', $parameters + ['kind' => 'certificate', 'id' => $certificate->id, 'imagem' => 2]);
         $response = $this->get(route($scope.'.course', $parameters + ['tab' => 'certificados']))->assertOk()
             ->assertSee('alt="Frente de Formação"', false)
-            ->assertSee(['aria-label="Exibir Frente"', 'aria-label="Exibir Verso"', e($secondImageUrl)], false)
-            ->assertSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"'], false)
+            ->assertSee(['aria-roledescription="carrossel"', e($secondImageUrl)], false)
+            ->assertDontSee(['aria-label="Exibir Frente"', 'aria-label="Exibir Verso"'], false)
+            ->assertDontSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"', 'Imagem 1 de 3'], false)
             ->assertSeeText('Modelo ilustrativo');
         $document = HTMLDocument::createFromString($response->getContent());
         expect($document->querySelectorAll('img[data-full][loading="eager"][fetchpriority="high"]'))->toHaveCount(1);
         expect($document->querySelectorAll('img[data-full][loading="lazy"]'))->toHaveCount(2);
+        expect($document->querySelectorAll('[aria-roledescription="carrossel"] img'))->toHaveCount(3);
+        expect($document->querySelectorAll('[aria-roledescription="carrossel"] [x-show*="activeImage"]'))->toHaveCount(0);
     }
 
     $this->get(route('preview.course', $previewParameters + ['tab' => 'certificados', 'certificados' => 'lado-a-lado']))->assertOk()
         ->assertSee('alt="Frente de Formação"', false)
-        ->assertSee(['aria-label="Próxima imagem"', 'imagem=2', 'Verso'], false);
+        ->assertSee(['imagem=2', 'Verso'], false)
+        ->assertDontSee('aria-label="Próxima imagem"', false);
 });
 
 test('additional certificate images use the same access rules as the cover', function (): void {

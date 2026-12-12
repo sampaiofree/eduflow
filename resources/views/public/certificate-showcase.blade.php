@@ -1,5 +1,4 @@
 @php($firstCertificate = $certificateOptions->first()['certificate'])
-@php($reserveCarousel = $certificateOptions->contains(fn ($option) => count($option['certificate']->modelImages()) > 1))
 @php($optionIds = $certificateOptions->pluck('certificate.id')->all())
 <article class="min-w-0" data-certificate-layout="unico" data-certificate-group
     x-data="certificateShowcase({{ Illuminate\Support\Js::from($optionIds) }})">
@@ -10,11 +9,11 @@
                     @php($certificate = $option['certificate'])
                     @if($loop->first)
                         <div class="[grid-area:1/1]" x-show="selected === {{ $certificate->id }}">
-                            @include('public.certificate-gallery', ['sideBySide' => false, 'prioritizeImage' => $prioritizeImage, 'reserveCarousel' => $reserveCarousel])
+                            @include('public.certificate-gallery', ['sideBySide' => false, 'prioritizeImage' => $prioritizeImage])
                         </div>
                     @else
                         <template x-if="selected === {{ $certificate->id }}">
-                            <div class="[grid-area:1/1]" x-init="$nextTick(() => $dispatch('course:certificate-image-mounted'))">@include('public.certificate-gallery', ['sideBySide' => false, 'prioritizeImage' => false, 'reserveCarousel' => $reserveCarousel])</div>
+                            <div class="[grid-area:1/1]" x-init="$nextTick(() => $dispatch('course:certificate-image-mounted'))">@include('public.certificate-gallery', ['sideBySide' => false, 'prioritizeImage' => false])</div>
                         </template>
                     @endif
                 @endforeach
