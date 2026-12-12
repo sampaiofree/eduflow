@@ -3,12 +3,13 @@ import { uuid } from './course-registration';
 
 export function initializePlanUpsell(tracking) {
     const dialog = document.createElement('dialog');
-    dialog.className = 'm-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-3xl border-0 bg-white p-4 text-slate-950 shadow-2xl backdrop:bg-slate-900/60 sm:p-7';
+    dialog.className = 'fixed inset-0 m-0 h-dvh max-h-dvh w-full max-w-none flex-col overflow-hidden border-0 bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-900/60 open:flex sm:m-auto sm:h-auto sm:max-h-[90dvh] sm:w-[calc(100%-1.5rem)] sm:max-w-2xl sm:rounded-3xl';
     dialog.setAttribute('aria-labelledby', 'upsell-title');
-    dialog.innerHTML = `<div class="flex items-start justify-between gap-2">
+    dialog.innerHTML = `<div class="flex shrink-0 items-start justify-between gap-2 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-7 sm:pt-4">
         <p data-source class="pt-2 text-sm text-slate-600"></p>
         <button type="button" class="flex size-11 shrink-0 items-center justify-center rounded-lg text-3xl hover:bg-slate-100" aria-label="Fechar oferta" data-close>×</button>
     </div>
+    <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-2 sm:flex-initial sm:px-7">
     <h2 id="upsell-title" data-title class="mt-3 text-2xl leading-tight font-extrabold tracking-tight sm:text-3xl"></h2>
     <p data-subtitle class="mt-2 text-base text-slate-600 sm:text-lg">Veja a diferença entre os planos.</p>
     <div data-comparison class="my-4 grid grid-cols-2 gap-x-2 sm:gap-x-4">
@@ -21,10 +22,13 @@ export function initializePlanUpsell(tracking) {
         <h3 data-extras-title class="mb-2 font-semibold text-green-800"></h3>
         <ul data-benefits class="flex flex-wrap gap-x-4 gap-y-1.5"></ul>
     </section>
+    <p data-delivery class="mb-3 text-center text-sm whitespace-pre-line text-slate-600 empty:hidden"></p>
+    </div>
+    <div class="shrink-0 border-t border-slate-200 bg-white px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-7 sm:pb-6">
     <p data-error role="status" class="my-3 text-sm text-amber-800 empty:hidden"></p>
     <button type="button" data-accept class="flex min-h-12 w-full items-center justify-center rounded-xl bg-green-700 px-3 py-3 text-center text-base leading-snug font-bold text-white hover:bg-green-800 disabled:opacity-60 sm:text-lg"></button>
     <button type="button" data-decline class="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl border-2 border-blue-700 bg-white px-3 py-3 text-center text-base leading-snug font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-60 sm:text-lg"></button>
-    <p data-delivery class="mt-4 text-center text-sm whitespace-pre-line text-slate-600 empty:hidden"></p>`;
+    </div>`;
     document.body.append(dialog);
     const field = name => dialog.querySelector(`[data-${name}]`);
     const money = cents => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -58,7 +62,7 @@ export function initializePlanUpsell(tracking) {
         header.className = 'flex flex-col justify-center py-3 sm:py-4';
         header.append(heading, price);
         card.append(header);
-        const row = (icon, text, note = '') => {
+        const row = (icon, text) => {
             const item = document.createElement('div');
             item.className = 'flex items-start gap-2 border-t py-3 text-sm leading-snug wrap-anywhere sm:gap-3 sm:text-base ' + (recommended ? 'border-green-700/20' : 'border-slate-200');
             const symbol = document.createElement('i');
@@ -71,24 +75,17 @@ export function initializePlanUpsell(tracking) {
             label.className = 'font-semibold';
             label.textContent = text;
             body.append(label);
-            if (note) {
-                const extra = document.createElement('p');
-                extra.className = 'mt-0.5 text-xs sm:text-sm ' + (icon === 'award' ? 'text-slate-600' : 'font-bold text-green-700');
-                extra.textContent = note;
-                body.append(extra);
-            }
             item.append(symbol, body);
             card.append(item);
         };
         for (const [type, icon, singular, plural] of [['video', 'circle-play', 'videoaula', 'videoaulas'], ['pdf', 'book-open', 'apostila', 'apostilas']]) {
             const count = details.totals[type];
-            const difference = count - offer.source_comparison.totals[type];
-            row(icon, count + ' ' + (count === 1 ? singular : plural), recommended && difference > 0 ? '+' + difference + ' ' + (type === 'video' ? (difference === 1 ? 'aula' : 'aulas') : (difference === 1 ? singular : plural)) : '');
+            row(icon, count + ' ' + (count === 1 ? singular : plural));
         }
         if (!details.certificates.length) {
             row('award', 'Sem certificado');
         } else {
-            row('award', details.certificates.map(certificate => 'Certificado de ' + certificate.hours + ' horas').join(' • '), 'Após cumprir os requisitos do curso');
+            row('award', details.certificates.map(certificate => 'Certificado de ' + certificate.hours + ' horas').join(' • '));
         }
     }
     function render(data) {
