@@ -130,7 +130,7 @@ test('plan layouts display totals certificates and a single recommended badge', 
         ->assertOk()->assertSee(['200h', 'Sem certificado', 'R$ 49,90'])
         ->assertDontSee(['Certificado de 40 horas', 'Certificado de 200 horas', 'Informática'])
         ->assertDontSee('Certificado em rascunho')
-        ->assertSee('Os totais de videoaulas e apostilas incluem conteúdos gratuitos')
+        ->assertDontSee('Os totais de videoaulas e apostilas incluem conteúdos gratuitos')
         ->assertSee(route('public.checkout', ['school' => $course->school->slug, 'course' => $course->slug, 'plan' => $recommended->id]), false);
     $document = HTMLDocument::createFromString($response->getContent());
     $card = $document->querySelector('#plano-'.$recommended->id);

@@ -25,7 +25,7 @@
         "preference" => route("public.tracking.preference", [$school->slug, $course->slug]),
     ];
 @endphp
-<body data-course-key="{{ $preview ? 'preview' : 'public' }}:{{ $school->id }}:{{ $course->id }}" data-course-view="{{ $tab }}" @if($item) data-course-item @endif @unless($preview) data-course-tracking="{{ json_encode($trackingConfiguration) }}" @endunless class="bg-slate-50 text-slate-900 antialiased">
+<body data-course-key="{{ $preview ? 'preview' : 'public' }}:{{ $school->id }}:{{ $course->id }}" data-course-view="{{ $tab }}" @if($item) data-course-item @endif @unless($preview) data-course-tracking="{{ json_encode($trackingConfiguration) }}" @endunless @if(!$presentation && $tab === 'planos') style="--footer-height: env(safe-area-inset-bottom, 0px)" @endif class="bg-slate-50 text-slate-900 antialiased">
 <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
 @php($isOfferTab = in_array($tab, ['planos', 'certificados'], true))
 @php($compactPlans = $planVariant === 'compactos')
@@ -177,7 +177,7 @@
         @endforeach
     @elseif($tab === 'planos')
         <section aria-labelledby="section-title" class="{{ $compactPlans ? 'mx-auto max-w-3xl' : '' }}">
-            <p class="mb-3 inline-flex max-w-full items-center gap-2 rounded-full bg-brand/5 px-3 py-1 text-sm font-semibold text-brand-ink"><i data-lucide="folder" class="size-4 shrink-0" aria-hidden="true"></i><span class="min-w-0 wrap-break-word">{{ $course->title }}</span></p>
+            <p class="mb-3 inline-flex max-w-full items-center gap-2 rounded-full bg-brand/5 px-3 py-1 text-sm font-semibold text-brand-ink"><i data-lucide="folder-open" class="size-4 shrink-0" aria-hidden="true"></i><span class="min-w-0 wrap-break-word">{{ $course->title }}</span></p>
             @include('public.offer-heading', ['title' => $planPageIntroduction['title'], 'compact' => $compactPlans])
             @if($plans->isEmpty())
                 <p class="empty-state mt-4">Este curso ainda não tem planos disponíveis.</p>
@@ -191,15 +191,14 @@
                         @include('public.plan-card', ['plan' => $plan, 'compact' => $compactPlans])
                     @endforeach
                 </div>
-                <p class="mt-5 flex items-start gap-2 rounded-xl border border-brand/10 bg-brand/5 p-3 text-xs leading-relaxed text-slate-600">
-                    <i data-lucide="info" class="mt-0.5 size-4 shrink-0 text-brand-ink" aria-hidden="true"></i>
-                    <span>Os totais de videoaulas e apostilas incluem conteúdos gratuitos, públicos e disponíveis após cadastro, e conteúdos pagos de cada plano.</span>
-                </p>
                 @if($compactPlans && filled($planPageIntroduction['description']))
                     <p class="mt-4 text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
                 @endif
             @endif
         </section>
+    @endif
+    @if($tab === 'planos')
+        @include('public.plan-footer')
     @endif
     @if($course->presentation_enabled)
         <a href="{{ $url('apresentacao') }}" class="mt-6 inline-block text-sm font-semibold text-brand-ink underline">Ver apresentação do curso</a>
@@ -207,6 +206,7 @@
     @include('public.course-legal-footer')
 </main>
 @endif
+@unless(!$presentation && $tab === 'planos')
 @php($navigationTabs = $tabs)
 <div id="course-bar" class="site-footer">
     @include('public.course-bar')
@@ -223,6 +223,7 @@
         </nav>
     @endif
 </div>
+@endunless
 <div id="course-navigation-status" role="status" class="pointer-events-none fixed inset-x-0 bottom-(--footer-height) z-50 mx-auto w-fit rounded-lg bg-slate-900 px-4 py-2 text-sm text-white" hidden>
     <span class="flex items-center gap-2">
         <span class="size-4 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin" aria-hidden="true"></span>

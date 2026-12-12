@@ -1,7 +1,7 @@
 import { initializePlanUpsell } from './plan-upsell';
 import { initializeCourseNavigation } from './course-navigation';
 import Alpine from 'alpinejs';
-import { createIcons, BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, Maximize, Check, ExternalLink, X, Star } from 'lucide';
+import { createIcons, BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, Maximize, Check, ExternalLink, X, Star, ShieldCheck } from 'lucide';
 import { registerMaterialReader } from './material-reader-bootstrap';
 import { courseDescription } from './course-description';
 import { certificateGallery } from './certificate-gallery';
@@ -19,7 +19,7 @@ Alpine.data('courseImage', courseImage);
 window.Alpine = Alpine;
 registerMaterialReader(Alpine, document.querySelector('[data-material-reader]')?.dataset.materialReader)
     .then(() => Alpine.start());
-const icons = { BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, Maximize, Check, ExternalLink, X, Star };
+const icons = { BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, Maximize, Check, ExternalLink, X, Star, ShieldCheck };
 createIcons({ icons });
 document.addEventListener('course:bar-updated', () => createIcons({ icons }));
 const youtubeLessonPlayer = document.querySelector('[data-youtube-lesson-player]');
