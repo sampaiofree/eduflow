@@ -18,25 +18,7 @@
                     </div>
                 </div>
             @else
-                <div class="presentation-hero" x-data="courseImage">
-                    @if($hasCourseCover)
-                        <picture class="absolute inset-0">
-                            @if($coverSources !== [])
-                                <source type="image/webp" srcset="{{ implode(', ', $coverSources) }}" sizes="100vw" x-ref="webp">
-                            @endif
-                            <img src="{{ $asset('cover', imagePath: $course->cover_path) }}" alt="" class="size-full object-cover object-right"
-                                @if($coverDimensions) width="{{ $coverDimensions['width'] }}" height="{{ $coverDimensions['height'] }}" @endif
-                                fetchpriority="high" x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()" x-show="imageState !== 'failed'">
-                        </picture>
-                    @endif
-                    <div class="presentation-hero-shade" aria-hidden="true"></div>
-                    <div class="page-width relative z-10 grid content-center py-8">
-                        <div class="grid max-w-[85%] gap-3 sm:max-w-xl">
-                            <h1 class="text-3xl leading-tight font-extrabold tracking-tight text-white sm:text-5xl">{{ $course->title }}</h1>
-                            @if(filled($description))<p class="whitespace-pre-line text-sm leading-relaxed text-white sm:text-base">{{ $description }}</p>@endif
-                        </div>
-                    </div>
-                </div>
+                @include('public.course-cover', ['heroDescription' => $description, 'expandDescription' => false, 'showSupport' => false])
             @endif
         </div>
     </section>

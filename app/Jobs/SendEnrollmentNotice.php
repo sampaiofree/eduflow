@@ -67,7 +67,10 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
             $body = "Matrícula confirmada em {$enrollment->course->title}, plano {$enrollment->plan->name}.\n\nAcesse: {$loginUrl}";
             if ($this->password !== null) {
                 $body .= "\nSenha temporária: {$this->password}\nEla expira em 24 horas e deve ser alterada no primeiro acesso.";
+            } else {
+                $body .= "\nUse sua senha atual.";
             }
+            $body .= "\nSe precisar, recupere seu acesso em: ".rtrim(config('app.url'), '/').route('student.recover', $school->slug, absolute: false);
             $connections->sendEmail($school, $lead->email, 'Matrícula confirmada', $body);
         } elseif ($this->channel === 'chait' && $school->chait_enabled) {
             $payload = [
@@ -78,6 +81,9 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
             ];
             if ($this->password !== null) {
                 $payload['temporary_password'] = $this->password;
+            } else {
+                $payload['recovery_url'] = rtrim(config('app.url'), '/').route('student.recover', $school->slug, absolute: false);
+                $payload['access_instructions'] = 'Use sua senha atual. Se precisar, recupere seu acesso pelo link de recuperação.';
             }
 
             return $connections->sendChait($school, $payload)['status'] ?? 'accepted';

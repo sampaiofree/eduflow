@@ -4,7 +4,7 @@
     @if($compact)
         <div class="px-3 py-2.5 sm:px-4 sm:py-3">
             @if($recommended)
-                <p class="mb-2 inline-flex items-center gap-1 rounded-md bg-cta px-2 py-0.5 text-xs font-bold text-(--cta-foreground)"><i data-lucide="star" class="size-3 shrink-0" aria-hidden="true"></i>{{ $plan->highlight_text }}</p>
+                <p class="mb-2 inline-flex items-center gap-1 rounded-full bg-cta px-3 py-1 text-xs font-bold text-(--cta-foreground)"><i data-lucide="star" class="size-3 shrink-0" aria-hidden="true"></i>{{ $plan->highlight_text }}</p>
             @endif
             @if($matches)
                 <p class="mb-2 text-xs font-bold text-brand-ink">Inclui o certificado selecionado</p>
@@ -19,14 +19,11 @@
                 </div>
                 @include('public.plan-checkout', ['showPreviewNote' => false])
             </div>
+            @include('public.plan-content-totals')
             @if(filled($plan->delivery_info))
                 <p class="mt-2 text-xs leading-snug text-slate-600">{{ $plan->delivery_info }}</p>
             @endif
-            @if($plan->certificates->isNotEmpty())
-                <ul class="mt-2 space-y-2 text-sm leading-relaxed">
-                    @include('public.plan-certificate-items', ['certificates' => $plan->certificates])
-                </ul>
-            @endif
+            @include('public.plan-certificates')
             @if(filled($plan->subtitle) || $plan->benefits)
                 <details class="group mt-0.5">
                     <summary class="flex min-h-8 w-fit list-none items-center gap-1 rounded-sm text-sm font-semibold text-brand-ink [&::-webkit-details-marker]:hidden">
@@ -42,12 +39,14 @@
         </div>
     @else
         @if($recommended)<div class="recommendation-label"><i data-lucide="star" class="size-4" aria-hidden="true"></i>{{ $plan->highlight_text }}</div>@endif
-        <div class="flex h-full flex-col p-5 md:p-6">
+        <div @class(['flex h-full flex-col p-5 md:p-6', 'pt-8 md:pt-9' => $recommended])>
             @if($matches)<p class="mb-4 rounded-lg bg-brand/5 px-3 py-2 text-xs font-bold text-brand-ink">Inclui o certificado selecionado</p>@endif
             <h2 class="text-xl font-bold">{{ $plan->name }}</h2>
             @if($plan->subtitle)<p class="mt-2 text-sm leading-relaxed text-slate-500">{{ $plan->subtitle }}</p>@endif
             <p class="mt-5 text-[2rem] leading-tight font-extrabold tracking-tight">{{ $plan->formattedPrice() }}</p>
+            @include('public.plan-content-totals')
             @include('public.plan-benefits')
+            @include('public.plan-certificates')
             <p class="mt-auto mb-5 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-500">{{ $plan->delivery_info }}</p>
             @include('public.plan-checkout', ['showPreviewNote' => true])
         </div>

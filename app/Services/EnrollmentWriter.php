@@ -208,7 +208,7 @@ class EnrollmentWriter
     }
 
     /** @param list<string> $channels */
-    public function resendAccess(User $admin, Enrollment $enrollment, array $channels): void
+    public function resendAccess(User $admin, Enrollment $enrollment, array $channels, bool $generateNewPassword = false): void
     {
         $school = $this->school($admin);
         $channels = Validator::make(['channels' => $channels], [
@@ -216,7 +216,7 @@ class EnrollmentWriter
             'channels.*' => ['required', 'string', 'distinct', Rule::in(['email', 'chait'])],
         ])->validate()['channels'];
 
-        DB::transaction(function () use ($admin, $school, $enrollment, $channels): void {
+        DB::transaction(function () use ($admin, $school, $enrollment, $channels, $generateNewPassword): void {
             $current = $this->locked($school, $enrollment);
             $lead = Lead::where('school_id', $school->id)->lockForUpdate()->findOrFail($current->lead_id);
             $available = self::availableChannels($school, $lead);
@@ -236,7 +236,7 @@ class EnrollmentWriter
                 }
             }
 
-            $this->resend($admin, $current, $channels);
+            $this->resend($admin, $current, $channels, $generateNewPassword);
             $delivery = $current->fresh()->delivery;
             foreach ($channels as $channel) {
                 $delivery[$channel]['requested_at'] = now()->toIso8601String();
@@ -245,6 +245,7 @@ class EnrollmentWriter
             $current->forceFill(['delivery' => $delivery])->save();
             Log::info('Reenvio de acesso solicitado', [
                 'school_id' => $school->id, 'enrollment_id' => $current->id, 'user_id' => $admin->id, 'channels' => $channels,
+                'generated_new_password' => $generateNewPassword,
             ]);
         }, 3);
     }
@@ -258,17 +259,20 @@ class EnrollmentWriter
     }
 
     /** @param list<string> $channels */
-    public function resend(User $admin, Enrollment $enrollment, array $channels = ['email', 'chait']): void
+    public function resend(User $admin, Enrollment $enrollment, array $channels = ['email', 'chait'], bool $generateNewPassword = false): void
     {
         $school = $this->school($admin);
-        [$current, $password] = DB::transaction(function () use ($school, $enrollment, $channels): array {
+        [$current, $password] = DB::transaction(function () use ($school, $enrollment, $channels, $generateNewPassword): array {
             $current = $this->locked($school, $enrollment);
             $lead = Lead::where('school_id', $school->id)->whereKey($current->lead_id)->lockForUpdate()->firstOrFail();
             if ($current->status !== 'active' || ! $lead->password) {
                 throw ValidationException::withMessages(['enrollment' => 'Esta ação não está disponível para a matrícula e a credencial atuais.']);
             }
-            $password = $this->temporaryPassword($lead);
-            $lead->save();
+            $password = null;
+            if ($generateNewPassword) {
+                $password = $this->temporaryPassword($lead);
+                $lead->save();
+            }
             $pending = array_intersect_key($this->pendingDelivery(), array_flip($channels));
             $current->forceFill(['delivery' => array_replace($current->delivery ?? [], $pending)])->save();
             if (in_array('chait', $channels, true)) {
@@ -278,7 +282,7 @@ class EnrollmentWriter
             return [$current, $password];
         }, 3);
 
-        $this->audit($admin, $current, 'access_reissued');
+        $this->audit($admin, $current, $generateNewPassword ? 'access_reissued' : 'access_resent');
         $this->dispatch($current, $password, $channels);
     }
 
@@ -311,7 +315,9 @@ class EnrollmentWriter
 
     private function temporaryPassword(Lead $lead): string
     {
-        $password = Str::password(20, symbols: false);
+        do {
+            $password = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        } while ($lead->password !== null && Hash::check($password, $lead->password));
         $lead->forceFill([
             'password' => Hash::make($password), 'must_change_password' => true,
             'temporary_password_expires_at' => now()->addDay(), 'password_reset_challenge' => null,

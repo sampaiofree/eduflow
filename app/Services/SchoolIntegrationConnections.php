@@ -31,7 +31,9 @@ class SchoolIntegrationConnections
         'course' => 'Curso de exemplo',
         'plan' => 'Plano de exemplo',
         'login_url' => 'https://example.com/aluno/login',
-        'temporary_password' => 'senha-ficticia',
+        'temporary_password' => '012345',
+        'recovery_url' => 'https://example.com/aluno/esqueci-minha-senha',
+        'access_instructions' => 'Use sua senha atual. Se precisar, recupere seu acesso pelo link de recuperação.',
     ];
 
     private const int MAX_WEBHOOK_RESPONSE_BYTES = 16_384;

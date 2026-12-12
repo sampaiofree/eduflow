@@ -300,7 +300,7 @@ test('admin validates, previews and copies encrypted templates separately from c
     expect($certificate->issue_enabled)->toBeFalse()->and($certificate->layout_map)->toBe([]);
 });
 
-test('a newly purchased plan exposes its certificate immediately through the enrollment API', function (): void {
+test('a newly purchased plan exposes its certificate after the first access password change', function (): void {
     Queue::fake();
     [$course, $certificate, $existing, , $route] = issuanceFixture();
     $school = $course->school;
@@ -313,7 +313,11 @@ test('a newly purchased plan exposes its certificate immediately through the enr
     $enrollment = Enrollment::findOrFail($response->json('enrollment_id'));
     $enrollment->lead->forceFill(['password' => Hash::make('Inicial123456')])->save();
     $this->get($route('conference'))->assertForbidden();
-    logInForCertificate($school, 'cecilia@example.test');
+    $this->post(route('student.login.submit', $school->slug), ['identifier' => 'cecilia@example.test', 'password' => 'Inicial123456'])
+        ->assertRedirect(route('student.change', $school->slug));
+    $this->get($route('conference'))->assertRedirect(route('student.change', $school->slug));
+    $this->post(route('student.change', $school->slug), ['password' => '123456', 'password_confirmation' => '123456'])
+        ->assertRedirect(route('student.courses', $school->slug));
     $this->get($route('conference'))->assertOk()->assertSee('Cecília');
     $this->assertDatabaseCount('issued_certificates', 0);
 });

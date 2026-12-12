@@ -1,10 +1,24 @@
+import { createIcons, CirclePlay, BookOpen, Award, Check } from 'lucide';
 import { uuid } from './course-registration';
 
 export function initializePlanUpsell(tracking) {
     const dialog = document.createElement('dialog');
-    dialog.className = 'fixed inset-x-0 bottom-0 top-auto m-0 mx-auto max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] backdrop:bg-slate-900/60 sm:inset-y-0 sm:my-auto sm:rounded-3xl';
+    dialog.className = 'm-auto max-h-[90dvh] w-[calc(100%-1.5rem)] max-w-2xl overflow-y-auto rounded-3xl border-0 bg-white p-4 text-slate-950 shadow-2xl backdrop:bg-slate-900/60 sm:p-7';
     dialog.setAttribute('aria-labelledby', 'upsell-title');
-    dialog.innerHTML = '<button type="button" class="float-right min-h-12 min-w-12" aria-label="Fechar oferta" data-close>×</button><p data-source class="text-sm text-slate-600"></p><h2 id="upsell-title" class="mt-4 text-xl font-bold">Que tal conhecer este plano?</h2><p data-difference class="my-4 text-2xl font-bold"></p><h3 data-target class="font-bold"></h3><ul data-benefits class="my-4 space-y-2"></ul><p data-delivery class="my-4 text-sm text-slate-600"></p><p data-total class="my-4 font-bold"></p><p data-error role="status" class="my-4 text-sm text-amber-800"></p><button type="button" data-accept class="button-primary min-h-12 w-full"></button><button type="button" data-decline class="button-secondary mt-3 min-h-12 w-full"></button>';
+    dialog.innerHTML = `<div class="flex items-start justify-between gap-2">
+        <p data-source class="pt-2 text-sm text-slate-600"></p>
+        <button type="button" class="flex size-11 shrink-0 items-center justify-center rounded-lg text-3xl hover:bg-slate-100" aria-label="Fechar oferta" data-close>×</button>
+    </div>
+    <h2 id="upsell-title" data-title class="mt-3 text-2xl leading-tight font-extrabold tracking-tight sm:text-3xl"></h2>
+    <p data-subtitle class="mt-2 text-base text-slate-600 sm:text-lg">Veja a diferença entre os planos.</p>
+    <div data-comparison class="my-5 grid grid-cols-2 gap-2 sm:gap-4">
+        <section data-source-card class="min-w-0 rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 sm:p-5"></section>
+        <section data-target-card class="min-w-0 rounded-2xl border-2 border-green-600 bg-green-50 p-3 sm:p-5"></section>
+    </div>
+    <p data-error role="status" class="my-3 text-sm text-amber-800 empty:hidden"></p>
+    <button type="button" data-accept class="flex min-h-12 w-full items-center justify-center rounded-xl bg-green-700 px-3 py-3 text-center text-base leading-snug font-bold text-white hover:bg-green-800 disabled:opacity-60 sm:text-lg"></button>
+    <button type="button" data-decline class="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl border-2 border-blue-700 bg-white px-3 py-3 text-center text-base leading-snug font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-60 sm:text-lg"></button>
+    <p data-delivery class="mt-4 text-center text-sm whitespace-pre-line text-slate-600 empty:hidden"></p>`;
     document.body.append(dialog);
     const field = name => dialog.querySelector(`[data-${name}]`);
     const money = cents => (cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -23,26 +37,80 @@ export function initializePlanUpsell(tracking) {
         events[type] ??= uuid();
         tracking.record(type, offer?.source_id, { event_id: events[type], attempt_id: attempt, offer_token: token });
     }
+    function renderCard(kind) {
+        const card = field(kind + '-card');
+        const recommended = kind === 'target';
+        const details = offer[kind + '_comparison'];
+        card.replaceChildren();
+        const heading = document.createElement('h3');
+        heading.className = 'text-center text-lg leading-tight font-extrabold wrap-anywhere sm:text-2xl';
+        heading.textContent = offer[kind + '_name'];
+        const badge = document.createElement('p');
+        badge.className = 'mx-auto mt-2 w-fit max-w-full rounded-full px-2 py-1 text-center text-xs font-bold sm:px-3 sm:text-sm ' + (recommended ? 'bg-green-700 text-white' : 'bg-slate-200 text-slate-800');
+        badge.textContent = recommended ? '★ Recomendado' : 'Seu plano';
+        const price = document.createElement('p');
+        price.className = 'my-4 text-center text-xl font-extrabold tracking-tight wrap-anywhere sm:text-3xl';
+        price.textContent = money(offer[kind + '_price']);
+        card.append(heading, badge, price);
+        const list = document.createElement('ul');
+        const row = (icon, text, note = '') => {
+            const item = document.createElement('li');
+            item.className = 'flex items-start gap-2 border-t py-3 text-sm leading-snug wrap-anywhere sm:gap-3 sm:text-base ' + (recommended ? 'border-green-700/20' : 'border-slate-200');
+            const symbol = document.createElement('i');
+            symbol.dataset.lucide = icon;
+            symbol.className = 'mt-0.5 size-5 shrink-0 ' + (recommended ? 'text-green-700' : 'text-slate-800');
+            symbol.setAttribute('aria-hidden', 'true');
+            const body = document.createElement('div');
+            body.className = 'min-w-0';
+            const label = document.createElement('p');
+            label.className = 'font-semibold';
+            label.textContent = text;
+            body.append(label);
+            if (note) {
+                const extra = document.createElement('p');
+                extra.className = 'mt-0.5 text-xs sm:text-sm ' + (icon === 'award' ? 'text-slate-600' : 'font-bold text-green-700');
+                extra.textContent = note;
+                body.append(extra);
+            }
+            item.append(symbol, body);
+            list.append(item);
+        };
+        for (const [type, icon, singular, plural] of [['video', 'circle-play', 'videoaula', 'videoaulas'], ['pdf', 'book-open', 'apostila', 'apostilas']]) {
+            const count = details.totals[type];
+            const difference = count - offer.source_comparison.totals[type];
+            row(icon, count + ' ' + (count === 1 ? singular : plural), recommended && difference > 0 ? '+' + difference + ' ' + (type === 'video' ? (difference === 1 ? 'aula' : 'aulas') : (difference === 1 ? singular : plural)) : '');
+        }
+        if (!details.certificates.length) row('award', 'Sem certificado');
+        for (const certificate of details.certificates) {
+            row('award', 'Certificado de ' + certificate.hours + ' horas', certificate.title + ' • Após cumprir os requisitos do curso');
+        }
+        for (const benefit of details.benefits) row('check', benefit);
+        card.append(list);
+    }
     function render(data) {
         offer = data.offer;
         token = data.token;
         field('accept').hidden = !offer;
-        field('decline').textContent = `Continuar com o plano original`;
+        field('comparison').hidden = !offer;
+        field('subtitle').hidden = !offer;
+        field('decline').textContent = 'Continuar com o plano original';
+        field('title').replaceChildren();
         if (!offer) {
-            for (const name of ['source', 'difference', 'target', 'delivery', 'total']) field(name).textContent = '';
-            field('benefits').replaceChildren();
+            field('title').textContent = 'Continue com o plano escolhido';
+            field('source').textContent = '';
+            field('delivery').textContent = '';
+            field('source-card').replaceChildren();
+            field('target-card').replaceChildren();
             return;
         }
-        field('source').textContent = `Plano escolhido: ${offer.source_name} — ${money(offer.source_price)}`;
-        field('difference').textContent = `Diferença de preço: ${money(offer.difference)}`;
-        field('target').textContent = `O plano ${offer.target_name} inclui:`;
-        field('benefits').replaceChildren(...[...offer.benefits, ...offer.certificates].map(text => {
-            const item = document.createElement('li'); item.textContent = `✓ ${text}`; return item;
-        }));
+        field('title').append('Quer trocar o ' + offer.source_name + ' pelo', document.createElement('br'), offer.target_name + ' e receber mais benefícios?');
+        field('source').textContent = 'Plano escolhido: ' + offer.source_name + ' — ' + money(offer.source_price);
+        renderCard('source');
+        renderCard('target');
+        createIcons({ icons: { CirclePlay, BookOpen, Award, Check }, root: dialog });
         field('delivery').textContent = offer.delivery_info || '';
-        field('total').textContent = `Valor total: ${money(offer.target_price)}`;
-        field('accept').textContent = `Quero o ${offer.target_name} — ${money(offer.target_price)}`;
-        field('decline').textContent = `Continuar com o ${offer.source_name} — ${money(offer.source_price)}`;
+        field('accept').textContent = 'Quero o ' + offer.target_name + ' — ' + money(offer.target_price);
+        field('decline').textContent = 'Quero o ' + offer.source_name + ' — ' + money(offer.source_price);
     }
     document.addEventListener('click', async event => {
         const link = event.target.closest?.('[data-upsell-url], [data-upsell-preview]');

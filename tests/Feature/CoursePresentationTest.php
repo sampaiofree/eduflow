@@ -58,7 +58,7 @@ test('the saved model controls the public course URL and explicit models still o
 
     $previewUrl = route('preview.course', ['course' => $course, 'tab' => 'planos', 'inicio' => 'comercial']);
     $this->get($previewUrl)->assertOk()
-        ->assertDontSee('course-hero-image', false)
+        ->assertSee('course-hero-image', false)
         ->assertSee('Compra desabilitada na prévia')
         ->assertDontSee($plan->checkout_url, false);
 
@@ -75,16 +75,17 @@ test('the saved model controls the public course URL and explicit models still o
         expect(str_contains($lessons->getContent(), 'course-hero-image'))->toBe($variant === 'comercial');
 
         $response = $this->get($plansUrl.$query)->assertOk()
-            ->assertDontSee('course-hero-image', false)
             ->assertSee('href="'.route('public.checkout', [$course->school->slug, $course->slug, $plan->id]).'"', false);
 
+        expect(str_contains($response->getContent(), 'course-hero-image'))->toBe($variant === 'comercial');
         $xpath = presentationDocument($response->getContent());
-        expect($xpath->query('//main//h1')->length)->toBe(1);
-        expect($xpath->query('//main//h1')->item(0)?->textContent)->toBe('Escolha o plano para você');
+        expect($xpath->query('//h1')->length)->toBe(1);
+        expect($xpath->query('//h1')->item(0)?->textContent)->toBe($variant === 'comercial' ? $course->title : 'Escolha o plano para você');
+        expect($xpath->query('//*[@id="section-title"]')->item(0)?->textContent)->toBe('Escolha o plano para você');
         expect($xpath->query('//main')->item(0)->textContent)->toContain($plan->name)
             ->not->toContain($course->title)
             ->not->toContain($course->description);
-        expect($xpath->query('//main//a[contains(@aria-label, "pelo WhatsApp")]')->item(0)?->getAttribute('href'))->toBe('https://wa.me/5511999999999');
+        expect($xpath->query('//a[contains(@aria-label, "pelo WhatsApp")]')->item(0)?->getAttribute('href'))->toBe('https://wa.me/5511999999999');
     }
 });
 
@@ -276,7 +277,7 @@ test('the bar is absent without active plans and remains available in both reade
     $this->get(presentationUrl($course, 'apostilas', $pdf->id))->assertOk()->assertSee('Invista no seu futuro')->assertDontSee('class="bottom-navigation"', false);
 });
 
-test('the commercial banner has a card with the course details and WhatsApp support', function (string $tab, string $contentState, bool $preview): void {
+test('the commercial banner overlays the course details and WhatsApp support on the cover', function (string $tab, string $contentState, bool $preview): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->school->update(['whatsapp' => '5511999999999']);
@@ -296,9 +297,9 @@ test('the commercial banner has a card with the course details and WhatsApp supp
 
     $response = $this->get($url)->assertOk()->assertDontSee('<header', false);
     $xpath = presentationDocument($response->getContent());
-    $card = '//main/div[contains(@class, "course-hero-card")]';
+    $card = '//div[@class="presentation-hero"]';
 
-    $cover = $xpath->query('//main/preceding-sibling::div[1][contains(@class, "course-hero-frame")]//img')->item(0);
+    $cover = $xpath->query('//div[@class="presentation-hero"]//picture/img')->item(0);
     expect(strtok($cover?->getAttribute('src') ?? '', '?'))->toBe($assetUrl);
     expect($cover?->getAttribute('fetchpriority'))->toBe('high');
     expect($xpath->query('//h1')->length)->toBe(1);
@@ -343,7 +344,7 @@ test('the public cover shares one versioned URL with mandatory browser revalidat
     $coverUrl = function (string $tab) use ($course): string {
         $html = $this->get(presentationUrl($course, $tab).'?inicio=comercial')->assertOk()->getContent();
 
-        return presentationDocument($html)->evaluate('string(//img[@class="course-hero-image"]/@src)');
+        return presentationDocument($html)->evaluate('string(//picture/img[contains(@class, "course-hero-image")]/@src)');
     };
     $url = $coverUrl('aulas');
     expect($coverUrl('apostilas'))->toBe($url);

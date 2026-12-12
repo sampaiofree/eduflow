@@ -119,7 +119,8 @@ test('the first enrollment sends the same credential independently and later enr
         $job->handle($connections);
     }
 
-    expect(Hash::check($temporary, $hash))->toBeTrue()
+    expect($temporary)->toMatch('/\A[0-9]{6}\z/')
+        ->and(Hash::check($temporary, $hash))->toBeTrue()
         ->and($second->lead->password)->toBe($hash)
         ->and($first->refresh()->delivery['email']['status'])->toBe('failed')
         ->and($first->delivery['chait']['status'])->toBe('accepted');
@@ -157,7 +158,7 @@ test('resending access invalidates both temporary and final passwords', function
     $lead = $enrollment->lead;
     $original = $lead->password;
 
-    $service->resend($admin, $enrollment);
+    $service->resend($admin, $enrollment, generateNewPassword: true);
     expect($lead->refresh()->password)->not->toBe($original);
     $this->assertTrue($lead->must_change_password);
     Queue::assertPushed(SendEnrollmentNotice::class, 4);
@@ -165,7 +166,7 @@ test('resending access invalidates both temporary and final passwords', function
     $lead->forceFill([
         'password' => Hash::make('DefinitivaSenha1'), 'must_change_password' => false, 'temporary_password_expires_at' => null,
     ])->save();
-    $service->resend($admin, $enrollment);
+    $service->resend($admin, $enrollment, generateNewPassword: true);
     expect(Hash::check('DefinitivaSenha1', $lead->fresh()->password))->toBeFalse();
     expect($lead->fresh()->must_change_password)->toBeTrue();
     Queue::assertPushed(SendEnrollmentNotice::class, 6);

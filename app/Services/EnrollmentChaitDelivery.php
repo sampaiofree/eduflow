@@ -32,6 +32,9 @@ class EnrollmentChaitDelivery
         ];
         if ($password !== null) {
             $payload['temporary_password'] = $password;
+        } else {
+            $payload['recovery_url'] = rtrim(config('app.url'), '/').route('student.recover', $school->slug, absolute: false);
+            $payload['access_instructions'] = 'Use sua senha atual. Se precisar, recupere seu acesso pelo link de recuperação.';
         }
         $delivery['chait'] += [
             'payload' => Crypt::encryptString(json_encode($payload, JSON_THROW_ON_ERROR)),

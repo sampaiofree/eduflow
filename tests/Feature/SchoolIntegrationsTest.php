@@ -264,7 +264,7 @@ test('the Chait reference opens without a saved webhook and explains all fields 
         ->assertActionMounted('chaitReference')
         ->assertMountedActionModalSee([
             'Como mapear os campos',
-            'Legenda dos 13 campos',
+            'Legenda dos 15 campos',
             'Eventos reais',
             'student.password_reset',
             'student.enrolled',
@@ -278,7 +278,7 @@ test('the Chait reference opens without a saved webhook and explains all fields 
             '"code": "000000"',
             '"expires_in_minutes": 10',
             '"student_id": 123',
-            '"temporary_password": "senha-ficticia"',
+            '"temporary_password": "012345"',
             'Fechar',
         ]);
 
@@ -286,7 +286,7 @@ test('the Chait reference opens without a saved webhook and explains all fields 
     expect($school->fresh()->chait_webhook_url)->toBeNull();
 });
 
-test('the Chait test posts all thirteen mapping fields to the saved webhook without environment authorization while disabled', function (): void {
+test('the Chait test posts all fifteen mapping fields to the saved webhook without environment authorization while disabled', function (): void {
     resolveIntegrationDestination('chait.example.test');
     $url = chaitIntegrationUrl();
     $school = School::factory()->create();
@@ -320,7 +320,9 @@ test('the Chait test posts all thirteen mapping fields to the saved webhook with
             'course' => 'Curso de exemplo',
             'plan' => 'Plano de exemplo',
             'login_url' => 'https://example.com/aluno/login',
-            'temporary_password' => 'senha-ficticia',
+            'temporary_password' => '012345',
+            'recovery_url' => 'https://example.com/aluno/esqueci-minha-senha',
+            'access_instructions' => 'Use sua senha atual. Se precisar, recupere seu acesso pelo link de recuperação.',
         ] && ! $request->hasHeader('Authorization'));
     expect($school->fresh()->chait_enabled)->toBeFalse();
 });

@@ -15,6 +15,7 @@ use App\Services\EnrollmentWriter;
 use App\Services\SchoolContext;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -126,15 +127,16 @@ class LeadResource extends Resource
             ->visible(fn (Lead $record): bool => $school?->status === 'active'
                 && (bool) $record->has_active_enrollment)
             ->modalHeading('Reenviar acesso')->modalSubmitActionLabel('Reenviar acesso')->modalCancelActionLabel('Cancelar')
-            ->modalDescription(fn (Lead $record): string => 'Enviar novamente os dados de acesso para '.$record->name.'?'
-                .' Uma nova senha temporária será enviada e a anterior deixará de funcionar.')
+            ->modalDescription(fn (Lead $record): string => 'Enviar novamente os dados de acesso para '.$record->name.'? A senha atual será mantida, a menos que você escolha gerar uma nova.')
             ->fillForm(function (Lead $record) use ($school): array {
                 $enrollments = $record->enrollments->where('status', 'active');
 
                 return ['enrollment_id' => $enrollments->count() === 1 ? $enrollments->first()->id : null,
-                    'channels' => $school ? EnrollmentWriter::availableChannels($school, $record) : []];
+                    'channels' => $school ? EnrollmentWriter::availableChannels($school, $record) : [], 'generate_new_password' => false];
             })
             ->schema([
+                Checkbox::make('generate_new_password')->label('Gerar nova senha temporária')->default(false)
+                    ->helperText('Ao marcar, a senha atual deixará de funcionar e o aluno precisará criar uma senha pessoal.'),
                 Select::make('enrollment_id')->label('Matrícula')->required()
                     ->options(fn (Lead $record): array => $record->enrollments->where('status', 'active')
                         ->mapWithKeys(fn (Enrollment $enrollment): array => [$enrollment->id => $enrollment->course->title.' — '.$enrollment->plan->name.' (#'.$enrollment->id.')'])->all()),
@@ -154,7 +156,7 @@ class LeadResource extends Resource
                 $enrollment = self::activeEnrollmentsQuery($record->enrollments()->getQuery(), $livewire->selectedCourseId())
                     ->findOrFail($data['enrollment_id']);
                 try {
-                    app(EnrollmentWriter::class)->resendAccess(auth()->user(), $enrollment, $data['channels']);
+                    app(EnrollmentWriter::class)->resendAccess(auth()->user(), $enrollment, $data['channels'], (bool) ($data['generate_new_password'] ?? false));
                 } catch (ValidationException $exception) {
                     Notification::make()->title('Confira o reenvio')->body($exception->validator->errors()->first())->danger()->send();
                     $action->halt();

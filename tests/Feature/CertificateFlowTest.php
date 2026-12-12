@@ -57,21 +57,29 @@ test('a certificate can belong to multiple plans and highlights matching offers'
     foreach ([$publicCertificates, $previewCertificates] as $certificates) {
         $certificates->assertSeeText(['Formação Administrativa', 'Certificado digital', '40 horas', 'Quero meu certificado'])
             ->assertSee('alt="Modelo ilustrativo de Formação Administrativa"', false)
-            ->assertDontSee(['course-hero-image', 'aria-label="Imagem anterior"'], false)
+            ->assertSee('course-hero-image', false)
+            ->assertDontSee('aria-label="Imagem anterior"', false)
             ->assertSeeText('Concluir a formação externa.')
-            ->assertDontSeeText(['Modelo ilustrativo ·', 'Como obter', $course->description]);
+            ->assertDontSeeText(['Modelo ilustrativo ·', 'Como obter'])
+            ->assertSeeText($course->description);
 
         $document = new DOMDocument;
         $document->loadHTML($certificates->getContent(), LIBXML_NOERROR | LIBXML_NOWARNING);
         $xpath = new DOMXPath($document);
-        expect($xpath->query('//main//h1'))->toHaveCount(1);
-        expect($xpath->query('//main//h1')->item(0)->textContent)->toBe('Escolha o seu certificado');
+        expect($xpath->query('//h1'))->toHaveCount(1);
+        expect($xpath->query('//h1')->item(0)->textContent)->toBe($course->title);
+        expect($xpath->query('//main//h2[@id="section-title"]')->item(0)->textContent)->toBe('Escolha o seu certificado');
         expect($xpath->query('//main')->item(0)->textContent)
             ->not->toContain($course->title)
             ->not->toContain('Escola Modelo');
-        $headingClass = $xpath->evaluate('string(//main//h1/../@class)');
+        $headingClass = $xpath->evaluate('string(//main//*[@id="section-title"]/../@class)');
         expect(str_contains($headingClass, 'bg-brand/7'))->toBe($planLayout === 'compactos');
-        expect($xpath->evaluate('string(//main//h1/following-sibling::a/@href)'))->toBe('https://wa.me/5511999999999');
+        expect($xpath->evaluate('string(//a[contains(@aria-label, "pelo WhatsApp")]/@href)'))->toBe('https://wa.me/5511999999999');
+    }
+
+    foreach (['certificados', 'planos'] as $tab) {
+        $minimalUrl = route('public.course', $routeParameters + ['tab' => $tab, 'inicio' => 'minimalista']);
+        $this->get($minimalUrl)->assertOk()->assertDontSee('course-hero-image', false)->assertDontSeeText($course->description);
     }
 
     $this->get($previewPlansUrl)->assertOk()->assertSee('Inclui o certificado selecionado')->assertDontSee($one->checkout_url, false);
@@ -113,11 +121,11 @@ test('compact plans show their certificates with benefits collapsed', function (
         $certificateOnlyCard = '//article[@id="plano-'.$certificateOnly->id.'"]';
         $withoutCertificateCard = '//article[@id="plano-'.$withoutCertificate->id.'"]';
 
-        expect($xpath->query($combinedCard.'//li[not(ancestor::details)][normalize-space(.)="Certificado Formação Administrativa — 40h"]'))->toHaveCount(1);
-        expect($xpath->query($combinedCard.'//li[not(ancestor::details)][normalize-space(.)="Certificado Informática — 20h"]'))->toHaveCount(1);
+        expect($xpath->query($combinedCard.'//li[not(ancestor::details)][.//strong[normalize-space(.)="Certificado de 40 horas"]][.//span[normalize-space(.)="Formação Administrativa"]]'))->toHaveCount(1);
+        expect($xpath->query($combinedCard.'//li[not(ancestor::details)][.//strong[normalize-space(.)="Certificado de 20 horas"]][.//span[normalize-space(.)="Informática"]]'))->toHaveCount(1);
         expect($xpath->query($combinedCard.'//details[not(@open)]//li'))->toHaveCount(1);
         expect($xpath->evaluate('normalize-space('.$combinedCard.'//details//li)'))->toBe('Materiais complementares');
-        expect($xpath->query($certificateOnlyCard.'//li[normalize-space(.)="Certificado Formação Administrativa — 40h"]'))->toHaveCount(1);
+        expect($xpath->query($certificateOnlyCard.'//li[.//strong[normalize-space(.)="Certificado de 40 horas"]][.//span[normalize-space(.)="Formação Administrativa"]]'))->toHaveCount(1);
         expect($xpath->query($certificateOnlyCard.'//details'))->toHaveCount(0);
         expect($xpath->query($withoutCertificateCard.'//ul'))->toHaveCount(0);
         expect($xpath->evaluate('normalize-space('.$withoutCertificateCard.'//details[not(@open)]/p)'))->toBe('Acesso às aulas');

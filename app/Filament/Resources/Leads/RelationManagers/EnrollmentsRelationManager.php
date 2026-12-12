@@ -7,6 +7,8 @@ use App\Services\EnrollmentWriter;
 use App\Services\SchoolContext;
 use Closure;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Checkbox;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Columns\TextColumn;
@@ -61,11 +63,11 @@ class EnrollmentsRelationManager extends RelationManager
                 $this->operation('reactivate', 'Reativar matrícula', fn (Enrollment $record): bool => $record->status === 'revoked' && $record->source === 'manual',
                     fn (Enrollment $record) => $service->changeStatus(auth()->user(), $record, true)),
                 $this->operation('resend', 'Reenviar acesso', fn (Enrollment $record): bool => $record->status === 'active' && ! $record->lead->must_change_password,
-                    fn (Enrollment $record) => $service->resendAccess(auth()->user(), $record,
-                        EnrollmentWriter::availableChannels(app(SchoolContext::class)->requireCurrent(), $record->lead))),
-                $this->operation('reissue', 'Reemitir acesso', fn (Enrollment $record): bool => $record->status === 'active' && $record->lead->must_change_password,
-                    fn (Enrollment $record) => $service->resendAccess(auth()->user(), $record,
-                        EnrollmentWriter::availableChannels(app(SchoolContext::class)->requireCurrent(), $record->lead))),
+                    fn (Enrollment $record, array $data) => $service->resendAccess(auth()->user(), $record,
+                        $data['channels'], (bool) ($data['generate_new_password'] ?? false))),
+                $this->operation('reissue', 'Reenviar acesso', fn (Enrollment $record): bool => $record->status === 'active' && $record->lead->must_change_password,
+                    fn (Enrollment $record, array $data) => $service->resendAccess(auth()->user(), $record,
+                        $data['channels'], (bool) ($data['generate_new_password'] ?? false))),
             ]);
     }
 
@@ -73,12 +75,21 @@ class EnrollmentsRelationManager extends RelationManager
     {
         return Action::make($name)->label($label)->requiresConfirmation()
             ->modalDescription(in_array($name, ['resend', 'reissue'], true)
-                ? 'Uma nova senha temporária será enviada e a anterior deixará de funcionar.'
+                ? 'A senha atual será mantida, a menos que você escolha gerar uma nova.'
                 : null)
+            ->schema(in_array($name, ['resend', 'reissue'], true) ? [
+                Checkbox::make('generate_new_password')->label('Gerar nova senha temporária')->default(false)
+                    ->helperText('Ao marcar, a senha atual deixará de funcionar e o aluno precisará criar uma senha pessoal.'),
+                CheckboxList::make('channels')->label('Enviar por')->required()->minItems(1)
+                    ->options(['email' => 'E-mail', 'chait' => 'WhatsApp via Chait'])
+                    ->default(fn (Enrollment $record): array => EnrollmentWriter::availableChannels(app(SchoolContext::class)->requireCurrent(), $record->lead))
+                    ->disableOptionWhen(fn (string $value, Enrollment $record): bool => ! in_array($value,
+                        EnrollmentWriter::availableChannels(app(SchoolContext::class)->requireCurrent(), $record->lead), true)),
+            ] : [])
             ->visible(fn (Enrollment $record): bool => app(SchoolContext::class)->current()?->status === 'active' && $visible($record))
-            ->action(function (Enrollment $record, Action $action) use ($run): void {
+            ->action(function (Enrollment $record, array $data, Action $action) use ($run): void {
                 try {
-                    $run($record);
+                    $run($record, $data);
                 } catch (ValidationException $exception) {
                     Notification::make()->title('Confira a matrícula')->body($exception->validator->errors()->first())->danger()->send();
                     $action->halt();

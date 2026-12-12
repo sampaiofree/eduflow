@@ -15,6 +15,7 @@ use App\Http\Controllers\SchoolContextController;
 use App\Http\Controllers\StudentAccessController;
 use App\Http\Controllers\StudentCertificateController;
 use App\Http\Middleware\EnsureAdministratorIsActive;
+use App\Http\Middleware\EnsureStudentPasswordChanged;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
@@ -43,7 +44,7 @@ Route::post('/{school}/{course}/rastreamento', [PublicTrackingController::class,
 Route::post('/{school}/{course}/eventos', [PublicTrackingController::class, 'store'])->middleware('throttle:course-events')->name('public.tracking.store');
 Route::get('/{school}/{course}/rastreamento/validacao', [PublicTrackingController::class, 'challenge'])->middleware('throttle:public-challenge')->name('public.tracking.challenge');
 
-Route::prefix('{studentSchool}/meus-cursos/{course}')->name('student.study.')->group(function (): void {
+Route::prefix('{studentSchool}/meus-cursos/{course}')->name('student.study.')->middleware(EnsureStudentPasswordChanged::class)->group(function (): void {
     Route::get('apostilas/{content}/paginas/{page}', [PublicAssetController::class, 'memberMaterialPage'])->whereNumber(['content', 'page'])->name('page');
     Route::post('apostilas/{content}/falha', [MaterialFailureController::class, 'memberFailure'])->whereNumber('content')->middleware('throttle:30,1')->name('failure');
     Route::prefix('certificados/{certificate}')->where(['certificate' => '[0-9]+'])->name('certificates.')
@@ -59,7 +60,7 @@ Route::prefix('{studentSchool}/meus-cursos/{course}')->name('student.study.')->g
 });
 
 Route::prefix('{studentSchool}/meus-certificados/{issuedCertificate}')->where(['issuedCertificate' => '[0-9]+'])
-    ->name('student.certificates.')->controller(StudentCertificateController::class)->group(function (): void {
+    ->name('student.certificates.')->middleware(EnsureStudentPasswordChanged::class)->controller(StudentCertificateController::class)->group(function (): void {
         Route::get('/', 'show')->name('show');
         Route::get('imagem/{side}', 'image')->whereIn('side', ['front', 'back'])->name('image');
         Route::get('download/{side}', 'image')->whereIn('side', ['front', 'back'])->name('download');
@@ -76,7 +77,7 @@ Route::prefix('{studentSchool}')->where(['studentSchool' => '[a-z0-9-]+'])->name
     Route::post('esqueci-minha-senha', 'recover')->middleware('throttle:student-recover')->name('recover.submit');
     Route::get('redefinir-senha', 'resetForm')->name('reset');
     Route::post('redefinir-senha', 'reset')->middleware('throttle:student-reset')->name('reset.submit');
-    Route::get('meus-cursos', 'courses')->name('courses');
+    Route::get('meus-cursos', 'courses')->middleware(EnsureStudentPasswordChanged::class)->name('courses');
 });
 
 Route::withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class])->group(function (): void {

@@ -46,9 +46,8 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .icon-button svg { @apply size-5; }
     .support-link { @apply inline-flex min-h-11 shrink-0 items-center gap-2 rounded-full border border-slate-200 px-3 text-xs font-semibold text-slate-600 md:px-4; }
     .support-link svg { @apply size-4 text-brand-ink; }
-    .course-hero-frame { @apply relative w-full bg-slate-100; }
-    .course-hero-image { @apply block h-auto w-full; }
-    .course-hero-frame + main .course-hero-card { @apply relative -mt-12 rounded-3xl bg-white p-4 shadow-lg shadow-slate-900/10 md:-mt-16 md:p-6; }
+    .support-link-on-cover { @apply border-white/40 text-white; }
+    .support-link-on-cover svg { @apply text-white; }
     .image-loader { animation: show-image-loader 0s 150ms both; }
     .content-group, .module-group { @apply overflow-hidden rounded-xl border border-slate-200 bg-white; }
     .module-heading { @apply flex min-h-18 list-none items-center justify-between gap-3 p-4; }
@@ -59,9 +58,9 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .content-icon svg { @apply size-5; }
     .premium-icon { @apply bg-slate-100 text-slate-400; }
     .current-content { @apply bg-brand/5 ring-1 ring-brand/15 ring-inset; }
-    .plan-card { @apply relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm; scroll-margin-top: 24px; }
+    .plan-card { @apply relative rounded-2xl border border-slate-200 bg-white shadow-sm; scroll-margin-top: 24px; }
     .recommended-plan { @apply border-2 border-cta; }
-    .recommendation-label { @apply flex items-center justify-center gap-2 bg-cta px-4 py-2 text-xs font-bold; color: var(--cta-foreground, #fff); }
+    .recommendation-label { @apply absolute top-0 left-1/2 flex max-w-[90%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 rounded-full bg-cta px-4 py-2 text-center text-xs font-bold; color: var(--cta-foreground, #fff); overflow-wrap: anywhere; }
     .matching-plan { @apply outline-2 outline-offset-4 outline-brand; }
     .site-footer { @apply fixed right-0 bottom-0 left-0 z-30; padding-bottom: env(safe-area-inset-bottom, 0px); background: white; box-shadow: 0 -3px 20px #0f172a08; }
     .commercial-bar { @apply bg-brand; color: var(--brand-foreground, #fff); }

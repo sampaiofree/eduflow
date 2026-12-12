@@ -30,6 +30,7 @@ test('the showcase ignores legacy registration displays while rendering publishe
         'status' => 'published', 'presentation_enabled' => true, 'presentation_style' => $style,
         'registration_display' => $display, 'presentation_show_plans' => true, 'registration_required' => true,
         'presentation_benefits' => ['Organize documentos profissionais'],
+        'presentation_description' => 'Apresentação específica da formação.',
     ]);
     $video = Content::factory()->for($course)->freeVideo()->create(['title' => 'Aula publicada']);
     Content::factory()->for($course)->create(['type' => 'video', 'title' => 'Aula rascunho']);
@@ -43,6 +44,8 @@ test('the showcase ignores legacy registration displays while rendering publishe
 
     $response = $this->get(showcaseUrl($course))->assertOk()
         ->assertSee('data-presentation="vitrine"', false)
+        ->assertSeeText('Apresentação específica da formação.')
+        ->assertDontSee('courseDescription(true)', false)
         ->assertSee('data-inline="no"', false)
         ->assertDontSee('Continuar sem cadastro')->assertSee('Organize documentos profissionais')
         ->assertDontSee($video->title)->assertDontSee($certificate->title)->assertDontSee('Aula rascunho')->assertDontSee('bottom-navigation')

@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\EnrollmentWriter;
 use App\Services\SchoolIntegrationConnections;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Queue;
@@ -97,8 +98,8 @@ test('the modal preselects a single enrollment and available channels without se
     [$school, $admin, $course, $enrollment, $lead] = leadAccessContext();
 
     $page = Livewire::test(ListLeads::class)->mountTableAction('resendAccess', $lead)
-        ->assertTableActionDataSet(['enrollment_id' => $enrollment->id, 'channels' => ['email', 'chait']]);
-    expect($page->instance()->getMountedAction()->getModalDescription())->toContain('Uma nova senha temporária será enviada');
+        ->assertTableActionDataSet(['enrollment_id' => $enrollment->id, 'channels' => ['email', 'chait'], 'generate_new_password' => false]);
+    expect($page->instance()->getMountedAction()->getModalDescription())->toContain('A senha atual será mantida');
     $page->call('unmountAction');
 
     Queue::assertNothingPushed();
@@ -128,7 +129,7 @@ test('the list queues only selected channels and replaces final credentials whil
     $lead->forceFill(['password_reset_challenge' => $challenge])->save();
 
     Livewire::test(ListLeads::class)->callTableAction('resendAccess', $lead, data: [
-        'enrollment_id' => $enrollment->id, 'channels' => $channels,
+        'enrollment_id' => $enrollment->id, 'channels' => $channels, 'generate_new_password' => true,
     ])->assertHasNoErrors()->assertNotified('Reenvio agendado')->assertActionMounted('accessDelivery');
 
     Queue::assertPushed(SendEnrollmentNotice::class, count($channels));
@@ -148,12 +149,15 @@ test('the list queues only selected channels and replaces final credentials whil
     $this->assertDatabaseCount('enrollments', 1);
 })->with(['email' => [['email']], 'chait' => [['chait']], 'both' => [['email', 'chait']]]);
 
-test('access resend sends the same new credential on both channels', function (bool $temporary): void {
+test('access resend sends the same new credential on both channels', function (string $state): void {
     $this->freezeTime();
     Queue::fake(SendEnrollmentNotice::class);
-    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext($temporary);
+    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext($state !== 'personal');
+    if ($state === 'expired') {
+        $lead->forceFill(['temporary_password_expires_at' => now()->subDay()])->save();
+    }
     $originalHash = $lead->password;
-    app(EnrollmentWriter::class)->resendAccess($admin, $enrollment, ['email', 'chait']);
+    app(EnrollmentWriter::class)->resendAccess($admin, $enrollment, ['email', 'chait'], generateNewPassword: true);
 
     $temporaryPassword = null;
     $connections = Mockery::mock(SchoolIntegrationConnections::class);
@@ -162,7 +166,7 @@ test('access resend sends the same new credential on both channels', function (b
         $temporaryPassword = $matches[1];
     });
     $connections->shouldReceive('sendChait')->once()->andReturnUsing(function (School $school, array $payload) use (&$temporaryPassword): array {
-        expect($payload['temporary_password'])->toBe($temporaryPassword);
+        expect($payload['temporary_password'])->toBe($temporaryPassword)->toMatch('/\A[0-9]{6}\z/');
         expect($payload['event'])->toBe('student.enrolled');
 
         return ['status' => 'accepted', 'reason' => 'flow_started'];
@@ -178,7 +182,7 @@ test('access resend sends the same new credential on both channels', function (b
     expect($lead->fresh()->temporary_password_expires_at->toDateTimeString())->toBe(now()->addDay()->toDateTimeString());
     expect($enrollment->fresh()->status)->toBe('active');
     $this->assertDatabaseCount('enrollments', 1);
-})->with(['temporary password' => true, 'final password' => false]);
+})->with(['personal', 'temporary', 'expired']);
 
 test('resends enforce a per student cooldown across administrators and enrollments', function (): void {
     $this->freezeTime();
@@ -459,3 +463,78 @@ test('the result modal cannot display an enrollment from another school', functi
         'enrollment_id' => $outside->id, 'events' => ['email' => 'original-email'],
     ])->assertNotFound();
 });
+
+test('resending without generation preserves credentials and sends access and recovery instructions', function (string $state): void {
+    Queue::fake(SendEnrollmentNotice::class);
+    setAdminPanel();
+    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext($state !== 'personal');
+    if ($state === 'expired') {
+        $lead->forceFill(['temporary_password_expires_at' => now()->subDay()])->save();
+    }
+    $lead->forceFill(['password_reset_challenge' => ['id' => 'existing-recovery']])->save();
+    $credentials = $lead->only(['password', 'must_change_password', 'temporary_password_expires_at', 'password_reset_challenge']);
+
+    Livewire::test(ListLeads::class)->callTableAction('resendAccess', $lead, data: [
+        'enrollment_id' => $enrollment->id, 'channels' => ['email', 'chait'],
+    ])->assertHasNoErrors()->assertNotified('Reenvio agendado');
+
+    expect($lead->fresh()->only(array_keys($credentials)))->toEqual($credentials);
+    $connections = Mockery::mock(SchoolIntegrationConnections::class);
+    $recoveryUrl = route('student.recover', $school->slug);
+    $connections->shouldReceive('sendEmail')->once()->withArgs(function (School $school, string $email, string $subject, string $body) use ($recoveryUrl): bool {
+        expect($body)->toContain('Use sua senha atual.', $recoveryUrl)->not->toContain('Senha temporária:');
+
+        return true;
+    });
+    $connections->shouldReceive('sendChait')->once()->withArgs(function (School $school, array $payload) use ($recoveryUrl): bool {
+        expect($payload)->not->toHaveKey('temporary_password');
+        expect($payload['recovery_url'])->toBe($recoveryUrl);
+        expect($payload['access_instructions'])->toContain('Use sua senha atual.');
+
+        return true;
+    })->andReturn(['status' => 'accepted', 'reason' => 'flow_started']);
+    foreach (Queue::pushed(SendEnrollmentNotice::class) as $job) {
+        $job->handle($connections);
+    }
+})->with(['personal', 'temporary', 'expired']);
+
+test('enrollment history generates a new password only when explicitly selected', function (bool $generateNewPassword): void {
+    Queue::fake(SendEnrollmentNotice::class);
+    setAdminPanel();
+    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext();
+    $password = $lead->password;
+    $this->post(route('student.login', $school->slug), ['identifier' => $lead->email, 'password' => 'CurrentPassword123']);
+    Livewire::test(EnrollmentsRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
+        ->mountTableAction('resend', $enrollment)
+        ->assertTableActionDataSet(['generate_new_password' => false, 'channels' => ['email', 'chait']])
+        ->setTableActionData(['generate_new_password' => $generateNewPassword, 'channels' => ['email']])
+        ->callMountedTableAction()->assertHasNoErrors()->assertNotified('Matrícula atualizada');
+
+    expect($lead->fresh()->password === $password)->toBe(! $generateNewPassword);
+    expect($lead->fresh()->must_change_password)->toBe($generateNewPassword);
+    Auth::forgetGuards();
+    if ($generateNewPassword) {
+        $this->get(route('student.courses', $school->slug))->assertRedirect(route('student.login', $school->slug));
+    } else {
+        $this->get(route('student.courses', $school->slug))->assertOk();
+    }
+    Queue::assertPushed(SendEnrollmentNotice::class, 1);
+})->with([false, true]);
+
+test('queued messages never deliver expired or replaced temporary passwords', function (string $change): void {
+    Queue::fake(SendEnrollmentNotice::class);
+    [$school, $admin, $course, $enrollment, $lead] = leadAccessContext();
+    app(EnrollmentWriter::class)->resendAccess($admin, $enrollment, ['email', 'chait'], generateNewPassword: true);
+    if ($change === 'expired') {
+        $this->travel(24)->hours();
+    } else {
+        $lead->forceFill(['password' => Hash::make('abcdef'), 'must_change_password' => false, 'temporary_password_expires_at' => null])->save();
+    }
+    $connections = Mockery::mock(SchoolIntegrationConnections::class);
+    $connections->shouldNotReceive('sendEmail', 'sendChait');
+    foreach (Queue::pushed(SendEnrollmentNotice::class) as $job) {
+        $job->handle($connections);
+    }
+    expect($enrollment->fresh()->delivery['email']['status'])->toBe('skipped');
+    expect($enrollment->fresh()->delivery['chait']['status'])->toBe('skipped');
+})->with(['expired', 'replaced']);

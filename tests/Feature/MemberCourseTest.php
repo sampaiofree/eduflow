@@ -42,7 +42,9 @@ test('member study reuses the course while exposing embeds only to enrolled stud
     $owned->update(['status' => 'inactive']);
     $this->get($url)->assertOk()->assertSee($embed);
     $plans = route('student.study.course', array_replace(array_diff_key($params, ['content' => true]), ['tab' => 'planos']));
-    $this->get($plans)->assertOk()->assertSee('Adquirido')->assertDontSee(route('public.checkout', ['school' => $school->slug, 'course' => $course->slug, 'plan' => $owned->id]));
+    $this->get($plans)->assertOk()->assertSee('Adquirido')
+        ->assertViewHas('planContentTotals', fn (array $totals): bool => $totals[$owned->id] === ['video' => 1, 'pdf' => 0])
+        ->assertDontSee(route('public.checkout', ['school' => $school->slug, 'course' => $course->slug, 'plan' => $owned->id]));
     Enrollment::factory()->create(['course_id' => $course->id, 'lead_id' => $lead->id, 'plan_id' => $other->id]);
     $enrollment->forceFill(['status' => 'revoked'])->save();
     $this->get($url)->assertRedirect($plans)->assertDontSee($embed);
@@ -82,7 +84,7 @@ test('content links are limited to the same course and remapped when duplicating
         ->and($copyVideo->video_url)->toBe($video->video_url);
 });
 
-test('a valid initial password opens study content while capture cookies and other schools cannot', function (): void {
+test('temporary access requires a personal password before study while capture cookies and other schools cannot', function (): void {
     [$course, $school, $lead, $owned, $other, $enrollment, $video] = memberCourseFixture();
     $route = route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug, 'tab' => 'aulas', 'content' => $video->id]);
     $access = app(CourseAccess::class);
@@ -92,6 +94,9 @@ test('a valid initial password opens study content while capture cookies and oth
         ->get($route)->assertRedirect(route('student.login', $school->slug));
     $lead->forceFill(['must_change_password' => true, 'temporary_password_expires_at' => now()->addDay()])->save();
     $this->post(route('student.login.submit', $school->slug), ['identifier' => $lead->email, 'password' => 'SenhaInicial123'])
+        ->assertRedirect(route('student.change', $school->slug));
+    $this->get($route)->assertRedirect(route('student.change', $school->slug));
+    $this->post(route('student.change', $school->slug), ['password' => '123456', 'password_confirmation' => '123456'])
         ->assertRedirect(route('student.courses', $school->slug));
     $this->get($route)->assertOk()->assertSee('youtube-nocookie.com/embed/dQw4w9WgXcQ');
 

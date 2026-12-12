@@ -7,6 +7,8 @@ use Illuminate\Contracts\Database\Eloquent\Builder;
 
 class CourseData
 {
+    public function __construct(private PlanContentTotals $contentTotals) {}
+
     public const TABS = ['apostilas' => 'Apostilas', 'aulas' => 'Aulas', 'certificados' => 'Certificados', 'planos' => 'Planos'];
 
     public function get(Course $course, bool $preview = false, bool $offers = true, array $acquiredCertificateIds = [], array $issuedCertificateIds = []): array
@@ -50,7 +52,8 @@ class CourseData
         $barButtonText = $course->bar_button_text ?? Course::DEFAULT_BAR_BUTTON_TEXT;
         $planPageIntroduction = $course->planPageIntroduction();
         $certificatePageIntroduction = $course->certificatePageIntroduction();
+        $planContentTotals = $this->contentTotals->forCourse($course);
 
-        return compact('course', 'contents', 'plans', 'certificates', 'tabs', 'barPlan', 'barHeadline', 'barButtonText', 'planPageIntroduction', 'certificatePageIntroduction', 'preview') + ['school' => $course->school, 'modules' => $course->modules, 'brandInk' => app(BrandColor::class)->onSurface($course->school->primary_color), 'ctaInk' => app(BrandColor::class)->onSurface($course->school->cta_color), 'brandForeground' => app(BrandColor::class)->foreground($course->school->primary_color), 'ctaForeground' => app(BrandColor::class)->foreground($course->school->cta_color)];
+        return compact('course', 'contents', 'plans', 'certificates', 'tabs', 'barPlan', 'barHeadline', 'barButtonText', 'planPageIntroduction', 'certificatePageIntroduction', 'planContentTotals', 'preview') + ['school' => $course->school, 'modules' => $course->modules, 'brandInk' => app(BrandColor::class)->onSurface($course->school->primary_color), 'ctaInk' => app(BrandColor::class)->onSurface($course->school->cta_color), 'brandForeground' => app(BrandColor::class)->foreground($course->school->primary_color), 'ctaForeground' => app(BrandColor::class)->foreground($course->school->cta_color)];
     }
 }

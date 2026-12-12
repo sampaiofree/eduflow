@@ -12,7 +12,7 @@
     @if($mediaOrigin)
         <link rel="preconnect" href="{{ $mediaOrigin }}">
     @endif
-    @if($presentation && !$course->presentation_video_url && $hasCourseCover && $coverSources !== [])
+    @if($hasCourseCover && (!$presentation || !$course->presentation_video_url) && $coverSources !== [])
         <link rel="preload" as="image" type="image/webp" imagesrcset="{{ implode(', ', $coverSources) }}" imagesizes="100vw" fetchpriority="high">
     @endif
     @vite(['resources/css/app.css', 'resources/js/app.js'])
@@ -68,7 +68,7 @@
         </div>
     </header>
 @elseif($hasCourseCover)
-    @include('public.course-cover')
+    @include('public.course-cover', ['heroDescription' => $course->description, 'expandDescription' => true, 'showSupport' => true])
 @endif
 <main id="main-content" @class(['page-width', 'material-main' => $materialReader, 'pb-10' => $item?->type === 'video', 'pb-10 pt-4 md:pt-7' => !$materialReader && $isOfferTab && $compactPlans, 'pb-10 pt-7 md:pt-10' => !$materialReader && $item?->type !== 'video' && !($isOfferTab && $compactPlans)])>
     @if($memberStudy)
@@ -77,8 +77,8 @@
             <form method="POST" action="{{ route('student.logout', $school->slug) }}">@csrf<button type="submit" class="inline-flex min-h-12 items-center rounded-lg px-3 font-semibold text-brand-ink hover:bg-brand/5">Sair</button></form>
         </div>
     @endif
-    @if(!$item && !$isOfferTab)
-        <div @class(['mb-7', 'course-hero-card' => $hasCourseCover, 'flex items-start justify-between gap-3' => !$hasCourseCover])>
+    @if(!$item && !$isOfferTab && !$hasCourseCover)
+        <div class="mb-7 flex items-start justify-between gap-3">
             <div class="min-w-0 flex-1">
                 @if($homeVariant === 'minimalista')
                     <div class="mb-2">
@@ -89,36 +89,17 @@
                         ])
                     </div>
                 @endif
-                <div @class(['flex flex-wrap items-center justify-between gap-3' => $hasCourseCover])>
+                <div>
                     <h1 class="text-[1.625rem] leading-tight font-extrabold tracking-tight md:text-4xl">{{ $course->title }}</h1>
-                    @if($hasCourseCover)
-                        @include('public.support-link')
-                    @endif
                 </div>
                 @if($course->description)
-                    <div x-data="courseDescription({{ $hasCourseCover ? 'true' : 'false' }})" @class(['mt-3 text-sm leading-relaxed text-slate-600 md:text-base', 'relative' => $hasCourseCover, 'max-w-2xl' => !$hasCourseCover])>
-                        @if($hasCourseCover)
-                            <p class="line-clamp-2 whitespace-pre-line" :class="{ 'line-clamp-2': !expanded }"><span
-                                id="course-description" x-ref="description"
-                                x-effect="if (fullText !== null) $el.textContent = expanded ? fullText : previewText"
-                            >{{ $course->description }}</span><br x-cloak x-show="hasOverflow && !expanded && breakBeforeToggle"><span
-                                x-cloak x-show="hasOverflow" :class="expanded ? 'block' : 'inline-block'" class="whitespace-nowrap"
-                            ><span x-show="!expanded">…&nbsp;</span><button
-                                type="button" @click="toggle" :aria-expanded="expanded" aria-controls="course-description"
-                                :class="{ 'min-h-8': expanded }" class="font-semibold text-brand-ink underline underline-offset-4"
-                                x-text="expanded ? 'Ler menos' : 'Ler mais'"
-                            >Ler mais</button></span></p>
-                            <p x-ref="measurement" aria-hidden="true" class="pointer-events-none invisible absolute inset-x-0 top-0 whitespace-pre-line"><span x-ref="measurementText"></span><span x-ref="measurementSuffix" hidden class="inline-block whitespace-nowrap">…&nbsp;<span class="font-semibold">Ler mais</span></span></p>
-                        @else
-                            <p id="course-description" x-ref="description" :class="{ 'line-clamp-2': !expanded }" class="whitespace-pre-line">{{ $course->description }}</p>
-                            <button type="button" x-cloak x-show="hasOverflow" @click="toggle" :aria-expanded="expanded" aria-controls="course-description" class="min-h-8 font-semibold text-brand-ink underline underline-offset-4" x-text="expanded ? 'Ler menos' : 'Ler mais'">Ler mais</button>
-                        @endif
+                    <div x-data="courseDescription(false)" class="mt-3 max-w-2xl text-sm leading-relaxed text-slate-600 md:text-base">
+                        <p id="course-description" x-ref="description" :class="{ 'line-clamp-2': !expanded }" class="whitespace-pre-line">{{ $course->description }}</p>
+                        <button type="button" x-cloak x-show="hasOverflow" @click="toggle" :aria-expanded="expanded" aria-controls="course-description" class="min-h-8 font-semibold text-brand-ink underline underline-offset-4" x-text="expanded ? 'Ler menos' : 'Ler mais'">Ler mais</button>
                     </div>
                 @endif
             </div>
-            @unless($hasCourseCover)
-                @include('public.support-link')
-            @endunless
+            @include('public.support-link')
         </div>
     @endif
     @if($registrationTarget)
@@ -204,11 +185,15 @@
                     <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
                 @endif
                 @if($selectedCertificate)<p class="mb-5 rounded-xl border border-brand/20 bg-brand/5 p-4 text-sm text-brand-ink" role="status">Destacamos os planos que incluem <strong>{{ $selectedCertificate->title }}</strong>. Todas as opções continuam disponíveis.</p>@endif
-                <div @class(['grid items-start', 'gap-2' => $compactPlans, 'gap-5' => !$compactPlans, 'md:grid-cols-2' => !$compactPlans && $plans->count() > 1, 'xl:grid-cols-3' => !$compactPlans && $plans->count() > 2])>
+                <div @class(['grid items-start', 'gap-3' => $compactPlans, 'gap-x-5 gap-y-10 pt-5' => !$compactPlans, 'md:grid-cols-2' => !$compactPlans && $plans->count() > 1, 'xl:grid-cols-3' => !$compactPlans && $plans->count() > 2])>
                     @foreach($plans as $plan)
                         @include('public.plan-card', ['plan' => $plan, 'compact' => $compactPlans])
                     @endforeach
                 </div>
+                <p class="mt-5 flex items-start gap-2 rounded-xl border border-brand/10 bg-brand/5 p-3 text-xs leading-relaxed text-slate-600">
+                    <i data-lucide="info" class="mt-0.5 size-4 shrink-0 text-brand-ink" aria-hidden="true"></i>
+                    <span>Os totais de videoaulas e apostilas incluem conteúdos gratuitos, públicos e disponíveis após cadastro, e conteúdos pagos de cada plano.</span>
+                </p>
                 @if($compactPlans && filled($planPageIntroduction['description']))
                     <p class="mt-4 text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
                 @endif

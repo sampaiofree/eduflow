@@ -48,20 +48,31 @@ test('students can sign in with normalized identifiers while preserving the admi
     $this->assertAuthenticatedAs($admin, 'web');
 })->with([' MARIA@example.test ', '(27) 99999-9999']);
 
-test('the initial password remains valid after the first successful login', function (): void {
+test('temporary access requires a personal password before entering the student area', function (): void {
     $school = School::factory()->create();
-    $lead = studentAccount($school, ['must_change_password' => true, 'temporary_password_expires_at' => now()->addDay()]);
-    $login = ['identifier' => $lead->email, 'password' => 'OriginalSenha123'];
+    $lead = studentAccount($school, ['password' => Hash::make('012345'), 'must_change_password' => true, 'temporary_password_expires_at' => now()->addDay()]);
+    $login = ['identifier' => $lead->email, 'password' => '012345'];
+    $expiry = $lead->temporary_password_expires_at;
+    $change = route('student.change', $school->slug);
 
-    $this->post(route('student.login', $school->slug), $login)->assertRedirect(route('student.courses', $school->slug));
-    $this->get(route('student.courses', $school->slug))->assertOk()->assertSee('Alterar senha');
+    $this->post(route('student.login', $school->slug), $login)->assertRedirect($change);
+    $this->get(route('student.courses', $school->slug))->assertRedirect($change);
+    $this->get($change)->assertOk()->assertSee('Crie sua senha pessoal')->assertDontSee('name="current_password"', false);
+    expect($lead->refresh()->must_change_password)->toBeTrue()
+        ->and($lead->temporary_password_expires_at->equalTo($expiry))->toBeTrue();
+    $previousVersion = session('student_password_version');
+    $this->post($change, ['password' => '012345', 'password_confirmation' => '012345'])->assertSessionHasErrors('password');
+    $this->post($change, ['password' => '654321', 'password_confirmation' => '654321'])->assertRedirect(route('student.courses', $school->slug));
     expect($lead->refresh()->must_change_password)->toBeFalse()
         ->and($lead->temporary_password_expires_at)->toBeNull()
-        ->and(Hash::check('OriginalSenha123', $lead->password))->toBeTrue();
+        ->and(Hash::check('654321', $lead->password))->toBeTrue()
+        ->and(Hash::check('012345', $lead->password))->toBeFalse();
+    $this->get(route('student.courses', $school->slug))->assertOk();
+    $this->withSession(['student_password_version' => $previousVersion])
+        ->get(route('student.courses', $school->slug))->assertRedirect(route('student.login', $school->slug));
 
-    $this->post(route('student.logout', $school->slug));
-    $this->travel(2)->days();
-    $this->post(route('student.login', $school->slug), $login)->assertRedirect(route('student.courses', $school->slug));
+    $this->post(route('student.login', $school->slug), $login)->assertSessionHasErrors('identifier');
+    $this->post(route('student.login', $school->slug), array_replace($login, ['password' => '654321']))->assertRedirect(route('student.courses', $school->slug));
     $this->assertAuthenticatedAs($lead, 'student');
 });
 
@@ -193,3 +204,94 @@ test('a recovery job never sends a code that differs from the active challenge d
 
     Http::assertNothingSent();
 });
+
+test('temporary access expires even after a successful login', function (): void {
+    $school = School::factory()->create();
+    $lead = studentAccount($school, ['must_change_password' => true, 'temporary_password_expires_at' => now()->addDay()]);
+    $login = route('student.login', $school->slug);
+    $this->post($login, ['identifier' => $lead->email, 'password' => 'OriginalSenha123']);
+    $this->travel(24)->hours();
+    $this->get(route('student.courses', $school->slug))->assertRedirect($login);
+    $this->post(route('student.change', $school->slug), ['password' => '123456', 'password_confirmation' => '123456'])->assertRedirect($login);
+    expect($lead->refresh()->must_change_password)->toBeTrue();
+    $this->assertGuest('student');
+});
+
+test('personal passwords require six freely chosen characters and confirmation', function (string $password, string $confirmation, bool $valid): void {
+    $school = School::factory()->create();
+    $lead = studentAccount($school);
+    $this->post(route('student.login', $school->slug), ['identifier' => $lead->email, 'password' => 'OriginalSenha123']);
+    $response = $this->post(route('student.change', $school->slug), [
+        'current_password' => 'OriginalSenha123', 'password' => $password, 'password_confirmation' => $confirmation,
+    ]);
+    if ($valid) {
+        $response->assertSessionHasNoErrors()->assertRedirect(route('student.courses', $school->slug));
+        expect(Hash::check($password, $lead->refresh()->password))->toBeTrue();
+    } else {
+        $response->assertSessionHasErrors('password');
+        expect(Hash::check('OriginalSenha123', $lead->refresh()->password))->toBeTrue();
+    }
+})->with([
+    'letters' => ['abcdef', 'abcdef', true],
+    'digits' => ['123456', '123456', true],
+    'short' => ['12345', '12345', false],
+    'confirmation' => ['abcdef', 'abcdeg', false],
+    'byte limit' => [str_repeat('á', 37), str_repeat('á', 37), false],
+]);
+
+test('failed login limits follow the account across IPs and identifiers and expire automatically', function (): void {
+    $school = School::factory()->create();
+    $lead = studentAccount($school);
+    $login = route('student.login', $school->slug);
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.'.($attempt + 1)])
+            ->post($login, ['identifier' => $attempt % 2 === 0 ? $lead->email : '(27) 99999-9999', 'password' => 'incorrect'])
+            ->assertSessionHasErrors('identifier');
+    }
+    $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.100'])
+        ->post($login, ['identifier' => $lead->email, 'password' => 'OriginalSenha123'])
+        ->assertSessionHasErrors(['identifier' => 'Aguarde 15 minutos antes de tentar novamente.']);
+    $this->assertGuest('student');
+    $this->travel(901)->seconds();
+    $this->post($login, ['identifier' => $lead->email, 'password' => 'OriginalSenha123'])->assertRedirect(route('student.courses', $school->slug));
+});
+
+test('an expired temporary password can be replaced through recovery with a freely chosen personal password', function (): void {
+    Queue::fake();
+    $school = School::factory()->create();
+    $lead = studentAccount($school, ['must_change_password' => true, 'temporary_password_expires_at' => now()->subDay()]);
+    $this->post(route('student.recover', $school->slug), ['identifier' => $lead->email]);
+    $code = null;
+    $connections = Mockery::mock(SchoolIntegrationConnections::class);
+    $school->forceFill(['smtp_enabled' => true])->save();
+    $connections->shouldReceive('sendEmail')->once()->andReturnUsing(function (School $school, string $email, string $subject, string $body) use (&$code): void {
+        preg_match('/\b[0-9]{6}\b/', $body, $matches);
+        $code = $matches[0];
+    });
+    Queue::pushed(SendStudentRecoveryCode::class)->first()->handle($connections);
+    $reset = route('student.reset', $school->slug);
+    $this->post($reset, ['identifier' => $lead->email, 'code' => $code, 'password' => 'OriginalSenha123', 'password_confirmation' => 'OriginalSenha123'])
+        ->assertSessionHasErrors('password');
+    $this->post($reset, ['identifier' => $lead->email, 'code' => $code, 'password' => '123456', 'password_confirmation' => '123456'])
+        ->assertRedirect(route('student.login', $school->slug));
+    expect(Hash::check('123456', $lead->refresh()->password))->toBeTrue()
+        ->and($lead->must_change_password)->toBeFalse()
+        ->and($lead->temporary_password_expires_at)->toBeNull()
+        ->and($lead->password_reset_challenge)->toBeNull();
+});
+
+test('temporary sessions cannot bypass password creation through protected URLs', function (string $routeName, string $method): void {
+    $school = School::factory()->create();
+    $lead = studentAccount($school, ['must_change_password' => true, 'temporary_password_expires_at' => now()->addDay()]);
+    $this->post(route('student.login', $school->slug), ['identifier' => $lead->email, 'password' => 'OriginalSenha123']);
+    $url = route($routeName, ['studentSchool' => $school->slug, 'course' => 'curso', 'tab' => 'aulas', 'content' => 1, 'page' => 1,
+        'certificate' => 1, 'issuedCertificate' => 1, 'side' => 'front']);
+    $this->{$method}($url)->assertRedirect(route('student.change', $school->slug));
+})->with([
+    ['student.study.course', 'get'],
+    ['student.study.page', 'get'],
+    ['student.study.certificate-model', 'get'],
+    ['student.study.certificates.issue', 'post'],
+    ['student.certificates.show', 'get'],
+    ['student.certificates.download', 'get'],
+]);

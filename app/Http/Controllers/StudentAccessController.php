@@ -34,6 +34,11 @@ class StudentAccessController extends Controller
     {
         $input = $request->validate(['identifier' => 'required|string|max:255', 'password' => 'required|string|max:72']);
         $identity = $this->identity($input['identifier']);
+        $account = $this->account($studentSchool, $input['identifier'])->first();
+        $accountKey = $account ? 'student-login-account:'.$studentSchool->id.':'.$account->id : null;
+        if ($accountKey !== null && RateLimiter::tooManyAttempts($accountKey, 5)) {
+            throw ValidationException::withMessages(['identifier' => 'Aguarde 15 minutos antes de tentar novamente.']);
+        }
         $key = 'student-login:'.$studentSchool->id.':'.hash('sha256', json_encode($identity).'|'.$request->ip());
         if (RateLimiter::tooManyAttempts($key, 5)) {
             throw ValidationException::withMessages(['identifier' => 'Aguarde um minuto antes de tentar novamente.']);
@@ -41,17 +46,23 @@ class StudentAccessController extends Controller
 
         if ($identity === [] || strlen($input['password']) > 72 || ! $this->guard()->attemptWhen(
             $identity + ['school_id' => $studentSchool->id, 'password' => $input['password']],
-            fn (Lead $lead): bool => $this->activateInitialPassword($lead),
+            fn (Lead $lead): bool => $this->credentialsUsable($lead),
         )) {
             RateLimiter::hit($key, 60);
+            if ($accountKey !== null) {
+                RateLimiter::hit($accountKey, 900);
+            }
             throw ValidationException::withMessages(['identifier' => 'E-mail, WhatsApp ou senha inválidos.']);
         }
 
         RateLimiter::clear($key);
+        if ($accountKey !== null) {
+            RateLimiter::clear($accountKey);
+        }
         $lead = $this->guard()->user();
         $request->session()->put('student_password_version', $this->version($lead));
 
-        return $this->redirect($studentSchool, 'courses');
+        return $this->redirect($studentSchool, $lead->must_change_password ? 'change' : 'courses');
     }
 
     public function logout(Request $request, School $studentSchool): RedirectResponse
@@ -82,8 +93,12 @@ class StudentAccessController extends Controller
 
     public function changeForm(Request $request, School $studentSchool): Response|RedirectResponse
     {
-        return $this->student($request, $studentSchool)
-            ? $this->page($studentSchool, 'change', 'Alterar senha')
+        $lead = $this->student($request, $studentSchool);
+
+        return $lead
+            ? $this->page($studentSchool, 'change', $lead->must_change_password ? 'Crie sua senha pessoal' : 'Alterar senha', [
+                'initialPassword' => $lead->must_change_password,
+            ])
             : $this->redirect($studentSchool, 'login');
     }
 
@@ -93,14 +108,14 @@ class StudentAccessController extends Controller
         if (! $lead) {
             return $this->redirect($studentSchool, 'login');
         }
-        $currentPassword = $request->validate(['current_password' => 'required|string|max:72'])['current_password'];
+        $currentPassword = $lead->must_change_password ? null : $request->validate(['current_password' => 'required|string|max:72'])['current_password'];
         $password = $this->newPassword($request);
         $changed = DB::transaction(function () use ($lead, $currentPassword, $password): ?Lead {
             $current = Lead::whereKey($lead->id)->where('school_id', $lead->school_id)->lockForUpdate()->first();
             if (! $current || $this->version($current) !== $this->version($lead) || ! $this->credentialsUsable($current)) {
                 return null;
             }
-            if (strlen($currentPassword) > 72 || ! Hash::check($currentPassword, $current->password)) {
+            if (! $current->must_change_password && ($currentPassword === null || strlen($currentPassword) > 72 || ! Hash::check($currentPassword, $current->password))) {
                 throw ValidationException::withMessages(['current_password' => 'A senha atual está incorreta.']);
             }
             if (Hash::check($password, $current->password)) {
@@ -190,6 +205,10 @@ class StudentAccessController extends Controller
                 return null;
             }
 
+            if ($lead->must_change_password && Hash::check($password, $lead->password)) {
+                throw ValidationException::withMessages(['password' => 'Escolha uma senha diferente da senha temporária.']);
+            }
+
             $this->replacePassword($lead, $password);
 
             return $lead->id;
@@ -237,26 +256,6 @@ class StudentAccessController extends Controller
         return filled($lead->password) && (! $lead->must_change_password || $lead->temporary_password_expires_at?->isFuture());
     }
 
-    private function activateInitialPassword(Lead $lead): bool
-    {
-        if (! $lead->must_change_password) {
-            return $this->credentialsUsable($lead);
-        }
-
-        return DB::transaction(function () use ($lead): bool {
-            $current = Lead::whereKey($lead->id)->where('school_id', $lead->school_id)->lockForUpdate()->first();
-            if (! $current || ! $this->credentialsUsable($current) || ! hash_equals($current->password, $lead->password)) {
-                return false;
-            }
-
-            $attributes = ['must_change_password' => false, 'temporary_password_expires_at' => null];
-            $current->forceFill($attributes)->save();
-            $lead->forceFill($attributes)->syncOriginalAttributes(array_keys($attributes));
-
-            return true;
-        }, 3);
-    }
-
     private function version(Lead $lead): string
     {
         return $this->guard()->hashPasswordForCookie((string) $lead->password);
@@ -292,7 +291,7 @@ class StudentAccessController extends Controller
 
     private function newPassword(Request $request): string
     {
-        $password = $request->validate(['password' => ['required', 'string', 'max:72', 'confirmed', Password::defaults()]])['password'];
+        $password = $request->validate(['password' => ['required', 'string', 'max:72', 'confirmed', Password::min(6)]])['password'];
         if (strlen($password) > 72) {
             throw ValidationException::withMessages(['password' => 'A senha excede o tamanho máximo.']);
         }
@@ -308,6 +307,7 @@ class StudentAccessController extends Controller
             'temporary_password_expires_at' => null,
             'password_reset_challenge' => null,
         ])->save();
+        RateLimiter::clear('student-login-account:'.$lead->school_id.':'.$lead->id);
     }
 
     private function page(School $school, string $screen, string $title, array $data = []): Response
