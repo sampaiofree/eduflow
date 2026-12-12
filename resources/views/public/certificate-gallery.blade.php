@@ -21,8 +21,8 @@
         <div @if($hasCarousel) role="group" aria-label="Imagens de {{ $certificate->title }}" @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)" @endif>
             @foreach($slides as $index => $slide)
                 <div @if(!$loop->first) x-cloak @endif x-show="activeImage === {{ $index }}" x-data="courseImage">
-                    <div @if($compactFallback ?? false) class="relative" :class="imageState === 'failed' ? 'grid min-h-32 place-items-center rounded-xl bg-slate-100' : 'aspect-[1.414]'" @else class="relative aspect-[1.414]" @endif>
-                        <button type="button" x-show="imageState !== 'failed'" :disabled="imageState !== 'ready'"
+                    <div class="relative aspect-[1.414]">
+                        <button type="button" :class="{ invisible: imageState === 'failed' }" :disabled="imageState !== 'ready'"
                             @click="openModel($refs.model, $refs.enlargedImage, $refs.image)"
                             class="relative block size-full cursor-zoom-in"
                             aria-label="Ampliar {{ $hasCarousel ? $slide['label'] : 'modelo de '.$certificate->title }}">
@@ -44,6 +44,7 @@
                 </div>
             @endforeach
 
+            @if($reserveCarousel ?? false)<div class="h-52 overflow-hidden">@endif
             @if($hasCarousel)
                 <div class="mt-2 flex items-center justify-between gap-3">
                     <button type="button" @click="step(-1)" class="icon-button bg-white" aria-label="Imagem anterior"><i data-lucide="chevron-left" aria-hidden="true"></i></button>
@@ -56,13 +57,14 @@
                             aria-label="Exibir {{ $slide['label'] }}"
                             class="flex w-24 shrink-0 flex-col items-center gap-2 text-center text-xs font-semibold sm:w-28 sm:text-sm">
                             <img src="{{ $slide['url'] }}" alt="" loading="lazy" class="aspect-[1.414] w-full object-contain">
-                            <span class="w-full break-words leading-tight">{{ $slide['label'] }}</span>
+                            <span class="line-clamp-2 w-full break-words leading-tight">{{ $slide['label'] }}</span>
                             <span class="h-0.5 w-6 rounded-full" :class="activeImage === {{ $index }} ? 'bg-brand' : 'bg-transparent'" aria-hidden="true"></span>
                         </button>
                     @endforeach
                 </div>
                 <p class="sr-only" aria-live="polite" x-text="`Imagem ${activeImage + 1} de {{ count($slides) }}`"></p>
             @endif
+            @if($reserveCarousel ?? false)</div>@endif
         </div>
 
         <dialog x-ref="model" class="model-dialog" aria-label="Modelo ilustrativo de {{ $certificate->title }}" @click="if ($event.target === $el) $el.close()">

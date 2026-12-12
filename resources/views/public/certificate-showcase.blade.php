@@ -1,21 +1,24 @@
 @php($firstCertificate = $certificateOptions->first()['certificate'])
+@php($reserveCarousel = $certificateOptions->contains(fn ($option) => count($option['certificate']->modelImages()) > 1))
 @php($optionIds = $certificateOptions->pluck('certificate.id')->all())
 <article class="min-w-0" data-certificate-layout="unico" data-certificate-group
     x-data="certificateShowcase({{ Illuminate\Support\Js::from($optionIds) }})">
     <div class="grid min-w-0 gap-5">
         <div class="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/80 p-3 sm:p-5 [&_img[data-full]]:drop-shadow-lg">
-            @foreach($certificateOptions as $option)
-                @php($certificate = $option['certificate'])
-                @if($loop->first)
-                    <div x-show="selected === {{ $certificate->id }}">
-                        @include('public.certificate-gallery', ['sideBySide' => false, 'prioritizeImage' => $prioritizeImage, 'compactFallback' => true])
-                    </div>
-                @else
-                    <template x-if="selected === {{ $certificate->id }}">
-                        <div x-init="$nextTick(() => $dispatch('course:certificate-image-mounted'))">@include('public.certificate-gallery', ['sideBySide' => false, 'prioritizeImage' => false, 'compactFallback' => true])</div>
-                    </template>
-                @endif
-            @endforeach
+            <div class="grid min-w-0">
+                @foreach($certificateOptions as $option)
+                    @php($certificate = $option['certificate'])
+                    @if($loop->first)
+                        <div class="[grid-area:1/1]" x-show="selected === {{ $certificate->id }}">
+                            @include('public.certificate-gallery', ['sideBySide' => false, 'prioritizeImage' => $prioritizeImage, 'reserveCarousel' => $reserveCarousel])
+                        </div>
+                    @else
+                        <template x-if="selected === {{ $certificate->id }}">
+                            <div class="[grid-area:1/1]" x-init="$nextTick(() => $dispatch('course:certificate-image-mounted'))">@include('public.certificate-gallery', ['sideBySide' => false, 'prioritizeImage' => false, 'reserveCarousel' => $reserveCarousel])</div>
+                        </template>
+                    @endif
+                @endforeach
+            </div>
             <p class="mt-2 text-center text-xs text-slate-500">Modelo ilustrativo do certificado</p>
         </div>
         <div class="grid min-w-0 content-start gap-5">
@@ -42,28 +45,6 @@
             @foreach($certificateOptions as $option)
                 @php($certificate = $option['certificate'])
                 <div x-show="selected === {{ $certificate->id }}" @if(!$loop->first) x-cloak @endif class="grid min-w-0 gap-5" data-certificate-option="{{ $certificate->id }}">
-                    @if(filled($certificate->description))
-                        <p class="text-sm leading-relaxed whitespace-pre-line text-slate-600">{{ $certificate->description }}</p>
-                    @endif
-                    @if($option['curricula'] !== [])
-                        <details :open="expanded && selected === {{ $certificate->id }}" class="group rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-                            <summary @click.prevent="toggleContent({{ $certificate->id }})" :aria-expanded="expanded && selected === {{ $certificate->id }}" class="flex min-h-11 cursor-pointer list-none items-center gap-3 text-base font-bold text-slate-950 [&::-webkit-details-marker]:hidden">
-                                <i data-lucide="file-text" class="size-8 shrink-0 text-brand-ink" aria-hidden="true"></i>
-                                <span class="min-w-0 flex-1">Ver conteúdo do certificado
-                                    <span class="mt-1 block text-sm font-normal text-slate-600">Certificado de {{ $certificate->hours }} horas</span>
-                                </span>
-                                <i data-lucide="chevron-down" class="size-5 shrink-0 text-brand-ink transition-transform group-open:rotate-180" aria-hidden="true"></i>
-                            </summary>
-                            <div class="mt-3 grid gap-4 text-sm leading-relaxed">
-                                @foreach($option['curricula'] as $grade)
-                                    <div>
-                                        @if($grade['plan'])<h3 class="mb-1 font-bold">{{ $grade['plan'] }}</h3>@endif
-                                        <p class="whitespace-pre-line text-slate-600">{{ $grade['text'] }}</p>
-                                    </div>
-                                @endforeach
-                            </div>
-                        </details>
-                    @endif
                     @if($offers)
                         <div class="grid gap-3 border-t border-slate-200 pt-5">
                             <h3 class="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">Planos com certificado de {{ $certificate->hours }} horas</h3>
@@ -89,7 +70,6 @@
                                     </div>
                                 </a>
                             @endforeach
-                            <a href="{{ $url('planos', null, ['certificado' => $certificate->id]) }}" data-event="certificate_click" data-subject="{{ $certificate->id }}" class="button-primary min-h-14 w-full rounded-2xl text-base">Ver todos os planos <i data-lucide="arrow-right" class="size-5" aria-hidden="true"></i></a>
                         </div>
                     @else
                         <button type="button" class="button-primary min-h-12 w-full" data-register>Cadastre-se para ver os planos</button>

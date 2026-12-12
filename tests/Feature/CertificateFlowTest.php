@@ -37,7 +37,7 @@ test('a certificate can belong to multiple plans and highlights matching offers'
     $plansUrl = route('public.course', $routeParameters + ['tab' => 'planos', 'certificado' => $certificate->id]);
 
     $publicCertificates = $this->get(route('public.course', $routeParameters + ['tab' => 'certificados']))->assertOk()
-        ->assertSee('href="'.e($plansUrl).'"', false)
+        ->assertSee('href="'.e($plansUrl.'#plano-'.$one->id).'"', false)
         ->assertSee('data-certificate-layout="unico"', false)
         ->assertSee('aria-label="Seções do curso"', false)
         ->assertDontSee('aria-label="Oferta do curso"', false);
@@ -51,14 +51,15 @@ test('a certificate can belong to multiple plans and highlights matching offers'
     $previewPlansUrl = route('preview.course', ['course' => $course, 'tab' => 'planos', 'inicio' => 'comercial', 'planos' => $planLayout, 'certificado' => $certificate->id]);
     $previewCertificates = $this->get($previewUrl)->assertOk()
         ->assertSee('data-certificate-layout="unico"', false)
-        ->assertSee('href="'.e($previewPlansUrl).'"', false);
+        ->assertSee('href="'.e($previewPlansUrl.'#plano-'.$one->id).'"', false);
 
     foreach ([$publicCertificates, $previewCertificates] as $certificates) {
-        $certificates->assertSeeText(['Formação Administrativa', 'Certificado digital', '40 horas', 'Ver todos os planos'])
+        $certificates->assertSeeText(['Formação Administrativa', '40 horas'])
             ->assertSee('alt="Modelo ilustrativo de Formação Administrativa"', false)
             ->assertSee('course-hero-image', false)
             ->assertDontSee('aria-label="Imagem anterior"', false)
             ->assertSeeText('Concluir a formação externa.')
+            ->assertDontSeeText(['Certificado digital', 'Ver todos os planos', 'Ver conteúdo do certificado'])
             ->assertDontSeeText(['Modelo ilustrativo ·', 'Como obter'])
             ->assertSeeText($course->description);
 

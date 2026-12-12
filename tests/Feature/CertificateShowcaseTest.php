@@ -57,7 +57,7 @@ test('the single showcase labels certificates with identical hours', function ()
     app(CoursePublishing::class)->publish($course);
 
     $response = $this->get(route('public.course', [$course->school->slug, $course->slug, 'certificados']))->assertOk()
-        ->assertSeeText(['Rotinas administrativas — 40 horas', 'Gestão de pessoas — 40 horas', 'R$ 49,90', 'Recomendado', 'Ver todos os planos'])
+        ->assertSeeText(['Rotinas administrativas — 40 horas', 'Gestão de pessoas — 40 horas', 'R$ 49,90', 'Recomendado'])
         ->assertSee('#plano-'.$plan->id, false)->assertDontSee('data-event="checkout_click"', false)
         ->assertDontSee('aria-label="Oferta do curso"', false);
     $document = HTMLDocument::createFromString($response->getContent());
@@ -120,11 +120,11 @@ test('standard curricula use each matching plans real published lessons with bou
 
     app(CoursePublishing::class)->publish($course);
     $this->get(route('public.course', [$course->school->slug, $course->slug, 'certificados']))->assertOk()
-        ->assertSeeText(['Ver conteúdo do certificado', 'Rotinas reais', 'Gestão adicional'])
+        ->assertDontSeeText(['Ver conteúdo do certificado', 'Rotinas reais', 'Gestão adicional', 'Ver todos os planos'])
         ->assertDontSee(['Aula privada', 'https://youtu.be/dQw4w9WgXcQ']);
 });
 
-test('manual curriculum is escaped and missing curriculum keeps the real requirements visible', function (): void {
+test('curriculum is hidden while the real requirements remain visible', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create();
@@ -133,9 +133,9 @@ test('manual curriculum is escaped and missing curriculum keeps the real require
     app(CoursePublishing::class)->publish($course);
     $response = $this->get(route('public.course', [$course->school->slug, $course->slug, 'certificados']))->assertOk()
         ->assertSeeText(['Aprovação na avaliação.', 'Entregar as atividades.'])
-        ->assertSee('&lt;script&gt;', false)->assertDontSee('<script>alert("grade")</script>', false);
+        ->assertDontSee(['&lt;script&gt;', '<script>alert("grade")</script>'], false);
     $document = HTMLDocument::createFromString($response->getContent());
-    expect($document->querySelectorAll('[data-certificate-group] details'))->toHaveCount(1);
+    expect($document->querySelectorAll('[data-certificate-group] details'))->toHaveCount(0);
     expect($document->querySelectorAll('[data-certificate-group] details[open]'))->toHaveCount(0);
 });
 
