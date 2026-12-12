@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Certificate;
+use App\Models\Content;
 use App\Models\ContentPage;
 use App\Models\Course;
 use App\Models\Lead;
@@ -271,6 +272,10 @@ class PublicCourseController extends Controller
                     $previewUpsells[$plan->id] = $offer;
                 }
             }
+        }
+
+        if ($memberStudy) {
+            $data['contents'] = $data['contents']->filter(fn (Content $content): bool => $access->material($content, $course, $registered, $paidContentIds))->values();
         }
 
         return view('public.course', $data + compact('previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'disabledCertificateIds', 'canIssueCertificate'));

@@ -3,8 +3,11 @@
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\IssuedCertificate;
+use App\Models\Plan;
 use App\Models\School;
+use App\Services\CourseRecordWriter;
 use Dom\HTMLDocument;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
 
 function signInToCourseLibrary(Enrollment $enrollment, ?string $name = 'Maria Silva'): void
@@ -34,7 +37,7 @@ test('the library counts unique published courses from active enrollments in the
     $response = $this->get(route('student.courses', $course->school->slug));
 
     $response->assertOk()->assertHeader('Cache-Control', 'no-store, private')
-        ->assertSeeText(['Olá, Maria!', '1 curso disponível', 'Administração', 'Acessar curso'])
+        ->assertSeeText(['Olá, Maria!', '1 curso disponível', 'Administração', 'Estudar agora'])
         ->assertDontSeeText(['Curso em rascunho', 'Matrícula revogada', 'Outra escola', 'Certificados emitidos']);
     $document = HTMLDocument::createFromString($response->getContent());
     $links = $document->querySelectorAll('main a');
@@ -73,9 +76,53 @@ test('student access pages render school identity and help only when configured'
 
     $response = $this->get(route('student.login', $school->slug));
 
-    $response->assertOk()->assertSeeText(['Escola Horizonte', 'Acesse sua área do aluno'])
+    $response->assertOk()->assertSeeText(['Escola Horizonte', 'Acesse sua conta'])
         ->assertSee('--school-primary: #FFF100', false)->assertSee('name="robots" content="noindex"', false)
         ->assertDontSee(route('student.logout', $school->slug));
     $document = HTMLDocument::createFromString($response->getContent());
     expect($document->querySelectorAll('a[href="https://wa.me/5511999999999"]'))->toHaveCount($help ? 1 : 0);
 })->with([true, false]);
+
+test('course cards show each acquired plan once and exclude revoked plans and other students', function (): void {
+    $course = Course::factory()->create(['status' => 'published']);
+    $enrollment = Enrollment::factory()->for($course)->create();
+    $enrollment->plan->update(['name' => 'Plano Profissional']);
+    Enrollment::factory()->for($course)->create(['lead_id' => $enrollment->lead_id, 'plan_id' => $enrollment->plan_id]);
+    $complete = Plan::factory()->for($course)->create(['name' => 'Plano Completo']);
+    Enrollment::factory()->for($course)->create(['lead_id' => $enrollment->lead_id, 'plan_id' => $complete->id]);
+    $revoked = Plan::factory()->for($course)->create(['name' => 'Plano Revogado']);
+    Enrollment::factory()->for($course)->create(['lead_id' => $enrollment->lead_id, 'plan_id' => $revoked->id, 'status' => 'revoked']);
+    $other = Enrollment::factory()->for($course)->create();
+    $other->plan->update(['name' => 'Plano de outro aluno']);
+    signInToCourseLibrary($enrollment);
+
+    $response = $this->get(route('student.courses', $course->school->slug));
+
+    $response->assertOk()->assertSeeText(['Plano Profissional', 'Plano Completo'])
+        ->assertDontSeeText(['Plano Revogado', 'Plano de outro aluno']);
+    $document = HTMLDocument::createFromString($response->getContent());
+    expect($document->querySelectorAll('.student-plan-badge'))->toHaveCount(2)
+        ->and($document->querySelectorAll('.student-course-card'))->toHaveCount(1);
+});
+
+test('course cards use the configured cover and retain a fallback when no cover exists', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    app(CourseRecordWriter::class)->updateCourse($course, ['cover_path' => UploadedFile::fake()->image('capa.png', 600, 300)]);
+    $course->update(['status' => 'published']);
+    $enrollment = Enrollment::factory()->for($course)->create();
+    $withoutCover = Course::factory()->for($course->school)->create(['status' => 'published']);
+    Enrollment::factory()->for($withoutCover, 'course')->create(['lead_id' => $enrollment->lead_id]);
+    signInToCourseLibrary($enrollment);
+
+    $response = $this->get(route('student.courses', $course->school->slug));
+
+    $response->assertOk()->assertSeeText([$course->title, $withoutCover->title]);
+    $document = HTMLDocument::createFromString($response->getContent());
+    $images = $document->querySelectorAll('.student-course-cover img');
+    expect($images)->toHaveCount(1)
+        ->and($images->item(0)->getAttribute('src'))->toBe(route('public.asset', [
+            'school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'cover', 'id' => 0,
+        ]))
+        ->and($document->querySelectorAll('.student-cover-fallback'))->toHaveCount(2);
+});

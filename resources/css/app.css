@@ -33,8 +33,8 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     opacity: .75;
 }
 @layer components {
-    .student-panel { @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-sm; }
-    .student-primary { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-brand px-5 py-3 text-center text-sm font-bold hover:brightness-95; color: var(--brand-foreground, #fff); }
+    .student-panel { @apply rounded-2xl border border-slate-200 bg-white p-5 shadow-md shadow-slate-900/5 sm:p-6; }
+    .student-primary { @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-cta px-5 py-3 text-center text-base font-bold transition hover:brightness-95; color: var(--cta-foreground, #fff); }
     .student-secondary { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold text-brand-ink hover:bg-slate-50; }
     .student-area input:not([type="checkbox"]):not([type="hidden"]) { @apply min-h-12 min-w-0 max-w-full bg-white text-base; }
     .student-area input[type="checkbox"] { @apply size-5 shrink-0 accent-brand; }
@@ -224,4 +224,83 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     section:has(.presentation-hero-with-registration) {
         background: color-mix(in srgb, var(--school-primary) 30%, #0f172a);
     }
+}
+
+/* Shared visual language for the authenticated learning area. */
+@layer components {
+    .student-area { background: linear-gradient(150deg, color-mix(in srgb, var(--school-primary) 6%, white), #f8fafc 55%); }
+    .student-header { background: var(--school-primary); color: var(--brand-foreground); }
+    .student-header-action { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-current/35 px-3 py-2 text-sm font-semibold; }
+    .student-header-action:hover { background: color-mix(in srgb, var(--brand-foreground) 10%, transparent); }
+    .student-header-action svg, .student-header-home svg { @apply size-5 shrink-0; }
+    .student-header-home { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-bold text-brand-ink shadow-sm; }
+    .student-primary svg { @apply size-5 shrink-0; }
+    .student-welcome { @apply flex items-start gap-4 rounded-2xl border border-white bg-white/75 p-5 sm:p-6; }
+    .student-welcome-icon { @apply flex size-14 shrink-0 items-center justify-center rounded-full bg-brand/10 text-brand-ink; }
+    .student-welcome-icon svg { @apply size-7; }
+    .student-course-card { @apply flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md shadow-slate-900/7 transition hover:border-brand/40 hover:shadow-lg; }
+    .student-course-cover { @apply relative aspect-21/9 overflow-hidden bg-brand/10; }
+    .student-cover-fallback { @apply flex size-full items-center gap-4 p-6 text-xl font-extrabold sm:text-2xl; background: var(--school-primary); color: var(--brand-foreground); }
+    .student-cover-fallback svg { @apply shrink-0; }
+    .student-plan-badge { @apply inline-flex max-w-full items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800; }
+    .student-plan-badge svg { @apply size-3.5 shrink-0; }
+    .student-study-button { @apply flex min-h-12 items-center gap-2 rounded-xl bg-brand px-4 py-3 text-sm font-bold transition group-hover:brightness-110; color: var(--brand-foreground); }
+    .student-study-button svg { @apply size-5 shrink-0; }
+    .student-access-shell { @apply mx-auto grid max-w-5xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl shadow-brand/10 lg:grid-cols-[0.8fr_1.2fr]; }
+    .student-access-aside { @apply relative isolate overflow-hidden pb-9 lg:pb-0; background: var(--school-primary); color: var(--brand-foreground); }
+    .student-access-aside::after { content: ''; position: absolute; z-index: -1; width: 160%; height: 12rem; left: -15%; bottom: -9rem; border-radius: 50%; background: color-mix(in srgb, var(--school-primary) 12%, white); transform: rotate(-8deg); }
+    .student-access-aside .student-header { background: transparent; }
+    .student-access-aside .student-header > div { @apply gap-4 p-6 lg:p-8; }
+    .student-access-aside .student-brand { @apply w-full; }
+    .student-access-intro { @apply px-6 pt-2 pb-5 lg:px-8 lg:pt-8 lg:pb-16; }
+    .student-access-symbol { @apply mb-4 flex size-14 items-center justify-center rounded-2xl border border-current/25; }
+    .student-access-symbol svg { @apply size-8; }
+    .student-access-content { @apply grid content-center gap-7 px-5 py-8 sm:px-10 sm:py-12 lg:px-12; }
+    .student-input { @apply block w-full rounded-xl border border-slate-300 px-4 py-3 shadow-xs transition focus:border-brand-ink; }
+    .student-input[aria-invalid="true"] { @apply border-red-600; }
+    .student-input-wrap { @apply relative; }
+    .student-input-wrap > svg { @apply pointer-events-none absolute top-4 left-3.5 size-5 text-slate-500; }
+    .student-input-wrap > input { @apply pl-11; }
+    .student-password-toggle { @apply absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-xl text-slate-500 hover:text-brand-ink; }
+    .student-password-toggle svg { @apply size-5; }
+    .student-password-tip { @apply flex items-start gap-3 rounded-xl bg-brand/7 p-4 text-sm leading-relaxed text-brand-ink; }
+    .student-area .module-group, .student-area .content-group { @apply rounded-2xl shadow-sm; }
+    .student-area .module-heading { @apply bg-brand/3; }
+    .student-area .content-icon { @apply rounded-xl bg-brand/8; }
+    .student-area .plan-card { @apply shadow-md shadow-slate-900/5; }
+    .student-owned-plan { @apply border-2 border-emerald-600 bg-emerald-50/60; }
+
+    .student-area h1, .student-area h2, .student-area h3 { letter-spacing: -.025em; }
+}
+@media (width < 40rem) {
+    .student-header > div { justify-content: center; }
+    .student-header .student-brand { width: 100%; text-align: center; }
+    .student-header .student-brand img { margin-inline: auto; }
+    .student-header nav { justify-content: center; }
+    .student-header-action { padding-inline: .625rem; }
+    .student-access-aside .student-brand { text-align: left; }
+    .student-access-aside .student-brand img { margin-inline: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .student-area *, .student-area *::before, .student-area *::after { scroll-behavior: auto; transition: none; }
+}
+
+.student-owned-plan > .recommendation-label { background: #047857; color: white; }
+.student-area[data-course-item] .student-header > div { min-height: 3.5rem; padding-block: .5rem; flex-wrap: nowrap; }
+.student-area[data-course-item] .student-brand { width: auto; text-align: left; }
+.student-area[data-course-item] .student-brand img { height: 2rem; max-width: 7rem; }
+.student-area[data-course-item] .student-header nav { flex-wrap: nowrap; }
+@media (width < 40rem) {
+    .student-area[data-course-item] .student-header nav > a[aria-label] { display: none; }
+    .student-area[data-course-item] .student-header-home { min-width: 2.75rem; padding-inline: .5rem; }
+    .student-area[data-course-item] .student-header-home span { @apply sr-only; }
+    .student-area[data-course-item] .material-reader { height: calc(100dvh - var(--footer-height, 0px) - 7.5rem); }
+}
+
+@media (width < 64rem) {
+    .student-access-intro > :is(h2, p) { display: none; }
+    .student-access-intro { padding-block: 0 1rem; }
+    .student-access-symbol { margin: 0 auto; }
+    .student-access-aside .student-brand { text-align: center; }
+    .student-access-aside .student-brand img { margin-inline: auto; }
 }

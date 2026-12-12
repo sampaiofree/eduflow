@@ -14,7 +14,9 @@ class EnrollmentWebhook extends Model
 {
     use HasFactory, SoftDeletes;
 
-    protected $attributes = ['enabled' => false];
+    public const array IDENTIFICATION_STRATEGIES = ['offer_only' => 'Somente ID da oferta', 'product_offer' => 'ID do produto + ID da oferta'];
+
+    protected $attributes = ['enabled' => false, 'identification_strategy' => 'offer_only'];
 
     protected function casts(): array
     {

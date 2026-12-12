@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\CourseRecordWriter;
 use App\Services\EnrollmentWebhookSettings;
 use App\Services\PaymentOfferWriter;
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
@@ -27,6 +28,7 @@ function webhookConfigurationFixture(): array
     $course = Course::factory()->create(['school_id' => $school->id, 'status' => 'published']);
     $plan = Plan::factory()->active()->create(['course_id' => $course->id]);
     $webhook = app(EnrollmentWebhookSettings::class)->create($school, 'Hotmart — Cursos');
+    $webhook->forceFill(['identification_strategy' => 'offer_only'])->save();
 
     return [$school, $admin, $course, $plan, $webhook];
 }
@@ -48,6 +50,20 @@ test('the administrator can create independent webhooks and open their configura
     expect($webhook->toArray())->not->toHaveKeys(['key', 'key_hash']);
     Livewire::test(EditEnrollmentWebhook::class, ['record' => $school->id, 'webhook' => $webhook->id])
         ->assertSee('Mapeamento dos campos')->assertDontSee($webhook->key)->assertDontSee('maria@example.test');
+});
+
+test('the webhook table displays a compact copy label and copies the complete URL', function (): void {
+    [$school, , , , $webhook] = webhookConfigurationFixture();
+    config(['app.url' => 'https://canonical.example.test']);
+
+    Livewire::test(ManageEnrollmentWebhooks::class, ['record' => $school->id])
+        ->assertSee('Copiar URL')
+        ->assertSee('Editar')
+        ->assertSee('Excluir')
+        ->assertDontSee('%E2%80%A2')
+        ->assertDontSee($webhook->key)
+        ->callAction(TestAction::make('copyWebhookUrl')->table($webhook))
+        ->assertDispatched('copy-enrollment-webhook-url', url: 'https://canonical.example.test/api/v1/webhooks/enrollment/'.$webhook->key);
 });
 
 test('pasting JSON proposes four fields and saves only the confirmed segment paths', function (): void {
@@ -149,8 +165,10 @@ test('a second webhook shares the school offer registry and cannot reveal foreig
 test('offer dialogs save and edit code-to-plan links and validate dependent course selections', function (): void {
     [$school, , $course, $plan] = webhookConfigurationFixture();
     $page = Livewire::test(ManageEnrollmentWebhooks::class, ['record' => $school->id]);
-    $page->callAction('addOffer', ['external_offer_id' => 'abc001', 'course_id' => $course->id, 'plan_id' => $plan->id])->assertHasNoErrors()->assertNotified('Oferta vinculada');
+    $page->callAction('addOffer', ['payment_platform' => 'Hotmart', 'external_offer_id' => 'abc001', 'course_id' => $course->id, 'plan_id' => $plan->id])->assertHasNoErrors()->assertNotified('Oferta vinculada');
     $offer = PaymentOfferMapping::sole();
+    expect($offer->payment_platform)->toBe('Hotmart');
+    $page->assertSee('Hotmart');
     $page->callAction('editOffer', ['external_offer_id' => 'abc002', 'course_id' => $course->id, 'plan_id' => $plan->id], arguments: ['id' => $offer->id])->assertHasNoErrors();
     expect($offer->fresh()->external_offer_id)->toBe('abc002');
     $page->callAction('deleteOffer', arguments: ['id' => $offer->id])->assertHasNoErrors();

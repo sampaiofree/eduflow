@@ -5,7 +5,7 @@
     <meta name="theme-color" content="{{ $school->primary_color }}">
     <title>{{ $item?->title ?? $course->title }} · {{ $school->name }}</title>
     <meta name="description" content="{{ $course->description }}">
-    @if($preview)<meta name="robots" content="noindex,nofollow">@endif
+    @if($preview || $memberStudy)<meta name="robots" content="noindex,nofollow">@endif
     @if($metaPixelId !== null)
         <meta name="meta-pixel-id" content="{{ $metaPixelId }}" @if(!$item) data-course-id="{{ $course->id }}" @endif>
     @endif
@@ -25,10 +25,13 @@
         "preference" => route("public.tracking.preference", [$school->slug, $course->slug]),
     ];
 @endphp
-<body data-course-key="{{ $preview ? 'preview' : 'public' }}:{{ $school->id }}:{{ $course->id }}" data-course-view="{{ $tab }}" @if($item) data-course-item @endif @unless($preview) data-course-tracking="{{ json_encode($trackingConfiguration) }}" @endunless @if(!$presentation && $tab === 'planos') style="--footer-height: env(safe-area-inset-bottom, 0px)" @endif class="bg-slate-50 text-slate-900 antialiased">
+<body data-course-key="{{ $preview ? 'preview' : 'public' }}:{{ $school->id }}:{{ $course->id }}" data-course-view="{{ $tab }}" @if($item) data-course-item @endif @unless($preview) data-course-tracking="{{ json_encode($trackingConfiguration) }}" @endunless @if(!$presentation && $tab === 'planos') style="--footer-height: env(safe-area-inset-bottom, 0px)" @endif class="{{ $memberStudy ? 'student-area' : '' }} bg-slate-50 text-slate-900 antialiased">
 <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
 @php($isOfferTab = in_array($tab, ['planos', 'certificados'], true))
-@php($compactPlans = $planVariant === 'compactos')
+@php($compactPlans = !$memberStudy && $planVariant === 'compactos')
+@if($memberStudy)
+    @include('public.student-header', ['authenticated' => true])
+@endif
 @if($preview)
     <aside class="preview-info" aria-label="Prévia administrativa">
         <div class="page-width flex flex-wrap items-center justify-between gap-3 py-3">
@@ -61,7 +64,7 @@
 @if($presentation)
     @include('public.course-presentation')
 @else
-@if($item?->type === 'video')
+@if($item?->type === 'video' && !$memberStudy)
     <header class="site-header border-b border-slate-200 bg-white">
         <div class="page-width">
             @include('public.school-header')
@@ -71,11 +74,8 @@
     @include('public.course-cover', ['heroDescription' => $course->description, 'expandDescription' => true, 'showSupport' => true])
 @endif
 <main id="main-content" @class(['page-width', 'material-main' => $materialReader, 'pb-10' => $item?->type === 'video', 'pb-10 pt-4 md:pt-7' => !$materialReader && $isOfferTab && $compactPlans, 'pb-10 pt-7 md:pt-10' => !$materialReader && $item?->type !== 'video' && !($isOfferTab && $compactPlans)])>
-    @if($memberStudy)
-        <div class="mb-4 flex items-center justify-between gap-4 text-sm">
-            <a class="inline-flex min-h-12 items-center gap-2 rounded-lg px-2 font-semibold text-brand-ink hover:bg-brand/5" href="{{ route('student.courses', $school->slug) }}"><span aria-hidden="true">←</span> Meus Cursos</a>
-            <form method="POST" action="{{ route('student.logout', $school->slug) }}">@csrf<button type="submit" class="inline-flex min-h-12 items-center rounded-lg px-3 font-semibold text-brand-ink hover:bg-brand/5">Sair</button></form>
-        </div>
+    @if($memberStudy && $item)
+        <a class="student-secondary mb-3" href="{{ $url($tab) }}"><i data-lucide="arrow-left" class="size-4" aria-hidden="true"></i> Voltar ao curso</a>
     @endif
     @if(!$item && !$isOfferTab && !$hasCourseCover)
         <div class="mb-7 flex items-start justify-between gap-3">
@@ -173,16 +173,21 @@
         <section data-list-tab="{{ $listTab }}" @if($listTab !== $tab) hidden @endif aria-labelledby="title-{{ $listTab }}">
             <div class="mb-5 flex flex-wrap items-end justify-between gap-2"><h2 id="title-{{ $listTab }}" tabindex="-1" class="text-xl font-bold">{{ $listLabel }}</h2><p class="text-xs font-medium text-slate-500">{{ $sectionItems->count() }} {{ $listType === 'pdf' ? 'materiais' : 'aulas' }}</p></div>
             @include('public.content-list', ['listType' => $listType, 'currentItem' => null])
+            @if($memberStudy && $sectionItems->isEmpty())
+                <p class="empty-state">{{ $listType === 'pdf' ? 'Nenhuma apostila disponível no seu plano' : 'Nenhuma aula disponível no seu plano' }}</p>
+            @endif
         </section>
         @endforeach
     @elseif($tab === 'planos')
         <section aria-labelledby="section-title" class="{{ $compactPlans ? 'mx-auto max-w-3xl' : '' }}">
             <p class="mb-3 inline-flex max-w-full items-center gap-2 rounded-full bg-brand/5 px-3 py-1 text-sm font-semibold text-brand-ink"><i data-lucide="folder-open" class="size-4 shrink-0" aria-hidden="true"></i><span class="min-w-0 wrap-break-word">{{ $course->title }}</span></p>
-            @include('public.offer-heading', ['title' => $planPageIntroduction['title'], 'compact' => $compactPlans])
+            @include('public.offer-heading', ['title' => $memberStudy ? 'Meu plano' : $planPageIntroduction['title'], 'compact' => $compactPlans])
             @if($plans->isEmpty())
                 <p class="empty-state mt-4">Este curso ainda não tem planos disponíveis.</p>
             @else
-                @if(!$compactPlans && filled($planPageIntroduction['description']))
+                @if($memberStudy)
+                    <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">Confira os planos que você já possui e conheça as outras opções disponíveis para este curso.</p>
+                @elseif(!$compactPlans && filled($planPageIntroduction['description']))
                     <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
                 @endif
                 @if($selectedCertificate)<p class="mb-5 rounded-xl border border-brand/20 bg-brand/5 p-4 text-sm text-brand-ink" role="status">Destacamos os planos que incluem <strong>{{ $selectedCertificate->title }}</strong>. Todas as opções continuam disponíveis.</p>@endif
@@ -200,7 +205,7 @@
     @if($tab === 'planos')
         @include('public.plan-footer')
     @endif
-    @if($course->presentation_enabled && $tab !== 'planos')
+    @if(!$memberStudy && $course->presentation_enabled && $tab !== 'planos')
         <a href="{{ $url('apresentacao') }}" class="mt-6 inline-block text-sm font-semibold text-brand-ink underline">Ver apresentação do curso</a>
     @endif
     @include('public.course-legal-footer')

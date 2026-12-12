@@ -1,6 +1,6 @@
 @php($checkoutClass = 'button-primary w-full'.($compact ? ' min-h-12 gap-1 px-3 py-3 text-sm sm:gap-2 sm:px-4 sm:text-base' : ' min-h-14 py-3.5 text-base'))
 @if(in_array((int) $plan->id, $memberPlanIds ?? [], true))
-    <p class="text-sm font-semibold text-emerald-700">Adquirido</p>
+    <p class="mt-auto flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-100 p-3 text-center text-sm font-bold text-emerald-800"><i data-lucide="circle-check" class="size-5 shrink-0" aria-hidden="true"></i><span>Você já possui este plano <span class="sr-only">(Adquirido)</span></span></p>
 @elseif($preview && isset($previewUpsells[$plan->id]))
     <button type="button" data-upsell-preview="{{ json_encode($previewUpsells[$plan->id]) }}" class="{{ $checkoutClass }}">{{ $plan->button_text }}</button>
 @elseif($preview || !$plan->checkout_url)

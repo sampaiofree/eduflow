@@ -1,4 +1,11 @@
 # EduFlow — Emissão de certificados
+
+> **Revisão de implementação — 12/12/2026: Emissão implementada.** Há conferência, alteração única de nome, CPF opcional criptografado, datas, prévia, emissão definitiva PNG, download, QR, verificação e modelos padrão da escola/personalizados.
+>
+> Diferenças atuais: estados draft/issued/disabled; desativação reversível sem motivo obrigatório e consulta pública 404; rota /verificar-certificado/{schoolId}/{token}; matrícula de referência prioriza mais videoaulas elegíveis e depois antiguidade/ID; há listagem administrativa de emitidos. A proposta de revoked com motivo/página pública não foi implementada dessa forma. Os demais detalhes propositivos abaixo são planejamento preservado. Consulte a [especificação atual](produto/especificacao.md), o [painel](produto/painel-administrativo.md), a [arquitetura](tecnico/arquitetura.md) e as [pendências](pendencias.md). Esta revisão é estática, sem execução de testes ou validação de produção.
+
+## Planejamento original preservado
+
 ## Anexo funcional e técnico v4.1 | MVP
 
 **Data:** 08/12/2026  

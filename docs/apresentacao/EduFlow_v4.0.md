@@ -1,5 +1,12 @@
 # EduFlow — Especificação consolidada v4.0 | MVP
 
+> **Revisão de implementação — 12/12/2026: Apresentação implementada; escopo ampliado.** Apresentação/vitrine, cadastro por curso, formulários, benefícios, depoimentos e acesso às seções já têm implementação. A renderização atual é compartilhada; campos B/C no modelo não comprovam layouts independentes.
+>
+> As exclusões abaixo de alunos, matrículas, mídia paga e emissão ficaram superadas: esses recursos já existem. PDF.js e upload PDF também não descrevem o fluxo operacional, que usa páginas em imagens. As partes funcionais/visuais abaixo preservam o planejamento de apresentação e não substituem os guias atuais. Consulte a [especificação atual](../produto/especificacao.md), o [painel](../produto/painel-administrativo.md), a [arquitetura](../tecnico/arquitetura.md) e as [pendências](../pendencias.md). Esta revisão é estática, sem execução de testes ou validação de produção.
+
+## Planejamento original preservado
+
+
 **Data:** 06/12/2026  
 **Projeto piloto:** CR Cursos  
 **Destinatário:** desenvolvimento e operação  

@@ -1,10 +1,10 @@
 # Deploy do EduFlow no Laravel Cloud
 
-**Revisão:** 30/11/2026. **Base:** procedimento operacional existente, revisado contra código e configuração local. [Índice](../README.md) · [Ambiente local](ambiente-local.md) · [Pendências](../pendencias.md).
+**Revisão:** 12/12/2026. **Base:** procedimento operacional existente, revisado contra código e configuração local. [Índice](../README.md) · [Ambiente local](ambiente-local.md) · [Pendências](../pendencias.md).
 
-Este guia descreve um procedimento; não comprova aplicação, domínio, banco, bucket, backups ou workers ativos em produção. A revisão documental consultou a documentação pública oficial do Cloud, mas não executou deploy nem acessou contas externas. Confira a ajuda da versão instalada da CLI antes de operar.
+Este guia descreve um procedimento; não comprova aplicação, domínio, banco, bucket, backups ou workers ativos em produção. Nesta revisão, as instruções específicas do EduFlow foram comparadas com o código local. As referências e etapas da plataforma Cloud foram preservadas do guia anterior e não foram revalidadas nesta revisão; confira a documentação oficial e a ajuda da CLI antes de operar. Não houve deploy ou acesso a contas externas.
 
-Use este guia para publicar o EduFlow pela primeira vez, configurar a primeira escola e atualizar um ambiente em operação. O Laravel Cloud monta a aplicação a partir de um commit do Git. O MySQL guarda cadastros e sessões, e cada escola guarda suas mídias em um bucket privado do Cloudflare R2.
+Use este guia para publicar o EduFlow pela primeira vez, configurar a primeira escola e atualizar um ambiente em operação. O Laravel Cloud monta a aplicação a partir de um commit do Git. O MySQL guarda cadastros e sessões, e cada escola guarda suas mídias em um bucket do Cloudflare R2, com configuração por escola. A URL pública opcional pode expor imagens por link direto; documentos de emissão são criptografados no storage.
 
 ## Antes de publicar
 
@@ -45,7 +45,7 @@ FILESYSTEM_DISK=local
 LOG_LEVEL=info
 ```
 
-Confirme que `APP_KEY` está definida. Se o ambiente estiver vazio e ainda precisar de uma chave, gere uma com `php artisan key:generate --show --no-interaction` em um terminal privado e salve o valor no ambiente. Guarde a mesma chave nos próximos deploys. Caso esteja trazendo uma base existente, configure a chave usada por essa base antes de publicar. O EduFlow usa essa chave para ler credenciais R2 e tokens da Meta que estão criptografados no banco. [Variáveis e secrets do Laravel Cloud](https://laravel.com/cloud/docs/secrets)
+Confirme que `APP_KEY` está definida. Se o ambiente estiver vazio e ainda precisar de uma chave, gere uma com `php artisan key:generate --show --no-interaction` em um terminal privado e salve o valor no ambiente. Guarde a mesma chave nos próximos deploys. Caso esteja trazendo uma base existente, configure a chave usada por essa base antes de publicar. O EduFlow usa essa chave para ler credenciais R2 e tokens da Meta, segredos de integrações, CPF e arquivos de emissão criptografados. [Variáveis e secrets do Laravel Cloud](https://laravel.com/cloud/docs/secrets)
 
 Em **Build commands**, instale a partir dos lockfiles e gere os assets. Mantenha os scripts do Composer ativos. O projeto usa o hook `post-autoload-dump` para preparar os assets do Filament.
 
@@ -65,8 +65,8 @@ php artisan migrate --force --no-interaction
 
 ### Configurar fila, agendamento e domínio
 
-1. Em **Background processes** do App ou de um Worker cluster, configure um processo **Laravel queue worker**. Ele usa a conexão `database` e a fila `default`. O EduFlow coloca o envio de novos leads à API de Conversões da Meta nessa fila quando a integração e o consentimento se aplicam. [Workers no Laravel Cloud](https://laravel.com/cloud/docs/workers#configuring-background-processes)
-2. Ative o **Laravel Scheduler** em um único cluster com uma réplica. A tarefa instalada no EduFlow limpa objetos órfãos do R2 com mais de 24 horas. [Agendador do Laravel Cloud](https://laravel.com/cloud/docs/scheduled-tasks#enabling-the-task-scheduler)
+1. Em **Background processes** do App ou de um Worker cluster, configure um processo **Laravel queue worker**. Ele usa a conexão `database` e a fila `default`. A fila processa avisos de matrícula, recuperação de senha e novos leads à Meta, conforme canais, integração e consentimento aplicáveis. [Workers no Laravel Cloud](https://laravel.com/cloud/docs/workers#configuring-background-processes)
+2. Ative o **Laravel Scheduler** em um único cluster com uma réplica. As tarefas instaladas limpam órfãos R2 com mais de 24 horas diariamente e reconciliam notificações Chait a cada minuto. [Agendador do Laravel Cloud](https://laravel.com/cloud/docs/scheduled-tasks#enabling-the-task-scheduler)
 3. Em **Settings → Deployments**, configure o health check HTTP para `/up`. Clique em **Deploy** e acompanhe o build, as migrations e o health check. Use o domínio `laravel.cloud` do ambiente para a validação inicial. Para usar um domínio próprio, anexe-o ao ambiente, publique os registros DNS informados pelo Cloud e aguarde a verificação do certificado HTTPS. Atualize `APP_URL`, aplique as configurações pendentes com um deploy e valide a URL final. [Health checks](https://laravel.com/cloud/docs/health-checks) · [Domínios e HTTPS](https://laravel.com/cloud/docs/domains)
 
 ### Criar o primeiro administrador
@@ -100,10 +100,10 @@ php artisan schedule:list --no-interaction
 php artisan eduflow:prune-files --dry-run --no-interaction
 ```
 
-O check de GD deve retornar `true`. O app aceita PDFs de até 20 MiB e imagens de até 5 MiB. Verifique um upload real próximo do limite pelo painel para cobrir PHP web, proxy e Livewire. O `post_max_size` precisa comportar o arquivo e o restante do formulário. [Extensões PHP no Laravel Cloud](https://laravel.com/cloud/docs/environments#php-extensions)
+O check de GD deve retornar `true`. O editor atual aceita páginas em imagens de até 5 MiB, 50 por lote e 120 por apostila. O limite legado de PDF na configuração não habilita upload/leitor PDF. Verifique um upload real próximo do limite pelo painel para cobrir PHP web, proxy e Livewire. O `post_max_size` precisa comportar o arquivo e o restante do formulário. [Extensões PHP no Laravel Cloud](https://laravel.com/cloud/docs/environments#php-extensions)
 
 - Confirme que `/up` responde HTTP 200, que `/admin/login` abre com os estilos e que o curso publicado aparece em uma janela anônima.
-- Valide um PDF público e uma apostila visual com várias páginas. Confira a navegação, o zoom, a retomada e a edição com upload. Em um PDF público, uma requisição com `Range: bytes=0-1023` à URL de mídia versionada do leitor deve retornar HTTP 206.
+- Valide apostilas por imagens com várias páginas, navegação, zoom, tela cheia, retomada e edição com upload. O fluxo atual não utiliza PDF.js nem aceita PDF pelo editor.
 - Em um curso com captação ativa, confirme que o material reservado fica bloqueado para visitante anônimo e abre após o registro. Confira que checkout e preços seguem a configuração do curso.
 - Confira ofertas após cadastro e modo híbrido, recusa/aceite de rastreamento, listagem/CSV de leads e preservação das UTMs no checkout real. Consentimento configurável, eventos e indicadores já existem no código; a ativação e validação no ambiente são etapas operacionais.
 - Confira o worker e os logs de aplicação. Se usar a integração com a Meta, valide um cadastro de teste com consentimento e consulte `php artisan queue:failed --no-interaction` para investigar falhas de entrega.
@@ -135,8 +135,22 @@ Se o deploy falhar, encontre o passo com erro em **Deployments** ou execute `clo
 
 ## Recuperação
 
-Associe os backups do MySQL às cópias dos objetos do R2 e mantenha uma cópia protegida da `APP_KEY`. Esses três recursos são necessários para recuperar um ambiente com mídias e credenciais criptografadas.
+Associe os backups do MySQL às cópias dos objetos do R2, incluindo templates e documentos .enc, e mantenha uma cópia protegida da `APP_KEY`. Esses três recursos são necessários para recuperar um ambiente com mídias e credenciais criptografadas.
 
 - **Falha antes da troca de tráfego.** Corrija o passo que falhou e publique a revisão corrigida. Confira o estado das migrations antes da nova tentativa se alguma alteração de esquema já tiver rodado.
 - **Problema em uma versão já ativa.** Publique um commit corretivo ou uma reversão compatível com o banco em uso. Preserve o schema enquanto corrige o código. Para uma volta a uma versão anterior às apostilas visuais, desative o agendador antes da troca. A rotina antiga de limpeza desconhece as referências de `content_pages` e pode remover imagens válidas. A migration reversa também elimina essa tabela. A reversão da captação é recusada se houver leads, eventos ou conteúdo reservado, para evitar perda de dados. [Migration de páginas](../../database/migrations/2026_11_30_123642_create_content_pages_table.php) · [Migration de captação](../../database/migrations/2026_11_30_100651_add_course_capture.php) · [Limpeza de arquivos](../../app/Console/Commands/PruneOrphanedFiles.php)
 - **Restauração de dados.** Restaure o backup em um novo cluster. Valide cadastros, a chave da aplicação e os objetos R2 correspondentes antes de apontar a aplicação para a base restaurada. Preserve o banco anterior para reconciliar os dados criados depois do ponto restaurado. [Restauração de MySQL](https://laravel.com/cloud/docs/resources/databases/laravel-mysql#restoring-from-backups)
+
+## Área de membros, integrações e emissão
+
+Depois da publicação da infraestrutura, configure SMTP e Chait por escola no painel e teste os canais. Mantenha fila e scheduler ativos. Revise também os envios pendentes/sem confirmação no detalhe de matrículas. EDUFLOW_CHAIT_IDEMPOTENCY_CONFIRMED permanece false até confirmar idempotência no destino.
+
+Configure tokens e webhooks em ambiente de homologação antes de conectá-los à origem real. O webhook genérico concede matrículas com base no evento mapeado; configure a origem para enviar somente eventos de concessão. Teste repetição, conflito, compra com várias ofertas e reprocessamento de pendências. Não há revogação automática por reembolso/chargeback.
+
+Valide login por e-mail/WhatsApp, troca de senha temporária, recuperação, matrícula e união dos direitos. Cadastros gratuitos não autorizam mídia paga. Confira o bucket para impedir exposição direta indesejada de conteúdo pago, mesmo que a rota do EduFlow exija login.
+
+Para emissão, confira GD com FreeType, modelos, limites de memória, nomes longos e QR em tela/impressão. APP_URL define a origem dos links de login e verificação e deve usar HTTPS em produção. Preserve esse domínio para documentos já emitidos. Teste download pelo titular, bloqueio para outro aluno e desativação/reativação pelo painel.
+
+O comando eduflow:retain-vite-assets existe, mas o disco padrão vite-assets não está definido na configuração local. Seu uso depende de provisionamento/configuração próprios; não o adicione como etapa pronta sem essa definição.
+
+Ao reverter para uma versão antiga, não execute limpadores que desconheçam modelos escolares, imagens de leitura ou documentos emitidos: podem remover arquivos ainda válidos. Confira compatibilidade com o schema e as referências atuais antes de reativar a agenda.

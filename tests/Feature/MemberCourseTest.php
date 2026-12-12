@@ -50,6 +50,29 @@ test('member study reuses the course while exposing embeds only to enrolled stud
     $this->get($url)->assertRedirect($plans)->assertDontSee($embed);
 });
 
+test('member lists hide paid content from other plans while keeping empty sections and upgrade offers', function (): void {
+    [$course, $school, $lead, $owned, $other, , $video] = memberCourseFixture();
+    $video->update(['access_level' => 'paid']);
+    $lockedVideo = Content::factory()->create(['course_id' => $course->id, 'type' => 'video', 'status' => 'published', 'access_level' => 'paid']);
+    $lockedPdf = Content::factory()->create(['course_id' => $course->id, 'type' => 'pdf', 'status' => 'published', 'access_level' => 'paid']);
+    foreach ([$lockedVideo, $lockedPdf] as $content) {
+        $content->plans()->attach($other, ['school_id' => $school->id, 'course_id' => $course->id]);
+    }
+    $params = ['studentSchool' => $school->slug, 'course' => $course->slug];
+    $this->post(route('student.login.submit', $school->slug), ['identifier' => $lead->email, 'password' => 'SenhaInicial123']);
+
+    $this->get(route('student.study.course', $params + ['tab' => 'aulas']))
+        ->assertOk()->assertSee($video->title)->assertDontSee($lockedVideo->title)->assertDontSee($lockedPdf->title)
+        ->assertViewHas('contents', fn ($contents): bool => $contents->modelKeys() === [$video->id])
+        ->assertSee('Nenhuma apostila disponível no seu plano');
+    $this->get(route('student.study.course', $params + ['tab' => 'aulas', 'content' => $video->id]))
+        ->assertOk()->assertDontSee($lockedVideo->title);
+    $plansUrl = route('student.study.course', $params + ['tab' => 'planos']);
+    $this->get(route('student.study.course', $params + ['tab' => 'aulas', 'content' => $lockedVideo->id]))->assertRedirect($plansUrl);
+    $this->get($plansUrl)->assertOk()->assertSee($other->name)->assertSee('Adquirido')
+        ->assertViewHas('planContentTotals', fn (array $totals): bool => $totals[$other->id] === ['video' => 1, 'pdf' => 1]);
+});
+
 test('paid workbook page variants recheck access in EduFlow even when R2 is configured as public', function (): void {
     [$course, $school, $lead, $owned, $other, $enrollment] = memberCourseFixture();
     $school->storageSetting()->update(['public_url' => 'https://media.example.test']);

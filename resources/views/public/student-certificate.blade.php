@@ -12,13 +12,13 @@
         <a class="student-secondary w-fit justify-start px-0" href="{{ $isIssued ? route('student.courses', $school->slug) : route('student.study.course', $study + ['tab' => 'certificados']) }}">
             {{ $isIssued ? '← Meus Cursos' : '← Certificados' }}
         </a>
-        <header class="grid gap-2">
+        <header class="student-welcome"><span class="student-welcome-icon" aria-hidden="true"><i data-lucide="award"></i></span><div class="grid gap-2">
             @if($isIssued && $issued->status === 'issued')
                 <p class="font-semibold text-brand-ink">Seu certificado foi emitido!</p>
             @endif
             <h1 class="text-2xl font-extrabold sm:text-3xl">{{ $title }}</h1>
             <p class="text-sm text-slate-600">{{ $isIssued ? 'Emitido em '.$issued->issued_at->timezone(config('app.timezone'))->format('d/m/Y') : $certificate->title }}</p>
-        </header>
+        </div></header>
         @if($isIssued && $issued->status === 'disabled')
             <p role="status" class="student-panel">Certificado desativado. As imagens e os downloads estão indisponíveis.</p>
         @elseif(isset($unavailable))

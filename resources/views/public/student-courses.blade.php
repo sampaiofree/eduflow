@@ -2,9 +2,12 @@
 
 @section('content')
     <div class="grid gap-6">
-        <header class="grid gap-2">
-            <h1 class="text-2xl font-extrabold sm:text-3xl">{{ filled($firstName) ? 'Olá, '.$firstName.'!' : 'Bem-vindo à sua área de estudos' }}</h1>
-            <p class="text-slate-600">Escolha um curso para estudar.</p>
+        <header class="student-welcome">
+            <span class="student-welcome-icon" aria-hidden="true"><i data-lucide="user-round"></i></span>
+            <div class="grid gap-2">
+                <h1 class="text-2xl font-extrabold sm:text-3xl">{{ filled($firstName) ? 'Olá, '.$firstName.'!' : 'Bem-vindo à sua área de estudos' }}</h1>
+                <p class="text-slate-600">Aqui estão os seus cursos adquiridos. Escolha um curso para continuar seus estudos.</p>
+            </div>
         </header>
 
         <section class="grid gap-3" aria-labelledby="courses-title">
@@ -20,17 +23,27 @@
                     @endif
                 </div>
             @else
-                <ul class="grid gap-3 md:grid-cols-2">
+                <ul class="grid gap-5 md:grid-cols-2">
                     @foreach($courses as $course)
                         <li class="min-w-0">
-                            <a class="student-panel group flex h-full gap-4 transition hover:border-brand-ink" href="{{ route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug]) }}">
-                                <span class="content-icon size-12" aria-hidden="true">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c-3-2-6-2-9-1v14c3-1 6-1 9 1 3-2 6-2 9-1V6c-3-1-6-1-9 1Z"/><path d="M12 7v14"/></svg>
-                                </span>
-                                <span class="grid min-w-0 flex-1 content-between gap-5">
-                                    <span class="text-lg font-bold leading-snug">{{ $course->title }}</span>
-                                    <span class="flex items-center justify-between gap-3 text-sm font-bold text-brand-ink">Acessar curso <span aria-hidden="true">→</span></span>
-                                </span>
+                            <a class="student-course-card group" aria-label="Estudar agora: {{ $course->title }}" href="{{ route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug]) }}">
+                                <div class="student-course-cover" x-data="{ failed: false }">
+                                    <div class="student-cover-fallback" aria-hidden="true"><i data-lucide="book-open" class="size-10"></i><span>{{ $course->title }}</span></div>
+                                    @if($course->cover_path)
+                                        <img class="absolute inset-0 size-full object-cover" src="{{ route('public.asset', ['school' => $school->slug, 'course' => $course->slug, 'kind' => 'cover', 'id' => 0]) }}" alt="" loading="lazy" x-show="!failed" x-on:error="failed = true">
+                                    @endif
+                                </div>
+                                <div class="grid flex-1 content-between gap-4 p-4 sm:p-5">
+                                    <div class="grid gap-2">
+                                        <h3 class="text-lg font-extrabold leading-snug">{{ $course->title }}</h3>
+                                        <div class="flex flex-wrap gap-2">
+                                            @foreach(($acquiredPlans->get($course->id) ?? collect())->pluck('plan')->filter()->unique('id') as $acquiredPlan)
+                                                <span class="student-plan-badge"><i data-lucide="circle-check" aria-hidden="true"></i>{{ $acquiredPlan->name }}</span>
+                                            @endforeach
+                                        </div>
+                                    </div>
+                                    <span class="student-study-button"><i data-lucide="circle-play" aria-hidden="true"></i> Estudar agora <i data-lucide="chevron-right" class="ml-auto" aria-hidden="true"></i></span>
+                                </div>
                             </a>
                         </li>
                     @endforeach
@@ -41,7 +54,7 @@
         @if($issuedCertificates->isNotEmpty())
             <section class="grid gap-3" aria-labelledby="issued-title">
                 <h2 id="issued-title" class="text-xl font-bold">Certificados emitidos</h2>
-                <ul class="grid gap-3 md:grid-cols-2">
+                <ul class="grid gap-5 md:grid-cols-2">
                     @foreach($issuedCertificates as $issuedCertificate)
                         <li class="min-w-0">
                             <a class="student-panel flex h-full items-start gap-4 hover:border-brand-ink" href="{{ route('student.certificates.show', ['studentSchool' => $school->slug, 'issuedCertificate' => $issuedCertificate->id]) }}">

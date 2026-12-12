@@ -1,8 +1,8 @@
 # Documentação do EduFlow
 
-**Revisão:** 30/11/2026. **Base:** arquivos presentes no diretório de trabalho, incluindo alterações locais ainda não commitadas.
+**Revisão:** 12/12/2026. **Base:** arquivos presentes no diretório de trabalho, incluindo alterações locais ainda não commitadas.
 
-O EduFlow publica páginas educacionais de conversão para várias escolas. Entrega materiais públicos ou liberados por cadastro, apresenta ofertas e encaminha a compra para plataformas externas. O cadastro de leads não é uma matrícula e não libera produtos pagos.
+O EduFlow reúne páginas educacionais de conversão, captação, área de membros, matrículas e emissão de certificados para várias escolas. A compra ocorre externamente; API, webhooks ou matrícula manual concedem acesso aos itens vinculados ao plano. Cadastro gratuito não substitui login ou matrícula.
 
 ## Por onde começar
 
@@ -23,7 +23,16 @@ Para conhecer o produto, leia a especificação e o painel. Para trabalhar no c�
 
 Os guias descrevem a implementação encontrada; recomendações e lacunas ficam identificadas no relatório de pendências. Foram comparados código, migrations, configurações, dependências, rotas registradas e testes existentes. A existência de um teste indica cobertura escrita, sem comprovar que ele foi executado nesta revisão.
 
-Não houve acesso ao ambiente de produção, homologação em aparelhos reais ou validação de contas externas. Recursos dependentes desses ambientes não são declarados como implantados. As antigas especificações v3.0, anexo administrativo v3.1 e design system v1.0 foram atualizados e consolidados nestes guias, sem cópias históricas. As anotações soltas foram incorporadas a [pendências](pendencias.md).
+Não houve acesso a produção, homologação em aparelhos ou validação de contas externas. As suítes e o build não foram executados nesta revisão documental. Foram conferidos composer show --direct e as rotas registradas; o Git local não pôde ser consultado por exigir aceite da licença do Xcode. As edições desta revisão se limitam à documentação. A comparação de hashes também detectou alterações paralelas em PublicCourseController.php, course.blade.php e MemberCourseTest.php; elas foram preservadas. O comportamento de listagem de membros observado ao final foi incorporado aos guias.
+
+Os guias principais descrevem o estado atual. Os anexos abaixo preservam decisões de planejamento e têm notas de atualização; propostas antigas não comprovam ausência atual de implementação. As [anotações](anot.md) permanecem preservadas e classificadas em [pendências](pendencias.md).
+
+| Anexo | Como utilizar |
+|---|---|
+| [Apresentação v4.0](apresentacao/EduFlow_v4.0.md) | Histórico funcional/visual; área de membros e emissão superam suas exclusões antigas |
+| [Área de membros v4.0](EduFlow_Area_de_Membros_MVP_v4.0.md) | Planejamento e quadro de implementação atual |
+| [Certificados v4.1](EduFlow_Certificados_MVP_v4.1.md) | Planejamento e divergências atuais de emissão/status |
+| [Design administrativo v1.0](EduFlow_Design_System_Administrativo_v1.0.md) | Direção visual e indicação do tema já implementado |
 
 Ao mudar um comportamento, atualize o guia correspondente e revise suas pendências. O código e os testes atuais são a referência para implementação; divergências com decisões de produto devem ser registradas, não apagadas por suposição.
 

@@ -10,6 +10,8 @@ class PaymentOfferMapping extends Model
 {
     use HasFactory;
 
+    protected $hidden = ['legacy_offer_id'];
+
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);

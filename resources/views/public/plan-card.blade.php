@@ -1,6 +1,7 @@
+@php($acquired = ($memberStudy ?? false) && in_array((int) $plan->id, $memberPlanIds ?? [], true))
 @php($recommended = (int)$course->recommended_plan_id === (int)$plan->id)
 @php($matches = $selectedCertificate && $plan->certificates->contains('id', $selectedCertificate->id))
-<article id="plano-{{ $plan->id }}" @class(['plan-card', 'recommended-plan' => $recommended, 'matching-plan' => $matches]) @if($matches) data-matching-plan @endif>
+<article id="plano-{{ $plan->id }}" @class(['plan-card', 'recommended-plan' => $recommended, 'matching-plan' => $matches, 'student-owned-plan' => $acquired]) @if($matches) data-matching-plan @endif>
     @if($compact)
         <div class="px-3 py-2.5 sm:px-4 sm:py-3">
             @if($recommended)
@@ -35,11 +36,13 @@
             @endif
         </div>
     @else
-        @if($recommended)<div class="recommendation-label"><i data-lucide="star" class="size-4" aria-hidden="true"></i>{{ $plan->highlight_text }}</div>@endif
-        <div @class(['flex h-full flex-col p-5 md:p-6', 'pt-8 md:pt-9' => $recommended])>
+        @if($acquired)
+            <div class="recommendation-label bg-emerald-700 text-white"><i data-lucide="circle-check" class="size-4" aria-hidden="true"></i>Seu plano adquirido</div>
+        @elseif($recommended)<div class="recommendation-label"><i data-lucide="star" class="size-4" aria-hidden="true"></i>{{ $plan->highlight_text }}</div>@endif
+        <div @class(['flex h-full flex-col p-5 md:p-6', 'pt-8 md:pt-9' => $recommended || $acquired])>
             @if($matches)<p class="mb-4 rounded-lg bg-brand/5 px-3 py-2 text-xs font-bold text-brand-ink">Inclui o certificado selecionado</p>@endif
             <div class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                <h2 class="text-xl font-bold">{{ $plan->name }}</h2>
+                <h2 class="flex items-start gap-2 text-xl font-bold">@if($memberStudy ?? false)<i data-lucide="{{ $plan->certificates->isNotEmpty() ? 'award' : 'layers' }}" class="mt-0.5 size-6 shrink-0 text-brand-ink" aria-hidden="true"></i>@endif{{ $plan->name }}</h2>
                 @if($plan->subtitle)<p class="text-sm leading-snug text-slate-500">{{ $plan->subtitle }}</p>@endif
             </div>
             @include('public.plan-price')

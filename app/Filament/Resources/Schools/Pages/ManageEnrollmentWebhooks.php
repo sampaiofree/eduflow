@@ -62,7 +62,7 @@ class ManageEnrollmentWebhooks extends Page implements HasTable
         return $table->query(fn () => EnrollmentWebhook::where('school_id', $this->school()->id))
             ->columns([
                 TextColumn::make('name')->label('Nome do webhook')->searchable()->weight('bold'),
-                TextColumn::make('key_hash')->label('URL do webhook')->formatStateUsing(fn (EnrollmentWebhook $record): string => app(EnrollmentWebhookSettings::class)->url($record, masked: true))
+                TextColumn::make('key_hash')->label('URL do webhook')->formatStateUsing(fn (): string => 'Copiar URL')->icon('heroicon-o-clipboard-document')->color('primary')
                     ->action(Action::make('copyWebhookUrl')->label('Copiar URL')->action(function (EnrollmentWebhook $record): void {
                         $this->dispatch('copy-enrollment-webhook-url', url: app(EnrollmentWebhookSettings::class)->url($record));
                     }))->tooltip('Clique para copiar a URL completa'),
@@ -93,8 +93,9 @@ class ManageEnrollmentWebhooks extends Page implements HasTable
 
         return PaymentOfferMapping::where('school_id', $this->school()->id)->with('plan.course')
             ->when($search !== '', fn ($query) => $query->where(fn ($query) => $query->where('external_offer_id', 'like', '%'.$search.'%')
+                ->orWhere('external_product_id', 'like', '%'.$search.'%')
                 ->orWhereHas('plan', fn ($plan) => $plan->where('name', 'like', '%'.$search.'%')->orWhereHas('course', fn ($course) => $course->where('title', 'like', '%'.$search.'%')))))
-            ->orderBy('external_offer_id')->paginate(20, pageName: 'offersPage');
+            ->orderBy('external_offer_id')->orderBy('external_product_id')->orderBy('id')->paginate(20, pageName: 'offersPage');
     }
 
     public function addOfferAction(): Action
@@ -112,7 +113,7 @@ class ManageEnrollmentWebhooks extends Page implements HasTable
             ->fillForm(function (array $arguments): array {
                 $offer = $this->offer((int) ($arguments['id'] ?? 0));
 
-                return ['external_offer_id' => $offer->external_offer_id, 'course_id' => $offer->plan->course_id, 'plan_id' => $offer->plan_id];
+                return ['identification_strategy' => $offer->external_product_id === null ? 'offer_only' : 'product_offer', 'external_product_id' => $offer->external_product_id, 'external_offer_id' => $offer->external_offer_id, 'payment_platform' => $offer->payment_platform, 'course_id' => $offer->plan->course_id, 'plan_id' => $offer->plan_id];
             })
             ->action(function (array $data, array $arguments): void {
                 $offer = $this->offer((int) ($arguments['id'] ?? 0));
@@ -131,7 +132,14 @@ class ManageEnrollmentWebhooks extends Page implements HasTable
     private function offerSchema(): array
     {
         return [
-            TextInput::make('external_offer_id')->label('Código da oferta na plataforma de pagamento')->required()->maxLength(255),
+            TextInput::make('payment_platform')->label('Plataforma de pagamento')->placeholder('Ex.: Hotmart, Kiwify, Kavoo')->maxLength(255),
+            Select::make('identification_strategy')->label('Identificação comercial')->options(EnrollmentWebhook::IDENTIFICATION_STRATEGIES)->default('offer_only')->required()->live()
+                ->afterStateUpdated(fn ($set) => $set('external_product_id', null)),
+            TextInput::make('external_product_id')->label('ID do produto na plataforma de pagamento')->maxLength(255)->live(onBlur: true)
+                ->visible(fn (Get $get): bool => $get('identification_strategy') === 'product_offer')
+                ->required(fn (Get $get): bool => $get('identification_strategy') === 'product_offer'),
+            TextInput::make('external_offer_id')->label('ID da oferta na plataforma de pagamento')->required()->maxLength(255)->live(onBlur: true)
+                ->helperText(fn (Get $get): string => 'Identificação comercial do vínculo: '.($get('identification_strategy') === 'product_offer' ? ($get('external_product_id') ?: 'Produto').' + ' : '').($get('external_offer_id') ?: 'Oferta')),
             Select::make('course_id')->label('Curso')->options(fn (): array => Course::where('school_id', $this->school()->id)->publiclyVisible()->orderBy('title')->pluck('title', 'id')->all())
                 ->searchable()->required()->live()->afterStateUpdated(fn ($set) => $set('plan_id', null)),
             Select::make('plan_id')->label('Plano que será liberado')->options(fn (Get $get): array => Plan::where('school_id', $this->school()->id)

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class EnrollmentWebhookSettings
@@ -26,15 +27,15 @@ class EnrollmentWebhookSettings
         Validator::make(['name' => $name], ['name' => 'required|string|max:255'])->validate();
         $key = bin2hex(random_bytes(32));
         $webhook = new EnrollmentWebhook;
-        $webhook->forceFill(['school_id' => $school->id, 'name' => trim($name), 'key' => $key, 'key_hash' => hash('sha256', $key)])->save();
+        $webhook->forceFill(['school_id' => $school->id, 'name' => trim($name), 'key' => $key, 'key_hash' => hash('sha256', $key), 'identification_strategy' => 'product_offer'])->save();
 
         return $webhook;
     }
 
-    public function url(EnrollmentWebhook $webhook, bool $masked = false): string
+    public function url(EnrollmentWebhook $webhook): string
     {
         $this->authorize($webhook->school);
-        $path = route('api.enrollment-webhooks.store', ['key' => $masked ? str_repeat('•', 12) : $webhook->key], absolute: false);
+        $path = route('api.enrollment-webhooks.store', ['key' => $webhook->key], absolute: false);
         $root = rtrim((string) config('app.url'), '/');
 
         return $root.$path;
@@ -65,13 +66,18 @@ class EnrollmentWebhookSettings
         return $fields;
     }
 
-    public function save(EnrollmentWebhook $webhook, string $name, array $selection, string $sampleId): void
+    public function save(EnrollmentWebhook $webhook, string $name, array $selection, string $sampleId, ?string $strategy = null): void
     {
-        $this->change($webhook, function (EnrollmentWebhook $current) use ($name, $selection, $sampleId): void {
+        $this->change($webhook, function (EnrollmentWebhook $current) use ($name, $selection, $sampleId, $strategy): void {
+            $strategy ??= $current->identification_strategy;
+            Validator::make(['identification_strategy' => $strategy], ['identification_strategy' => ['required', Rule::in(array_keys(EnrollmentWebhook::IDENTIFICATION_STRATEGIES))]])->validate();
+            if ($current->identification_strategy !== $strategy && $current->enrollments()->exists()) {
+                throw ValidationException::withMessages(['mappingData.identification_strategy' => 'Este webhook já possui matrículas registradas. Para proteger o histórico de compras, a estratégia de identificação não pode ser alterada.']);
+            }
             Validator::make(['name' => $name], ['name' => 'required|string|max:255'])->validate();
             $fields = Cache::get($this->sampleKey($current, $sampleId), []);
             $mapping = [];
-            foreach ([...array_keys(EnrollmentWebhookPayload::FIELDS), 'external_reference'] as $field) {
+            foreach ([...array_keys(EnrollmentWebhookPayload::fields($strategy)), 'external_reference'] as $field) {
                 $id = $selection[$field] ?? null;
                 if ($field === 'external_reference' && blank($id)) {
                     continue;
@@ -81,12 +87,15 @@ class EnrollmentWebhookSettings
                 }
                 $mapping[$field] = $fields[$id]['segments'];
             }
+            if ($strategy === 'product_offer') {
+                app(EnrollmentWebhookPayload::class)->validateCommercialPaths($mapping);
+            }
             if (($current->mapping['external_reference'] ?? null) !== ($mapping['external_reference'] ?? null)
                 && ($current->enrollments()->exists() || EnrollmentWebhookPurchase::where('enrollment_webhook_id', $current->id)->exists())) {
                 throw ValidationException::withMessages(['mappingData.external_reference' => 'A estratégia de identificação não pode mudar após a primeira matrícula.']);
             }
-            $changed = $current->mapping !== $mapping;
-            $current->forceFill(['name' => trim($name), 'mapping' => $mapping, 'mapping_validated_at' => now(),
+            $changed = $current->mapping !== $mapping || $current->identification_strategy !== $strategy;
+            $current->forceFill(['name' => trim($name), 'mapping' => $mapping, 'identification_strategy' => $strategy, 'mapping_validated_at' => now(),
                 'enabled' => $changed ? false : $current->enabled, 'testing_until' => null])->save();
         });
     }
@@ -105,16 +114,19 @@ class EnrollmentWebhookSettings
 
         return (! app()->isProduction() || str_starts_with((string) config('app.url'), 'https://'))
             && $webhook->mapping_validated_at !== null && $webhook->mapping !== null && filled($webhook->key_hash)
-            && PaymentOfferMapping::where('school_id', $webhook->school_id)->whereHas('plan', fn ($query) => $query
-                ->where('school_id', $webhook->school_id)->where('status', 'active')
-                ->whereHas('course', fn ($course) => $course->where('school_id', $webhook->school_id)->publiclyVisible()))->exists();
+            && array_all(array_keys(EnrollmentWebhookPayload::fields($webhook->identification_strategy)), fn (string $field): bool => ! empty($webhook->mapping[$field]))
+            && PaymentOfferMapping::where('school_id', $webhook->school_id)
+                ->when($webhook->identification_strategy === 'product_offer', fn ($query) => $query->whereNotNull('external_product_id'), fn ($query) => $query->whereNull('external_product_id'))
+                ->whereHas('plan', fn ($query) => $query
+                    ->where('school_id', $webhook->school_id)->where('status', 'active')
+                    ->whereHas('course', fn ($course) => $course->where('school_id', $webhook->school_id)->publiclyVisible()))->exists();
     }
 
     public function activate(EnrollmentWebhook $webhook, bool $confirmed): void
     {
         $this->change($webhook, function (EnrollmentWebhook $current) use ($confirmed): void {
             if (! $confirmed || ! $this->canActivate($current)) {
-                throw ValidationException::withMessages(['activation' => 'Salve os quatro campos, valide uma amostra, vincule ao menos uma oferta disponível e confirme o envio exclusivo de compras aprovadas.']);
+                throw ValidationException::withMessages(['activation' => 'Salve os campos obrigatórios, valide uma amostra, vincule ao menos uma oferta disponível para esta estratégia e confirme o envio exclusivo de compras aprovadas.']);
             }
             $current->forceFill(['enabled' => true, 'testing_until' => null, 'activated_at' => now()])->save();
         });

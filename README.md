@@ -1,76 +1,59 @@
 # EduFlow
 
-Plataforma Laravel de páginas públicas de conversão educacional multi-escola, com materiais públicos ou liberados por cadastro, captação de leads e ofertas com checkout externo.
+Plataforma educacional multi-escola com páginas de conversão, captação de leads, área de membros, matrículas e emissão de certificados. A compra ocorre em checkout externo; a matrícula libera os conteúdos e certificados vinculados ao plano dentro do EduFlow.
 
-A [documentação](docs/README.md) reúne especificação atual, painel, design system, arquitetura e operação. O [relatório de pendências](docs/pendencias.md) distingue recursos ausentes, divergências e homologação ainda não comprovada. Revisão documental: 30/11/2026, considerando o diretório de trabalho atual.
+A [documentação](docs/README.md) descreve a implementação local revisada em **12/12/2026**. Consulte [pendências e divergências](docs/pendencias.md) para recursos ausentes e validações ainda necessárias.
 
 ## Ambiente local
 
-Use PHP 8.5 com GD/WebP, Composer, Node 22.13+ e MySQL ou MariaDB compatível. O projeto utiliza Laravel 13 e Filament 5; o requisito direto de PHP no Composer é `^8.3`. Consulte o [guia completo de ambiente local](docs/operacao/ambiente-local.md).
+Use PHP 8.5 com GD/WebP e FreeType, Composer, Node 22.13+ e MySQL/MariaDB. Laravel 13 e Filament 5 estão instalados; o requisito direto de PHP no Composer é ^8.3. Veja o [guia local](docs/operacao/ambiente-local.md).
+
+Em uma instalação nova, sem .env existente:
 
 ```sh
-composer install
+composer install --no-interaction
 npm ci
 cp .env.example .env
-php artisan key:generate
+php artisan key:generate --no-interaction
 ```
 
-Crie um banco vazio e configure `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME` e `DB_PASSWORD` no `.env`. Use `DB_SOCKET` se a conexão local exigir socket. Defina `APP_URL` para o endereço do Herd ou do servidor local.
+Configure a conexão DB_* e APP_URL no .env; crie um banco vazio e então execute:
 
 ```sh
-php artisan migrate
-php artisan db:seed
+php artisan migrate --no-interaction
+php artisan db:seed --no-interaction
 npm run build
 php artisan eduflow:admin seu-email@exemplo.com --name="Seu nome"
 ```
 
-O último comando solicita uma senha de pelo menos 12 caracteres, com letras e números. Não há senha de administrador nos seeds. O piloto CR Cursos é criado em rascunho, com planos inativos e sem links ou mídias fictícias publicados.
+O comando de administrador solicita senha de pelo menos 12 caracteres, com letras e números. O seed padrão cria o piloto CR Cursos em rascunho, com planos inativos, sem administrador nem links de compra fictícios.
 
-Acesse `/admin`. Para desenvolvimento, use `composer run dev` ou execute `npm run dev` com o Herd atendendo a aplicação.
+Acesse /admin. Com Herd atendendo PHP, use npm run dev; composer run dev também está disponível.
 
-## Deploy
+## Operação atual
 
-O [guia de deploy no Laravel Cloud](docs/operacao/deploy.md) cobre o primeiro ambiente, a configuração por escola, as atualizações e a recuperação. O procedimento documentado não comprova que produção esteja implantada.
+- Escolas têm identidade, administradores, armazenamento R2 e integrações próprios. Selecione a escola no topo do painel.
+- Cursos oferecem apresentação/vitrine, cadastro gratuito, apostilas por imagens, vídeos YouTube/Vimeo, planos e certificados.
+- O cadastro gratuito usa nome e WhatsApp e libera somente materiais reservados. O login do aluno usa e-mail ou WhatsApp e senha, em /{escola}/login.
+- Conteúdos pagos são vinculados a planos; matrículas ativas acumulam direitos. O painel permite matrícula manual, revogação e reenvio de acesso.
+- Em Escolas → Integrações, configure SMTP, Chait e token da API de matrícula. Webhooks de matrícula têm teste de JSON, mapeamento de campos e cadastro de ofertas externas.
+- POST /api/v1/enrollments recebe matrículas autenticadas por token; POST /api/v1/webhooks/enrollment/{key} processa uma ou várias ofertas mapeadas. Esses endpoints não processam o pagamento.
+- Planos podem apresentar upsell antes da saída para checkout. O preço e a entrega devem corresponder à plataforma externa.
+- Certificados podem usar modelo padrão da escola ou personalizado. O aluno confere nome, CPF opcional e datas, emite PNG e baixa o documento. O QR leva à verificação pública.
+- O painel lista certificados emitidos e permite desativar/reativar o mesmo documento. A emissão não exige prova ou progresso pedagógico.
 
-## Operação
+Configure R2 e teste a conexão antes de enviar mídias ou publicar. Há URL pública opcional para imagens: arquivos acessíveis por ela podem continuar disponíveis por link direto. A área de membros autoriza suas rotas de mídia; modelos de emissão e documentos definitivos são criptografados no storage.
 
-- Superadministradores gerenciam escolas, contas e vínculos. Administradores de escola operam somente as escolas autorizadas.
-- Se houver mais de uma escola, selecione o contexto no topo do painel antes de operar os cursos.
-- No editor do curso, gerencie apostilas, aulas, certificados e planos. Importações exibem prévia antes de gravar; todos os novos itens importados começam em rascunho.
-- Nas listas de conteúdos, selecione itens para publicar em lote. Para arrastar conteúdos, filtre primeiro o módulo; as setas movem cada item dentro do seu grupo.
-- A prévia autenticada permite conferir as variantes visuais e mantém as compras desabilitadas.
-- Configure a captação para reservar materiais após cadastro de nome e WhatsApp. O modo híbrido mantém as ofertas visíveis antes do cadastro; conteúdo pago continua com entrega externa.
-- Consulte e exporte leads da escola no painel. A abertura do WhatsApp fica disponível para quem autorizou contato comercial.
-- Configure aviso/consentimento e Pixel Meta na escola, com override opcional no curso. Há eventos internos, indicadores e UTMs. O envio de `Lead` pela API de Conversões depende do token correspondente e de um worker de fila.
-- Cadastre o link HTTPS e as condições de entrega de cada plano. O botão público passa pela rota de saída, preservando parâmetros do checkout e acrescentando UTMs permitidas quando autorizado, sem integração de pagamentos.
-- Revise preços e entrega na plataforma externa antes de publicar. Cópias exigem revisão comercial explícita.
+Mantenha worker de fila e agendador ativos para avisos de matrícula, recuperação de senha, Meta quando configurada, reconciliação Chait e limpeza de órfãos. Preserve banco, APP_KEY e objetos R2 nos backups.
 
-Cada escola usa um bucket privado próprio no Cloudflare R2. Em **Escolas → Armazenamento**, cadastre um token S3 de leitura e escrita limitado ao bucket, teste a conexão e salve. Configure o CORS na conta Cloudflare conforme a orientação do painel. Uploads e novas publicações de cursos exigem uma configuração validada.
-
-O EduFlow autoriza e entrega PDFs e apostilas visuais por imagens pelas rotas do leitor. A última página fica em `localStorage`, por escola, curso, documento e versão. Para recuperar mídias legadas após o corte ou a troca de bucket, copie os objetos mantendo as chaves cadastradas ou faça o reenvio pelo painel.
-
-Uploads: até 20 PDFs por lote, 20 MB por PDF e 5 MB por imagem. Os limites ficam em `config/eduflow.php`; o PHP e o servidor HTTP também devem aceitar esses tamanhos. O upload temporário do Livewire aceita até 20 MB por arquivo.
-
-Execute o agendador para limpar arquivos órfãos dos buckets vigentes após 24 horas:
-
-```sh
-php artisan schedule:work
-php artisan eduflow:prune-files --dry-run
-```
-
-Antes de implantar, configure HTTPS e o agendador. Preserve a chave de criptografia da aplicação junto à estratégia de backup e restauração do banco. Cada escola gerencia o backup e a restauração dos objetos do próprio bucket.
-
-## Verificação
+## Verificação e publicação
 
 ```sh
 php artisan test --compact
-npm run build
 npm run test:js
-vendor/bin/pint --dirty --format agent
+npm run build
 ```
 
-A suíte usa SQLite em memória e arquivos isolados. Homologar também leitura, zoom, retomada, cadastro, vídeos e barras fixas em Android, iPhone e navegador interno do WhatsApp. As limitações atuais dos controles do leitor estão no relatório de pendências. Execute Pint quando houver alterações PHP.
+Execute vendor/bin/pint --dirty --format agent quando modificar PHP. A revisão documental não executou essas suítes nem alterou código, lógica, dependências ou banco.
 
-## Limites atuais
-
-Consentimento configurável, eventos internos, indicadores, UTMs, captação e layouts manuais já têm implementação. Distribuição automática A/B e atribuição de compras externas não estão implementadas. Não há área de aluno, matrículas, checkout interno, confirmação de pagamento ou emissão de certificados. Configuração externa e situação de produção precisam ser verificadas no ambiente correspondente.
+Veja [deploy e recuperação](docs/operacao/deploy.md). Produção, entrega SMTP/Chait/Meta, checkout real, QR em impressão e aparelhos reais precisam de homologação no ambiente correspondente.

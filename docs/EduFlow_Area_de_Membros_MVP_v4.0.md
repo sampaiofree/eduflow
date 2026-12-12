@@ -1,4 +1,11 @@
 # EduFlow — Área de membros
+
+> **Revisão de implementação — 12/12/2026: Área de membros implementada.** Há guard student separado, login e recuperação por código, troca inicial de senha, Meus Cursos, união dos direitos por plano, mídia paga, matrícula manual/API, SMTP e Chait. Webhooks de múltiplas ofertas e reprocessamento também existem.
+>
+> A situação da seção 2 registra uma inspeção anterior e não o estado atual. Código local: app/Services/EnrollmentWriter.php, app/Services/CourseAccess.php e app/Http/Controllers/StudentAccessController.php. As propostas e critérios abaixo permanecem como histórico de requisitos; não são uma lista de trabalho ausente. Consulte a [especificação atual](produto/especificacao.md), o [painel](produto/painel-administrativo.md), a [arquitetura](tecnico/arquitetura.md) e as [pendências](pendencias.md). Esta revisão é estática, sem execução de testes ou validação de produção.
+
+## Planejamento original preservado
+
 ## Anexo funcional e técnico v4.0 | MVP
 
 **Data:** 08/12/2026  

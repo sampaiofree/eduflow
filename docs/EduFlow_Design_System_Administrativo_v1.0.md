@@ -2,7 +2,7 @@
 
 **Versão:** 1.0 · **Data:** 10/12/2026  
 **Destinatário:** desenvolvedor frontend/backend do EduFlow  
-**Status:** direção visual aprovada pelo responsável do produto; tokens, dimensões e detalhamentos técnicos propostos para implementação.  
+**Status em 12/12/2026:** tema compartilhado implementado em resources/css/filament/admin/theme.css e registrado no AdminPanelProvider; azul primário #004DDA, sidebar #0F233B, modo claro padrão e largura de sidebar 16rem. Os critérios visuais abaixo preservam a direção aprovada e ainda exigem homologação em telas reais.  
 **Escopo:** exclusivamente painel administrativo `/admin`.
 
 ## 1. Objetivo e precedência
@@ -11,9 +11,9 @@ Padronizar o painel administrativo com o visual das referências de Webhooks e C
 
 O padrão deve ser utilizado em todas as telas administrativas existentes e futuras, sem reconstruir a aplicação nem substituir o Filament. A prioridade continua sendo produtividade, baixo custo de manutenção e reaproveitamento dos componentes nativos.
 
-Este documento complementa `EduFlow_Anexo_Painel_Administrativo_v3.1.md`. No ponto exclusivamente visual, substitui a orientação anterior de manter o tema padrão sem personalização: passa a ser permitido um tema administrativo compartilhado e limitado. Não altera os requisitos de negócio, permissões, menus ou funcionalidades aprovados nos documentos funcionais.
+Este documento complementa o [guia atual do painel](produto/painel-administrativo.md). No ponto exclusivamente visual, substitui a orientação anterior de manter o tema padrão sem personalização: passa a ser permitido um tema administrativo compartilhado e limitado. Não altera os requisitos de negócio, permissões, menus ou funcionalidades aprovados nos documentos funcionais.
 
-O `EduFlow_Design_System_v1.0.md` continua aplicável ao ambiente público. Não aplicar o tema administrativo nas páginas comerciais, área de estudos ou login de aluno.
+O [design system público atual](produto/design-system.md) continua aplicável ao ambiente público. Não aplicar o tema administrativo nas páginas comerciais, área de estudos ou login de aluno.
 
 ### Referências visuais
 
@@ -339,6 +339,10 @@ Aprovação visual: direção SaaS clara com sidebar azul-marinho, azul nas aç�
 
 Valores HEX, Inter no admin, escala tipográfica, dimensões, breakpoints, estados de foco e organização CSS são decisões técnicas propostas nesta documentação para padronizar os mockups. Podem ser ajustadas após homologação em telas reais, mantendo a direção visual. A associação da oferta à origem do webhook é uma ressalva funcional que precisa ser validada no planejamento técnico correspondente.
 
-O presente documento não constitui auditoria atual do código, implementação do tema, validação de segurança ou execução de testes. Não foram alterados arquivos do GitHub. A documentação não autoriza novos módulos, funcionalidades comerciais ou alterações de banco por si só.
+Nesta revisão, a presença do tema e das telas de webhooks/ofertas foi conferida nos arquivos locais. Isso não comprova homologação visual, segurança ou execução de testes. A revisão alterou apenas documentação. A documentação não autoriza novos módulos, funcionalidades comerciais ou alterações de banco por si só.
 
 **Regra final:** reproduzir a linguagem visual das referências, não copiar cada pixel. O painel deve permanecer simples de desenvolver, simples de operar e consistente em todas as escolas.
+
+## Estado funcional conferido em 12/12/2026
+
+Múltiplos webhooks, teste/mapeamento e cadastro de ofertas são implementados no contexto da escola. O campo plataforma da oferta é informativo; a resolução atual do código é única por escola, sem associação obrigatória ao webhook de origem. Matrículas no detalhe de Leads e Certificados emitidos são recursos reais, conforme o guia atual, mesmo quando não aparecem nas referências iniciais. As imagens citadas neste anexo são referências de planejamento; sua disponibilidade não foi usada como prova de implementação.

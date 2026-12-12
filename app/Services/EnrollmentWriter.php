@@ -51,7 +51,7 @@ class EnrollmentWriter
     /** @return array{purchase_id: int, status: string, processing_status: string, created: bool, results: array, enrollment_id: ?int} */
     public function createFromWebhook(EnrollmentWebhook $webhook, #[SensitiveParameter] string $keyHash, #[SensitiveParameter] string $json): array
     {
-        $data = app(EnrollmentWebhookPayload::class)->interpret($json, $webhook->mapping ?? []);
+        $data = app(EnrollmentWebhookPayload::class)->interpret($json, $webhook->mapping ?? [], $webhook->identification_strategy);
 
         return $this->processWebhookPurchase($webhook, $keyHash, $data);
     }
@@ -62,7 +62,7 @@ class EnrollmentWriter
         $purchase = EnrollmentWebhookPurchase::where('school_id', $webhook->school_id)
             ->where('enrollment_webhook_id', $webhook->id)->findOrFail($purchaseId);
 
-        return $this->processWebhookPurchase($webhook, $webhook->key_hash, $purchase->data);
+        return $this->processWebhookPurchase($webhook, $webhook->key_hash, array_replace($purchase->data, ['identification_strategy' => $purchase->identification_strategy]));
     }
 
     private function processWebhookPurchase(EnrollmentWebhook $webhook, string $keyHash, #[SensitiveParameter] array $data): array
@@ -76,11 +76,22 @@ class EnrollmentWriter
             $current = EnrollmentWebhook::where('school_id', $webhook->school_id)->lockForUpdate()->find($webhook->id);
             abort_unless($school && $current && hash_equals($current->key_hash, $keyHash), 401, 'Credencial inválida.');
             abort_unless($current->enabled && ! $current->isTesting(), 422, 'Integração desativada.');
+            $strategy = $data['identification_strategy'] ?? 'offer_only';
+            $compound = $strategy === 'product_offer';
             $codes = $data['external_offer_ids'];
             sort($codes, SORT_STRING);
-            $purchaseReference = hash('sha256', json_encode(isset($data['external_reference'])
+            $items = $compound ? $data['commercial_items'] : array_map(fn (string $code): array => ['product_id' => null, 'offer_id' => $code], $data['external_offer_ids']);
+            $purchaseIdentity = isset($data['external_reference'])
                 ? ['transaction', $data['external_reference']]
-                : ['offers', $codes, $this->access->whatsapp($data['whatsapp'])], JSON_THROW_ON_ERROR));
+                : ['offers', $codes, $this->access->whatsapp($data['whatsapp'])];
+            if ($compound) {
+                $sortedItems = $items;
+                usort($sortedItems, fn (array $left, array $right): int => strcmp(json_encode($left, JSON_THROW_ON_ERROR), json_encode($right, JSON_THROW_ON_ERROR)));
+                $purchaseIdentity = ['product_offer', isset($data['external_reference'])
+                    ? ['transaction', $data['external_reference']]
+                    : ['items', $sortedItems, $this->access->whatsapp($data['whatsapp'])]];
+            }
+            $purchaseReference = hash('sha256', json_encode($purchaseIdentity, JSON_THROW_ON_ERROR));
             $purchase = EnrollmentWebhookPurchase::where('school_id', $school->id)->where('enrollment_webhook_id', $current->id)
                 ->where('reference', $purchaseReference)->lockForUpdate()->first();
             if ($purchase) {
@@ -88,14 +99,26 @@ class EnrollmentWriter
                 abort_unless($previous['name'] === $data['name'] && Str::lower(trim($previous['email'])) === Str::lower(trim($data['email']))
                     && $this->access->whatsapp($previous['whatsapp']) === $this->access->whatsapp($data['whatsapp']), 409, 'Referência já utilizada com dados diferentes.');
                 $data['external_offer_ids'] = array_values(array_unique([...$previous['external_offer_ids'], ...$data['external_offer_ids']], SORT_STRING));
+                if ($compound) {
+                    $mergedItems = [];
+                    foreach ([...$previous['commercial_items'], ...$items] as $item) {
+                        $mergedItems[json_encode($item, JSON_THROW_ON_ERROR)] = $item;
+                    }
+                    $items = $data['commercial_items'] = array_values($mergedItems);
+                } else {
+                    $items = array_map(fn (string $code): array => ['product_id' => null, 'offer_id' => $code], $data['external_offer_ids']);
+                }
             } else {
                 $purchase = new EnrollmentWebhookPurchase;
-                $purchase->forceFill(['school_id' => $school->id, 'enrollment_webhook_id' => $current->id, 'reference' => $purchaseReference]);
+                $purchase->forceFill(['school_id' => $school->id, 'enrollment_webhook_id' => $current->id, 'reference' => $purchaseReference, 'identification_strategy' => $strategy]);
             }
             $results = [];
             $createdEnrollments = [];
             $password = null;
-            foreach ($data['external_offer_ids'] as $code) {
+            foreach ($items as $item) {
+                $code = $item['offer_id'];
+                $product = $item['product_id'];
+                $identity = ['offer_id' => $code, ...($compound ? ['product_id' => $product] : [])];
                 $source = 'payment_webhook_'.$current->id;
                 $legacyReference = isset($data['external_reference'])
                     ? 'tx_v1_'.hash('sha256', $data['external_reference'])
@@ -103,18 +126,24 @@ class EnrollmentWriter
                 $reference = isset($data['external_reference'])
                     ? 'tx_v2_'.hash('sha256', json_encode([$school->id, $current->id, $data['external_reference'], $code], JSON_THROW_ON_ERROR))
                     : $legacyReference;
+                if ($compound) {
+                    $reference = 'product_v1_'.hash('sha256', json_encode([$school->id, $current->id,
+                        isset($data['external_reference']) ? ['transaction', $data['external_reference']] : ['whatsapp', $this->access->whatsapp($data['whatsapp'])],
+                        $product, $code], JSON_THROW_ON_ERROR));
+                }
                 $existing = Enrollment::where('school_id', $school->id)->where('source', $source)
-                    ->whereIn('external_reference', [$reference, $legacyReference])->where('external_offer_id', $code)->lockForUpdate()->first();
+                    ->whereIn('external_reference', $compound ? [$reference] : [$reference, $legacyReference])
+                    ->where('external_product_id', $product)->where('external_offer_id', $code)->lockForUpdate()->first();
                 if ($existing) {
                     $reference = $existing->external_reference;
                     $planId = $existing->plan_id;
                     $courseId = $existing->course_id;
                 } else {
-                    $offer = PaymentOfferMapping::where('school_id', $school->id)->where('external_offer_id', $code)->sharedLock()->first();
+                    $offer = PaymentOfferMapping::where('school_id', $school->id)->where('external_product_id', $product)->where('external_offer_id', $code)->sharedLock()->first();
                     $plan = $offer ? Plan::where('school_id', $school->id)->where('status', 'active')->whereHas('course', fn ($query) => $query
                         ->where('school_id', $school->id)->publiclyVisible())->find($offer->plan_id) : null;
                     if (! $plan) {
-                        $results[] = ['offer_id' => $code, 'status' => 'pending', 'reason' => $offer ? 'Plano indisponível.' : 'Oferta não vinculada.'];
+                        $results[] = [...$identity, 'status' => 'pending', 'reason' => $offer ? 'Plano indisponível.' : 'Oferta não vinculada.'];
 
                         continue;
                     }
@@ -123,14 +152,14 @@ class EnrollmentWriter
                 }
                 try {
                     [$enrollment, $newPassword, $created] = $this->store($school, array_replace($data, [
-                        'external_offer_id' => $code, 'source' => $source, 'external_reference' => $reference, 'plan_id' => $planId, 'course_id' => $courseId,
+                        'external_product_id' => $product, 'external_offer_id' => $code, 'source' => $source, 'external_reference' => $reference, 'plan_id' => $planId, 'course_id' => $courseId,
                     ]), webhook: $current);
                 } catch (ValidationException $exception) {
-                    $results[] = ['offer_id' => $code, 'status' => 'pending', 'reason' => $exception->validator->errors()->first()];
+                    $results[] = [...$identity, 'status' => 'pending', 'reason' => $exception->validator->errors()->first()];
 
                     continue;
                 }
-                $results[] = ['offer_id' => $code, 'enrollment_id' => $enrollment->id, 'status' => $enrollment->status, 'created' => $created];
+                $results[] = [...$identity, 'enrollment_id' => $enrollment->id, 'status' => $enrollment->status, 'created' => $created];
                 if ($created) {
                     $createdEnrollments[] = $enrollment;
                     $password ??= $newPassword;
@@ -182,7 +211,7 @@ class EnrollmentWriter
                 'source' => ['required', 'string', 'max:64', 'regex:/\A[a-z0-9][a-z0-9_-]*\z/', Rule::notIn(['manual'])],
                 'external_reference' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'],
             ] : []),
-            ...($webhook !== null ? ['external_offer_id' => 'required|string|max:255'] : []),
+            ...($webhook !== null ? ['external_offer_id' => 'required|string|max:255', 'external_product_id' => 'nullable|string|max:255'] : []),
         ])->validate();
         $whatsapp = $this->access->whatsapp($data['whatsapp']);
         $email = Str::lower(trim($data['email']));
@@ -196,6 +225,7 @@ class EnrollmentWriter
         $fingerprint = $reference === null ? null : hash_hmac('sha256', json_encode([
             $source, $reference, $name, $email, $whatsapp, (int) $data['course_id'], (int) $data['plan_id'],
             ...($webhook !== null ? [$data['external_offer_id']] : []),
+            ...($webhook !== null && isset($data['external_product_id']) ? [$data['external_product_id']] : []),
         ], JSON_THROW_ON_ERROR), config('app.key'));
 
         return DB::transaction(function () use ($school, $data, $name, $email, $whatsapp, $contact, $tokenHash, $source, $reference, $fingerprint, $webhook): array {
@@ -257,7 +287,7 @@ class EnrollmentWriter
                 'school_id' => $school->id, 'lead_id' => $lead->id, 'course_id' => $course->id, 'plan_id' => $plan->id,
                 'source' => $source, 'external_reference' => $reference, 'external_payload_hash' => $fingerprint,
                 'delivery' => $this->pendingDelivery(),
-                ...($webhook !== null ? ['enrollment_webhook_id' => $webhook->id, 'external_offer_id' => $data['external_offer_id']] : []),
+                ...($webhook !== null ? ['enrollment_webhook_id' => $webhook->id, 'external_product_id' => $data['external_product_id'] ?? null, 'external_offer_id' => $data['external_offer_id']] : []),
             ])->save();
 
             if ($webhook === null) {

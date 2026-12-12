@@ -52,13 +52,14 @@
                         <div class="space-y-2 rounded-lg bg-gray-50 p-4 text-sm dark:bg-gray-900">
                             <p class="font-medium">Prévia da interpretação</p>
                             @foreach ($preview as $label => $sample)<p>{{ $label }}: {{ $sample }}</p>@endforeach
+                            @if ($commercialError)<p role="alert" class="text-danger-600 dark:text-danger-400">{{ $commercialError }}</p>@endif
                             <p class="font-medium">Ofertas identificadas: {{ count($destinations) }}</p>
                             <div class="overflow-x-auto">
                                 <table class="w-full text-left text-sm">
-                                    <thead><tr><th class="p-2">Oferta</th><th class="p-2">Curso</th><th class="p-2">Plano</th><th class="p-2">Situação</th></tr></thead>
+                                    <thead><tr><th class="p-2">Produto</th><th class="p-2">Oferta</th><th class="p-2">Curso</th><th class="p-2">Plano</th><th class="p-2">Situação</th></tr></thead>
                                     <tbody>
                                         @foreach ($destinations as $destination)
-                                            <tr><td class="p-2">{{ $destination['offer'] }}</td><td class="p-2">{{ $destination['course'] ?? '—' }}</td><td class="p-2">{{ $destination['plan'] ?? '—' }}</td><td class="p-2">{{ $destination['status'] }}</td></tr>
+                                            <tr><td class="p-2">{{ $destination['product'] ?? '—' }}</td><td class="p-2">{{ $destination['offer'] }}</td><td class="p-2">{{ $destination['course'] ?? '—' }}</td><td class="p-2">{{ $destination['plan'] ?? '—' }}</td><td class="p-2">{{ $destination['status'] }}</td></tr>
                                         @endforeach
                                     </tbody>
                                 </table>
@@ -74,13 +75,14 @@
             <x-filament::section heading="Recebimento de compras">
                 <div class="space-y-4">
                     @if ($diagnostic)<p class="text-sm" role="status">Último resultado: {{ $diagnostic['result'] }} — {{ $diagnostic['at'] }}</p>@endif
-                    <p class="text-sm text-gray-600 dark:text-gray-400">Cadastre os códigos em Ofertas vinculadas. A plataforma não precisa enviar IDs de curso ou plano. Homologue a integração com uma compra controlada antes de iniciar as vendas.</p>
+                    <p class="text-sm text-gray-600 dark:text-gray-400">Cadastre os identificadores em Ofertas vinculadas. A plataforma não precisa enviar IDs de curso ou plano. Homologue a integração com uma compra controlada antes de iniciar as vendas.</p>
                     <div class="flex flex-wrap gap-3">{{ $this->activateAction }} {{ $this->disableAction }}</div>
                     @foreach ($purchases as $purchase)
                         <div wire:key="purchase-{{ $purchase->id }}" class="space-y-2 rounded-lg bg-gray-50 p-4 text-sm dark:bg-gray-900">
+                            <p>Estratégia original: {{ \App\Models\EnrollmentWebhook::IDENTIFICATION_STRATEGIES[$purchase->identification_strategy] }}</p>
                             <p class="font-medium">Compra #{{ $purchase->id }} — {{ $purchase->status === 'partial' ? 'Parcial' : 'Pendente' }} — {{ $purchase->created_at->format('d/m/Y H:i') }}</p>
                             @foreach ($purchase->results as $result)
-                                <p>Oferta {{ $result['offer_id'] }}: {{ $result['reason'] ?? ('Matrícula #'.$result['enrollment_id'].' — '.$result['status']) }}</p>
+                                <p>@if (isset($result['product_id']))Produto {{ $result['product_id'] }} + @endif Oferta {{ $result['offer_id'] }}: {{ $result['reason'] ?? ('Matrícula #'.$result['enrollment_id'].' — '.$result['status']) }}</p>
                             @endforeach
                             <x-filament::button color="gray" :disabled="! $webhook->enabled" wire:click="retryPurchase({{ $purchase->id }})" wire:loading.attr="disabled">Reprocessar pendências</x-filament::button>
                         </div>

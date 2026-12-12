@@ -72,7 +72,7 @@ class EnrollmentWebhookController extends Controller
                 });
             }, 3);
         } catch (ValidationException $exception) {
-            $this->diagnoseFailure($webhook, isset($exception->errors()['external_offer_id']) ? 'Oferta não vinculada ou inválida' : 'Dados inválidos');
+            $this->diagnoseFailure($webhook, isset($exception->errors()['external_offer_id']) || isset($exception->errors()['external_product_id']) ? 'Identificação comercial ausente ou inválida' : 'Dados inválidos');
 
             return $this->respond(['message' => $exception->validator->errors()->first(), 'errors' => $exception->errors()], 422);
         } catch (HttpExceptionInterface $exception) {

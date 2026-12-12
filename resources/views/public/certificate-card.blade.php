@@ -1,5 +1,5 @@
 @php($sideBySide = $certificateVariant === 'lado-a-lado')
-<article class="min-w-0" data-certificate-layout="{{ $certificateVariant }}">
+<article class="min-w-0 {{ $memberStudy ? 'student-panel' : '' }}" data-certificate-layout="{{ $certificateVariant }}">
     <header class="mb-4 flex items-start gap-3">
         @unless($sideBySide)
             <div class="content-icon" aria-hidden="true"><i data-lucide="award"></i></div>

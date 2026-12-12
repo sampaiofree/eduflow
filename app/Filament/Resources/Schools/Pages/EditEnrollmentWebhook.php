@@ -70,9 +70,23 @@ class EditEnrollmentWebhook extends Page
 
     public function mappingForm(Schema $schema): Schema
     {
-        $components = [];
-        foreach (EnrollmentWebhookPayload::FIELDS as $field => $label) {
-            $components[] = $this->fieldSelect($field, $label)->required();
+        $components = [Section::make('Identificação comercial')->schema([
+            Select::make('identification_strategy')->label('Estratégia de identificação')
+                ->options(EnrollmentWebhook::IDENTIFICATION_STRATEGIES)->required()->live()
+                ->disabled(fn (): bool => $this->webhook()->enrollments()->exists())->dehydrated()
+                ->helperText(fn (): string => $this->webhook()->enrollments()->exists()
+                    ? 'Este webhook já possui matrículas registradas. Para proteger o histórico de compras, a estratégia de identificação não pode ser alterada. Crie um novo webhook e evite enviar a mesma compra aos dois endpoints.'
+                    : 'Produto + oferta é recomendado para novas integrações. Cada estratégia utiliza somente os vínculos correspondentes.'),
+        ])];
+        foreach (EnrollmentWebhookPayload::fields('product_offer') as $field => $label) {
+            $select = $this->fieldSelect($field, $label);
+            if ($field === 'external_product_id') {
+                $select->visible(fn (): bool => ($this->mappingData['identification_strategy'] ?? null) === 'product_offer')
+                    ->required(fn (): bool => ($this->mappingData['identification_strategy'] ?? null) === 'product_offer');
+            } else {
+                $select->required();
+            }
+            $components[] = $select;
         }
         $components[] = Section::make('Opções avançadas')->collapsible()->collapsed()->schema([
             $this->fieldSelect('external_reference', 'Identificador da transação (opcional)')
@@ -122,7 +136,8 @@ class EditEnrollmentWebhook extends Page
         if ($this->fields === [] && $this->mappingData === $this->selection($webhook->mapping ?? []) && $webhook->mapping_validated_at) {
             $settings->rename($webhook, $this->name);
         } else {
-            $settings->save($webhook, $this->name, $this->mappingForm->getState(), $this->sampleId);
+            $selection = $this->mappingForm->getState();
+            $settings->save($webhook, $this->name, $selection, $this->sampleId, $selection['identification_strategy'] ?? $webhook->identification_strategy);
         }
         Notification::make()->title('Webhook salvo')->body('Ative o recebimento após conferir os vínculos de ofertas.')->success()->send();
     }
@@ -175,25 +190,32 @@ class EditEnrollmentWebhook extends Page
     protected function getViewData(): array
     {
         $webhook = $this->webhook();
+        $strategy = $this->mappingData['identification_strategy'] ?? $webhook->identification_strategy;
         $preview = [];
-        foreach (EnrollmentWebhookPayload::FIELDS as $field => $label) {
+        foreach (EnrollmentWebhookPayload::fields($strategy) as $field => $label) {
             $preview[$label] = $this->fields[$this->mappingData[$field] ?? '']['samples'][$field] ?? 'Selecione um campo';
         }
         $preview['Identificador da transação'] = $this->fields[$this->mappingData['external_reference'] ?? '']['samples']['external_reference'] ?? 'Não configurado';
-        $offers = $this->fields[$this->mappingData['external_offer_id'] ?? '']['offers'] ?? [];
+        $commercialError = null;
+        try {
+            $offers = app(EnrollmentWebhookPayload::class)->commercialSamples($this->fields, $this->mappingData, $strategy);
+        } catch (ValidationException $exception) {
+            $offers = [];
+            $commercialError = $exception->validator->errors()->first();
+        }
         $mappings = $offers === [] ? collect() : PaymentOfferMapping::where('school_id', $webhook->school_id)->with('plan.course')->get()
-            ->keyBy(fn (PaymentOfferMapping $offer): string => app(EnrollmentWebhookPayload::class)->offerHash($offer->external_offer_id));
+            ->keyBy(fn (PaymentOfferMapping $offer): string => app(EnrollmentWebhookPayload::class)->identityHash($offer->external_product_id, $offer->external_offer_id));
         $destinations = [];
         foreach ($offers as $hash => $sample) {
             $destination = $mappings->get($hash);
             $available = $destination && $destination->plan->school_id === $webhook->school_id && $destination->plan->status === 'active'
                 && $destination->plan->course->school_id === $webhook->school_id
                 && $destination->plan->course->status === 'published';
-            $destinations[] = ['offer' => $sample, 'course' => $destination?->plan?->course?->title,
+            $destinations[] = ['product' => $sample['product'], 'offer' => $sample['offer'], 'course' => $destination?->plan?->course?->title,
                 'plan' => $destination?->plan?->name, 'status' => $available ? 'Vinculada' : ($destination ? 'Indisponível' : 'Não vinculada')];
         }
 
-        return ['webhook' => $webhook, 'diagnostic' => app(EnrollmentWebhookSettings::class)->diagnostics($webhook), 'preview' => $preview, 'destinations' => $destinations,
+        return ['webhook' => $webhook, 'commercialError' => $commercialError, 'diagnostic' => app(EnrollmentWebhookSettings::class)->diagnostics($webhook), 'preview' => $preview, 'destinations' => $destinations,
             'purchases' => EnrollmentWebhookPurchase::where('school_id', $webhook->school_id)->where('enrollment_webhook_id', $webhook->id)
                 ->whereIn('status', ['partial', 'pending'])->latest('id')->limit(25)->get(),
             'backUrl' => SchoolResource::getUrl('webhooks', ['record' => $webhook->school_id])];
@@ -230,16 +252,19 @@ class EditEnrollmentWebhook extends Page
     private function suggestMapping(): void
     {
         $selection = $this->selection($this->webhook()->mapping ?? []);
-        $known = ['name' => ['name', 'nome', 'full_name'], 'email' => ['email', 'e-mail'], 'whatsapp' => ['whatsapp', 'phone', 'mobile', 'telefone'], 'external_offer_id' => ['code', 'offer_code', 'offer_id', 'codigo']];
+        $selection['identification_strategy'] = $this->mappingData['identification_strategy'] ?? $selection['identification_strategy'];
+        $known = ['name' => ['name', 'nome', 'full_name'], 'email' => ['email', 'e-mail'], 'whatsapp' => ['whatsapp', 'phone', 'mobile', 'telefone'], 'external_offer_id' => ['offer_id', 'offer_code', 'code', 'codigo'], 'external_product_id' => ['product_id', 'product_code', 'produto_id']];
         foreach ($known as $field => $names) {
             if (isset($selection[$field], $this->fields[$selection[$field]])) {
                 continue;
             }
-            foreach ($this->fields as $id => $entry) {
-                $last = end($entry['segments']);
-                if ($entry['valid'][$field] && is_string($last) && in_array(Str::lower($last), $names, true)) {
-                    $selection[$field] = $id;
-                    break;
+            foreach ($names as $name) {
+                foreach ($this->fields as $id => $entry) {
+                    $last = end($entry['segments']);
+                    if ($entry['valid'][$field] && is_string($last) && Str::lower($last) === $name) {
+                        $selection[$field] = $id;
+                        break 2;
+                    }
                 }
             }
         }
@@ -249,11 +274,11 @@ class EditEnrollmentWebhook extends Page
     private function selection(array $mapping): array
     {
         $selection = [];
-        foreach ([...array_keys(EnrollmentWebhookPayload::FIELDS), 'external_reference'] as $field) {
+        foreach ([...array_keys(EnrollmentWebhookPayload::fields('product_offer')), 'external_reference'] as $field) {
             $selection[$field] = isset($mapping[$field]) ? $this->pathId($mapping[$field]) : null;
         }
 
-        return $selection;
+        return $selection + ['identification_strategy' => $this->webhook()->identification_strategy];
     }
 
     private function pathId(array $segments): string

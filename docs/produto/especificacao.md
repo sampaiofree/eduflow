@@ -1,142 +1,114 @@
 # Especificação atual do produto
 
-**Revisão:** 30/11/2026. **Base:** implementação local. Consulte também [painel](painel-administrativo.md), [design system](design-system.md) e [pendências](../pendencias.md).
+**Revisão:** 12/12/2026. **Base:** código local, migrations, configurações, rotas registradas e testes escritos. [Painel](painel-administrativo.md) · [Arquitetura](../tecnico/arquitetura.md) · [Pendências](../pendencias.md).
 
-## 1. Objetivo e limites
+## 1. Produto e limites
 
-O EduFlow é uma plataforma de páginas de conversão educacional multi-escola. O visitante chega por anúncio, WhatsApp ou link, explora materiais, pode cadastrar nome e WhatsApp para liberar materiais adicionais e encontra planos com compra externa.
+O EduFlow reúne aquisição de leads, venda por checkout externo e entrega educacional em área de membros. Uma aplicação e um banco atendem várias escolas, com identidade, administradores, cursos, integrações e armazenamento próprios. Curso e produto usam a mesma entidade.
 
-Uma aplicação e um banco compartilham a estrutura; cada escola possui marca, administradores autorizados, cursos e bucket privado próprios. Curso e produto são a mesma entidade. A CR Cursos é o piloto, sem fluxo exclusivo de produto.
-
-| Implementado | Fora do produto atual |
+| Implementado | Ausente ou fora do escopo atual |
 |---|---|
-| Painel administrativo com isolamento por escola | Área de aluno, matrícula e recuperação de conta de aluno |
-| Materiais públicos, após cadastro e prévias pagas | Hospedagem ou liberação de conteúdo comprado |
-| Apostilas PDF e visuais por imagens; vídeos incorporados | Hospedagem de vídeo, provas, atividades e gamificação |
-| Captação, interesses por curso, listagem e CSV de leads | Automação de WhatsApp, marketplace e afiliados |
-| Certificados como benefícios de planos | Emissão, validação ou verificação de conclusão |
-| Planos, checkout externo, UTMs e métricas de interesse | Carrinho, pedidos, gateway, webhook de pagamento, upgrades |
-| Layouts predefinidos por escola e curso | Construtor de páginas, CSS/JS livre, fontes por escola |
+| Apresentação/vitrine, captação e materiais gratuitos | Construtor arbitrário de páginas e scripts por escola |
+| Login, recuperação, Meus Cursos e matrículas | Provas, aprovação e progresso pedagógico no servidor |
+| Conteúdo pago por plano e união dos direitos adquiridos | Hospedagem própria de vídeo e DRM |
+| Matrícula manual, API e webhook configurável | Gateway, carrinho, pedidos e gestão financeira |
+| Upsell antes do checkout externo | Migração financeira de uma compra para outra |
+| Emissão PNG, QR, verificação e gestão de status | Certificado PDF, assinatura digital e reemissão excepcional |
+| SMTP e eventos Chait para acesso/recuperação | Confirmação garantida de recebimento pelo aluno |
+| Eventos internos, Meta Lead e UTMs | Purchase, receita atribuída e experimento A/B automático |
 
-O acesso gratuito ou por cadastro não gera obrigação de compra. A aplicação não identifica compradores nem confirma receita. Retomar a última página de uma apostila no navegador não representa progresso pedagógico em servidor.
+Cadastro gratuito, sessão de aluno e matrícula são conceitos distintos. A emissão de um certificado registra dados declarados; não comprova estudo, identidade civil ou aprovação pedagógica.
 
-## 2. Jornada e níveis de acesso
+## 2. Visitante, apresentação e captação
 
-```mermaid
-flowchart TD
-    A[Link do curso] --> B[Página publicada da escola]
-    B --> C[Material público]
-    B --> D[Material após cadastro]
-    D --> E[Nome e WhatsApp]
-    E --> F[Materiais adicionais liberados]
-    B --> G[Conteúdo pago ou certificado]
-    G --> H{Ofertas já visíveis?}
-    H -->|Sim| I[Planos]
-    H -->|Não| E
-    F --> I
-    I --> J[Botão do plano]
-    J --> K[Checkout e entrega externos]
-```
+O visitante abre um curso publicado de uma escola ativa. Quando habilitada, a apresentação antecede o ambiente de estudos. A vitrine usa componentes compartilhados, resumo de conteúdos, benefícios, vídeo opcional, depoimentos autorizados e acesso às seções elegíveis. O modelo ainda conserva campos B/C, mas o método presentationConfiguration retorna vitrine.shared: não há dois renderizadores B/C independentes.
 
-| Nível persistido | Antes do cadastro | Depois do cadastro |
-|---|---|---|
-| `public` | Leitor ou player disponível | Continua disponível |
-| `registered` | Solicita cadastro quando a captação está ativa | Leitor ou player disponível |
-| `paid` | Prévia; leva a Planos ou ao cadastro, conforme visibilidade das ofertas | Continua sendo prévia comercial; leva a Planos |
+O curso configura apresentação, formulário aparente ou por botão, obrigatoriedade do cadastro e exibição de planos na vitrine. O estudo público usa as abas Apostilas, Aulas, Certificados e Planos conforme os dados disponíveis. A rota direta Planos permanece pública; ocultar sua aba por captação não equivale a bloquear a rota.
 
-Sem captação ativa, materiais `registered` também ficam acessíveis. Ativar captação requer política de privacidade da escola e ao menos um material publicado com acesso após cadastro.
+O cadastro gratuito exige nome e WhatsApp válido; contato comercial é opcional e desmarcado inicialmente. O telefone normalizado identifica o lead dentro da escola. O token de captação dura 365 dias e não cria sessão de aluno. Cursos com apresentação usam token delimitado ao curso; os demais usam o escopo escolar.
 
-O curso pode mostrar ofertas somente após o cadastro (`after_register`) ou imediatamente (`immediate`, modo híbrido). No primeiro caso, preços, planos e checkout ficam indisponíveis para quem ainda não se cadastrou; certificados podem continuar como apresentação e seu CTA solicita cadastro. No híbrido, o visitante pode comprar sem cadastrar, enquanto os materiais reservados continuam protegidos.
+| Nível | Visitante | Após cadastro gratuito | Aluno autenticado |
+|---|---|---|---|
+| public | Material disponível | Disponível | Disponível |
+| registered | Cadastro quando exigido pelo curso | Disponível | Disponível no contexto de estudos |
+| paid | Prévia comercial/Planos | Continua bloqueado | Disponível se algum plano de matrícula ativa incluir o conteúdo |
 
-O cadastro exige nome e WhatsApp válido. A autorização de contato comercial é opcional e começa desmarcada. O telefone normalizado identifica um lead por escola; interesses em outros cursos da mesma escola são associados ao lead. O navegador recebe um token de acesso, com validade de 365 dias, válido para a escola. Não há senha, conta de aluno ou sincronização automática entre aparelhos. Limpar cookies ou trocar de navegador pode exigir novo cadastro.
+Sem captação/apresentação que exija registro, material registered pode permanecer aberto. A configuração offers_visibility distingue ofertas imediatas das mostradas após cadastro no fluxo público; apresentação e acesso direto a Planos têm regras próprias.
 
-Evidências: [controle de acesso](../../app/Services/CourseAccess.php), [cadastro](../../app/Http/Controllers/PublicRegistrationController.php) e [testes de captação](../../tests/Feature/CourseCaptureTest.php).
+Evidências: [acesso](../../app/Services/CourseAccess.php), [renderização](../../app/Http/Controllers/PublicCourseController.php), [cadastro](../../app/Http/Controllers/PublicRegistrationController.php) e [apresentação](../../tests/Feature/CourseShowcaseTest.php).
 
-## 3. Escolas, identidade e administração
+## 3. Conta de aluno e matrículas
 
-Cada escola configura nome, slug único, logo, duas cores HEX, WhatsApp, status, dados legais, avisos, termos/privacidade, Pixel Meta, token de Conversões e opções de rastreamento. Escolas inativas não expõem seus cursos. O curso usa slug único dentro da escola e não pode ser transferido para outra escola após criado.
+Lead é também a identidade do aluno, sem tabela students. A primeira matrícula acrescenta e-mail e senha temporária com validade de 24 horas; o primeiro login exige criar senha pessoal. Login aceita e-mail ou WhatsApp e é separado da autenticação administrativa.
 
-O superadministrador gerencia contas e vínculos; o administrador de escola opera apenas escolas autorizadas. Há um painel comum, seleção de contexto quando necessária, perfil administrativo e bloqueio de contas inativas. O último superadministrador ativo não pode ser desativado ou rebaixado. Não há permissões granulares, assinatura SaaS ou painéis independentes.
+Recuperação usa código de seis dígitos válido por dez minutos, com até cinco tentativas de validação. SMTP e Chait são canais independentes, conforme a configuração escolar. A senha pessoal aceita mínimo de seis caracteres; a senha administrativa segue a regra de 12 caracteres. Trocas de senha invalidam sessões de aluno que conservem a versão anterior.
 
-A identidade pública usa logo e cores da escola, com variantes predefinidas. O suporte usa o WhatsApp configurado. Cursos podem substituir layouts e Pixel herdados da escola. A precedência e a aplicação dos padrões estão no [painel](painel-administrativo.md).
+Meus Cursos lista cursos publicados com matrícula ativa e também os certificados finalizados do aluno. O ambiente autenticado reaproveita leitores e abas, entra direto nos estudos e não exibe captação ou rastreamento comercial de visitante. As listas e próximas aulas ocultam conteúdos pagos de outros planos; acesso direto a um item não adquirido leva a Planos. Certificados e ofertas de outros planos podem continuar como oportunidade comercial.
 
-## 4. Conteúdos e importação
+A matrícula relaciona escola, lead, curso e plano. Os direitos de todas as matrículas ativas são unidos, sem hierarquia implícita por preço. A inativação comercial de um plano não revoga sua matrícula. A revogação remove os direitos daquela matrícula; outra matrícula elegível pode preservar o acesso. Curso não publicado/escola inativa limita o estudo.
 
-Conteúdos possuem título, descrição opcional, tipo (`pdf` ou `video`), nível de acesso, status (`draft`/`published`), ordem e módulo opcional. O tipo `pdf` agrupa tanto arquivos PDF quanto apostilas visuais (`material_format=images`).
+Matrículas entram pelo painel, API autenticada ou webhook de ofertas mapeadas. Referências externas permitem repetição idempotente; a mesma referência com dados conflitantes é rejeitada. O webhook registra processamento completo, parcial ou pendente e permite reprocessar pendências no painel. A compra e sua aprovação acontecem fora do EduFlow; o endpoint recebe o evento que o operador configurou para conceder acesso.
 
-- PDFs e aulas têm módulos opcionais e independentes. Itens sem módulo aparecem antes dos grupos. Remover um módulo preserva seus conteúdos. A ordenação considera itens sem módulo, ordem dos módulos e itens de cada módulo.
-- Importação de texto usa um título por linha e `# Nome` como início de módulo. Ignora linhas vazias, limpa marcadores simples, aponta duplicidades e cabeçalhos inválidos, permite revisão e confirmação. Reutiliza módulos compatíveis. Itens importados por texto começam pagos e em rascunho, sem mídia.
-- Upload múltiplo aceita até 20 PDFs por lote, com títulos derivados dos nomes, revisão de módulo/acesso/ordem e tratamento individual de falhas. Os itens começam em rascunho; é possível repetir a tentativa sem duplicar os já gravados.
-- O editor de apostila também aceita um PDF individual ou várias imagens ordenadas como páginas de um único material. Permite revisar, substituir, remover e ordenar páginas, inclusive por nome natural de arquivo. Trocas de formato preservam o endereço do conteúdo e exigem confirmação no editor.
-- Imagens são convertidas para WebP com miniaturas. O limite é 120 páginas por material, 5 MiB por imagem, 8 milhões de pixels e dimensão máxima de 4096 px na validação de páginas. PDFs aceitam até 20 MiB; listas de texto, até 500 itens.
-- Material publicado acessível exige mídia válida. Vídeos usam URLs HTTPS de YouTube ou Vimeo. Conteúdo pago não exige arquivo ou vídeo e não entrega mídia paga.
+Evidências: [matrículas](../../app/Services/EnrollmentWriter.php), [login](../../app/Http/Controllers/StudentAccessController.php), [área de membros](../../tests/Feature/MemberCourseTest.php) e [webhook com várias ofertas](../../tests/Feature/EnrollmentWebhookMultipleOffersTest.php).
 
-Evidências: [importação](../../app/Services/ContentImport.php), [páginas visuais](../../app/Services/MaterialPages.php), [limites](../../config/eduflow.php) e [testes de material visual](../../tests/Feature/VisualMaterialTest.php).
+## 4. Conteúdos, importação e leitura
 
-## 5. Certificados e planos
+Conteúdos têm título, descrição, tipo pdf ou video, acesso, status, ordem e módulo opcional. O tipo persistido pdf identifica apostilas; o formato operacional atual é images, com páginas WebP. Não há upload de PDF nem leitor PDF.js no fluxo atual.
 
-Certificado é um benefício; plano é a oferta vendável. O certificado tem título, horas positivas, descrição, requisitos, status, ordem e até seis imagens de modelo, com rótulos opcionais. Não tem preço, checkout ou documento emitido. Para publicar, exige imagens, requisitos e associação com plano ativo. Na página pública, perde visibilidade quando não possui plano ativo associado.
+O editor adiciona, substitui, remove e reordena páginas, incluindo ordenação natural por nome. Limites: 120 páginas por material, 50 imagens por lote, 5 MiB por imagem, 8 milhões de pixels e dimensão máxima de 4096 px na validação de páginas. Preparações duram 120 minutos e pertencem ao usuário, edição, escola e versão do storage.
 
-Um plano tem nome, subtítulo, preço em centavos, benefícios, certificados do mesmo curso, link HTTPS, texto de botão, informação de entrega, destaque, status e ordem. Plano ativo exige checkout e entrega preenchidos. Um plano pode incluir nenhum ou vários certificados; um certificado pode pertencer a vários planos. A certificação avulsa usa um plano comum, sem fluxo separado.
+A importação de texto aceita títulos, módulos iniciados por #, linhas Descrição: e, para vídeos, Título | URL. Há prévia e confirmação antes de gravar; novos itens começam em rascunho. Vídeo com URL aceita pode ser importado como público; sem URL, como pago. A publicação de uma prévia paga sem mídia não significa que ela possa ser reproduzida pelo aluno: a entrega exige mídia real.
 
-Os certificados associados aparecem automaticamente nos benefícios dos planos. Cards de certificado não apresentam preço; o CTA destaca as ofertas relacionadas sem ocultar as demais nem mudar a recomendação. Quando as ofertas dependem do cadastro, o CTA solicita o cadastro primeiro. Os requisitos estão cadastrados e validados, mas sua exibição pública está pendente: [P01](../pendencias.md#p01--requisitos-de-certificação-na-página-pública).
+Conteúdos pagos podem ser associados a um ou mais planos, inclusive por ações em lote. Vídeos usam URLs HTTPS de YouTube ou Vimeo; a aplicação não hospeda os arquivos de vídeo.
 
-Recomendação e plano da barra são escolhas independentes, armazenadas no curso. A barra usa o plano escolhido se ativo ou o primeiro ativo na ordem; sem plano visível, não aparece. Mostra chamada configurável e preço exato, com botão para Planos. Não abre checkout diretamente e fica oculta na própria aba Planos. Quando há material reservado, visitante não cadastrado e nenhum plano visível, pode aparecer uma barra de cadastro.
+O leitor visual oferece anterior/próxima, posição, gesto de troca, zoom por gesto, tela cheia e retomada em localStorage por escola/curso/material/versão. Não oferece download da apostila ou abertura alternativa. A retomada local não é progresso de conclusão sincronizado.
 
-Preços, benefícios e condições do EduFlow precisam corresponder ao checkout externo; alterar o cadastro não altera a plataforma de pagamento. A formação e a emissão são responsabilidades da escola/plataforma externa. Não anunciar reconhecimento, QR de validação, carga horária ou entrega sem comprovação.
+Evidências: [editor](../../app/Filament/Resources/Courses/Pages/EditMaterial.php), [importação](../../app/Services/ContentImport.php), [leitor](../../resources/views/public/material-reader.blade.php) e [limites](../../config/eduflow.php).
 
-### Piloto CR Cursos
+## 5. Planos, upsell e certificados
 
-O [seeder](../../database/seeders/PilotSchoolSeeder.php) cria a escola e o curso Auxiliar Administrativo em rascunho, sem conteúdo fictício publicado, sem senha e sem links de compra. Os planos ficam inativos:
+Plano é a oferta vendável: preço em centavos, benefícios, conteúdos/certificados associados, checkout HTTPS, entrega, status e ordem. Recomendado e plano da barra são escolhas independentes; a barra comercial pode ser desativada no curso e não aparece nos estudos autenticados.
 
-| Plano inicial | Preço de referência | Benefícios cadastrados | Certificações |
-|---|---:|---|---|
-| Básico | R$ 9,90 | 10 videoaulas básicas | Nenhuma |
-| Profissional | R$ 49,90 | Aulas básicas e avançadas | Auxiliar Administrativo, 40h |
-| Completo | R$ 97,00 | Aulas básicas e avançadas; Informática | Auxiliar Administrativo, 40h; Informática, 200h |
+O upsell compara o plano escolhido com outro ativo, mais caro e do mesmo curso. O visitante pode aceitar ou continuar com o original antes da saída para o checkout. Mudança na oferta exige nova escolha; não há cobrança incremental nem alteração automática de matrícula existente.
 
-Profissional é o recomendado e Básico o plano da barra. As 240h são duas formações, sem emissão de um terceiro certificado. Não há preço definido para uma quarta oferta de certificado avulso. Bônus antigos, carta de estágio e oferta de 210h não integram o piloto. Revise os valores e toda a entrega antes de ativar os planos; o seed não é comprovação comercial.
+Certificados têm título, horas, descrição, requisitos, status, ordem e até seis imagens demonstrativas. Requisitos já são exibidos nos cards. A galeria comercial continua independente da arte utilizada para emitir.
 
-## 6. Página pública, leitores e publicação
+A emissão pode usar modelo padrão da escola ou modelo personalizado do certificado, com frente PNG/JPEG, verso opcional e mapa de campos. O editor posiciona nome, CPF, datas, QR e campos de curso/certificação/horas/data de emissão/conteúdo programático. O modelo padrão gera o programa a partir das videoaulas do plano; o personalizado pode usar texto próprio. Há nome de curso específico para certificados.
 
-As seções aparecem na ordem Apostilas, Aulas, Certificados e Planos, somente quando elegíveis. A entrada sem seção abre a primeira disponível. Não existe configuração manual de abas. Há variantes de inicial, planos e certificados; são escolhas manuais, sem distribuição A/B automática.
+O aluno precisa de matrícula ativa em plano que inclua o certificado, troca inicial de senha concluída, certificado publicado e emissão habilitada/configurada. A matrícula de referência prioriza mais videoaulas elegíveis e desempata pela mais antiga/ID, diferindo da proposta original de usar apenas a mais antiga.
 
-O leitor usa PDF.js para PDFs e imagens WebP para apostilas visuais. Há navegação por página, indicador de posição, retomada local por escola/curso/material/versão, zoom por gesto e estados de erro com nova tentativa, retorno e suporte. PDFs oferecem campo para ir a uma página; apostilas visuais também aceitam gesto horizontal de troca. Sem menu inferior nos leitores ou no player; a barra aplicável permanece. Download e tela cheia dos materiais têm divergências registradas em [P02](../pendencias.md#p02--controles-e-alternativa-de-leitura).
+Na conferência, pode alterar o nome uma única vez com ciência explícita, escolher CPF opcional e ajustar datas válidas. O nome fica restrito ao documento; o CPF é criptografado e não aparece na consulta pública. A prévia não tem validade.
 
-YouTube usa incorporação com melhoria via Plyr e retorno ao iframe nativo se o carregamento falhar; Vimeo usa incorporação nativa. O player mostra as demais aulas e identifica a atual. O provedor de vídeo controla sua própria tela cheia.
+Confirmar a emissão grava PNGs definitivos, snapshots e token opaco. Existe um único registro por certificado/aluno. Downloads posteriores usam os mesmos arquivos, sem renderizar com o modelo novo. A verificação pública fica em /verificar-certificado/{schoolId}/{token}, sem CPF, contatos ou download do documento.
 
-A publicação exige escola ativa, R2 validado, conteúdo publicado ou plano ativo, mídias válidas, consistência de associações e revisão comercial de cópias. Conteúdo pago publicado exige plano ativo. Um curso exclusivamente gratuito ou somente com planos é permitido; não é necessário preencher todas as seções.
+O painel desativa/reativa documentos com estados draft, issued e disabled. Um documento desativado retorna 404 na consulta pública e bloqueia imagens/downloads; não há estado revoked com motivo obrigatório como na proposta original. Revogar matrícula não desativa automaticamente um certificado já emitido.
 
-A prévia é autenticada, permite comparar layouts e simular antes/depois do cadastro. Não dispara rastreamento de produção nem permite compra. A duplicação fica na mesma escola, cria rascunho e novo slug, copia arquivos e relações e exige revisão comercial; não clona métricas, leads ou o token Meta do curso. Despublicar/arquivar retira as páginas e novos acessos às mídias; arquivos já recebidos pelo navegador não podem ser recolhidos.
+Evidências: [emissor](../../app/Services/CertificateIssuer.php), [modelos](../../app/Services/CertificateTemplateResolver.php), [renderização](../../app/Services/CertificateRenderer.php), [status](../../app/Services/IssuedCertificateStatus.php) e [testes](../../tests/Feature/UniversalCertificateTest.php).
 
-## 7. Rastreamento e indicadores
+## 6. Administração, publicação e arquivos
 
-Há aviso informativo configurável e opção de exigir aceite. Quando o aceite é obrigatório, rastreamento interno e Meta aguardam autorização; recusa mantém os materiais e a compra utilizáveis. Sem essa exigência, o rastreamento pode estar autorizado desde a entrada. A escolha é por escola, em cookie de 365 dias; a configuração precisa corresponder à operação real de privacidade.
+Superadministradores gerenciam escolas, contas e vínculos. Administradores escolares operam os registros das escolas autorizadas. O contexto selecionado delimita cursos, leads, matrículas, indicadores e documentos. O último superadministrador ativo é protegido.
 
-| Canal | Comportamento atual |
-|---|---|
-| Eventos internos | `page_view`, `pdf_open`, `video_open`, `premium_click`, `certificate_click`, `plans_view`, `checkout_click`, `registration_open`; `registration_success` registrado no servidor. |
-| Pixel Meta | `PageView`, `ViewContent` na página do curso e `InitiateCheckout` no CTA real do plano; usa somente o Pixel efetivo, respeitando a preferência. |
-| API de Conversões | Job de `Lead` para lead novo, com Pixel e token efetivos configurados e rastreamento permitido. Não envia nome ou WhatsApp. |
-| UTMs | Cinco chaves permitidas, preservadas na navegação e encaminhadas ao checkout quando autorizado. Parâmetros já cadastrados no checkout prevalecem; query e fragmento são preservados. |
-| Dashboard | Contagens operacionais, visitas, sessões observadas, materiais abertos, interesse pago/certificado, Planos, leads, interesses, saídas e taxas; filtros e detalhe por plano. |
+A publicação verifica escola ativa, R2 validado, dados elegíveis, mídias aplicáveis, associações e revisão comercial das cópias. A duplicação cria rascunho na mesma escola e remapeia conteúdos, planos e certificados; não copia alunos, matrículas, emissões ou métricas.
 
-Reenvios com o mesmo identificador de evento são deduplicados por escola. Sessões observadas não são pessoas únicas. Consentimento, bloqueadores e JavaScript indisponível reduzem cobertura. A taxa de saída usa sessões com visita e checkout no mesmo recorte; a de captação usa sessões elegíveis com cadastro. Sem denominador, exibe traço. Cliques nunca representam compra confirmada. A coleta não tem filtro específico de robôs conhecidos; o detalhamento e a qualidade dos indicadores estão registrados em [pendências](../pendencias.md).
+O R2 é configurado por escola. A URL pública opcional permite entrega direta de imagens no fluxo público; cadastro controla a apresentação dos links, não torna privada uma URL pública conhecida. A mídia da área de membros passa por autorização nas rotas do EduFlow, mas objetos já expostos num bucket público continuam sujeitos à política daquele bucket. Modelos de emissão e documentos definitivos são gravados criptografados, como arquivos .enc.
 
-Não há evento `Purchase`, atribuição de receita, taxa de vendas ou teste A/B com vencedor calculado. Retenção e limpeza dos dados de rastreamento estão em [pendências](../pendencias.md).
+Trocar bucket não migra objetos. Backups precisam de banco, APP_KEY e arquivos correspondentes. Arquivos já baixados não podem ser recolhidos.
 
-## 8. Cenários de aceite e evidências
+## 7. Rastreamento e comunicação
 
-Esta matriz consolida os critérios públicos T01–T33 das especificações anteriores, atualizando os cenários de cadastro e leitura. Referências indicam testes escritos; homologação externa continua separada.
+Consentimento de rastreamento e autorização de contato comercial são independentes. Há eventos internos de visitas, abertura de conteúdo, interesse, Planos, cadastro, checkout e upsell; UTMs permitidas; Pixel Meta e job Lead quando configurado/permitido. Não há Purchase nem receita atribuída.
 
-| Cenários | Evidência ou verificação |
-|---|---|
-| Marcas distintas, isolamento e IDs de outra escola (T01–T02) | [Administração](../../tests/Feature/AdministrationTest.php), [arquivos](../../tests/Feature/FileOperationsTest.php) e [storage](../../tests/Feature/SchoolStorageTest.php). |
-| Primeira aba, seções ausentes, curso somente com plano ou gratuito (T03–T06) | [Página pública](../../tests/Feature/PublicCourseTest.php), [integridade](../../tests/Feature/CourseIntegrityTest.php); cadastro pode ser solicitado conforme estratégia. |
-| Leitura, retomada, substituição e falhas (T07–T09) | [PDF](../../tests/JavaScript/pdf-reader.test.mjs), [imagens](../../tests/JavaScript/image-reader.test.mjs), [material visual](../../tests/Feature/VisualMaterialTest.php); controles divergentes em P02. |
-| Bloqueios, módulos, importação, uploads e ordenação (T10–T16) | [Captação](../../tests/Feature/CourseCaptureTest.php), [importação](../../tests/Feature/ContentImportTest.php), [ações administrativas](../../tests/Feature/AdministrativeActionsTest.php). |
-| Certificados, associações, órfãos e oferta avulsa (T17–T20) | [Certificados](../../tests/Feature/CertificateFlowTest.php); exibição dos requisitos pendente em P01. |
-| Ordem, recomendado e barra (T21–T24) | [Integridade](../../tests/Feature/CourseIntegrityTest.php) e [apresentação](../../tests/Feature/CoursePresentationTest.php). |
-| Checkout, Pixel, consentimento e UTMs (T25–T29) | [Captação](../../tests/Feature/CourseCaptureTest.php), [Pixel](../../tests/JavaScript/meta-pixel.test.mjs); validar provedores reais antes das campanhas. |
-| Rascunho, prévia e duplicação (T30–T31) | [Página pública](../../tests/Feature/PublicCourseTest.php), [integridade](../../tests/Feature/CourseIntegrityTest.php). |
-| Android, iPhone, WhatsApp e coerência da oferta (T32–T33) | Homologação manual; não comprovada nesta revisão. |
+O dashboard agrega materiais abertos e interesses; sessões observadas não são pessoas únicas nem compras. Não foi localizado filtro específico de robôs conhecidos.
+
+Avisos de matrícula e recuperação usam fila. SMTP tem configuração por escola e e-mails HTML/texto com marca escolar; Chait recebe eventos estruturados de acesso/recuperação. Compra com várias ofertas agrupa o aviso inicial. Estados de entrega e reenvio aparecem no painel. Aceite pelo provedor não comprova leitura ou recebimento pelo aluno.
+
+O scheduler limpa órfãos diariamente e reconcilia notificações Chait a cada minuto. Retenção de leads, eventos e tokens não tem rotina automática encontrada.
+
+## 8. Piloto e evidências
+
+O seed padrão continua sendo CR Cursos / Auxiliar Administrativo em rascunho. Planos iniciais inativos: Básico R$ 9,90; Profissional R$ 49,90; Completo R$ 97,00. Certificações cadastradas: Auxiliar Administrativo 40h e Informática 200h. Valores e benefícios do seed precisam de revisão antes de vender.
+
+Há testes escritos para os fluxos públicos, área de membros, matrículas, webhooks, entrega, upsell e certificados. Eles não foram executados nesta revisão exclusivamente documental. Produção e contas externas não foram auditadas.
+
+Os anexos [Área de membros v4.0](../EduFlow_Area_de_Membros_MVP_v4.0.md), [Certificados v4.1](../EduFlow_Certificados_MVP_v4.1.md) e [Apresentação v4.0](../apresentacao/EduFlow_v4.0.md) preservam o planejamento; o status atual e as divergências estão neste guia e em [pendências](../pendencias.md).

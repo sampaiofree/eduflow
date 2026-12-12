@@ -15,7 +15,12 @@ class EnrollmentWebhookPayload
 
     public const int MAX_BYTES = 131072;
 
-    /** @return array<string, array{segments: array, label: string, samples: array, valid: array, offer_hash: ?string, offers: array<string, string>}> */
+    public static function fields(string $strategy = 'offer_only'): array
+    {
+        return self::FIELDS + ($strategy === 'product_offer' ? ['external_product_id' => 'ID do produto'] : []);
+    }
+
+    /** @return array<string, array{segments: array, label: string, samples: array, valid: array, offer_hash: ?string, offers: array<string, string>, identifiers: array<string, array{hash: string, sample: string}>}> */
     public function analyze(#[SensitiveParameter] string $json): array
     {
         $fields = [];
@@ -25,7 +30,15 @@ class EnrollmentWebhookPayload
         foreach ($fields as &$field) {
             $value = $this->value($payload, $field['segments']);
             $offers = is_array($value) ? $value : [$value];
-            $field['valid']['external_offer_id'] = $offers !== [] && array_all($offers, fn (mixed $code): bool => $this->compatible('external_offer_id', $code));
+            foreach (['external_offer_id', 'external_product_id'] as $identifier) {
+                $field['valid'][$identifier] = $offers !== [] && array_all($offers, fn (mixed $code): bool => $this->compatible($identifier, $code));
+            }
+            $field['identifiers'] = [];
+            foreach ($this->coordinates($payload, $field['segments']) as $coordinate => $identifier) {
+                if ($this->compatible('external_offer_id', $identifier)) {
+                    $field['identifiers'][$coordinate] = ['hash' => $this->offerHash((string) $identifier), 'sample' => $this->mask((string) $identifier, 'external_offer_id')];
+                }
+            }
         }
         unset($field);
         if ($fields === []) {
@@ -55,7 +68,7 @@ class EnrollmentWebhookPayload
         return $payload;
     }
 
-    public function interpret(#[SensitiveParameter] string $json, array $mapping): array
+    public function interpret(#[SensitiveParameter] string $json, array $mapping, string $strategy = 'offer_only'): array
     {
         $payload = $this->decode($json);
         $data = [];
@@ -76,6 +89,25 @@ class EnrollmentWebhookPayload
             }
             $data[$field] = (string) $value;
         }
+        if ($strategy === 'product_offer') {
+            $this->validateCommercialPaths($mapping);
+            $products = $this->coordinates($payload, $mapping['external_product_id']);
+            $offers = $this->coordinates($payload, $mapping['external_offer_id']);
+            $items = [];
+            foreach ($offers as $coordinate => $offer) {
+                if (! $this->compatible('external_offer_id', $offer)) {
+                    throw ValidationException::withMessages(['external_offer_id' => 'Código da oferta ausente ou inválido.']);
+                }
+                $product = $products[$coordinate] ?? null;
+                if (! $this->compatible('external_product_id', $product)) {
+                    throw ValidationException::withMessages(['external_product_id' => 'ID do produto ausente ou inválido.']);
+                }
+                $item = ['product_id' => (string) $product, 'offer_id' => (string) $offer];
+                $items[json_encode($item, JSON_THROW_ON_ERROR)] = $item;
+            }
+            $data['commercial_items'] = array_values($items);
+        }
+        $data['identification_strategy'] = $strategy;
         if (! empty($mapping['external_reference'])) {
             $value = $this->value($payload, $mapping['external_reference']);
             if (! $this->compatible('external_reference', $value)) {
@@ -89,7 +121,7 @@ class EnrollmentWebhookPayload
 
     public function compatible(string $field, mixed $value): bool
     {
-        if ($field === 'external_offer_id' || $field === 'external_reference') {
+        if (in_array($field, ['external_offer_id', 'external_product_id', 'external_reference'], true)) {
             return (is_string($value) || is_int($value)) && trim((string) $value) !== ''
                 && (string) $value === trim((string) $value) && mb_strlen((string) $value) <= 255
                 && ! preg_match('/[\x00-\x1F\x7F]/', (string) $value);
@@ -113,6 +145,88 @@ class EnrollmentWebhookPayload
     public function offerHash(string $code): string
     {
         return hash_hmac('sha256', $code, config('app.key'));
+    }
+
+    public function identityHash(?string $product, string $offer): string
+    {
+        return $this->hashedIdentity($product === null ? null : $this->offerHash($product), $this->offerHash($offer));
+    }
+
+    private function hashedIdentity(?string $productHash, string $offerHash): string
+    {
+        return hash('sha256', json_encode([$productHash, $offerHash], JSON_THROW_ON_ERROR));
+    }
+
+    public function validateCommercialPaths(array $mapping): void
+    {
+        $ancestors = [];
+        foreach (['external_product_id', 'external_offer_id'] as $field) {
+            $segments = $mapping[$field] ?? [];
+            if ($segments === []) {
+                throw ValidationException::withMessages(['mappingData.'.$field => 'Selecione um campo compatível.']);
+            }
+            $lastWildcard = null;
+            foreach ($segments as $index => $segment) {
+                if ($segment === ['wildcard' => true]) {
+                    $lastWildcard = $index;
+                }
+            }
+            $ancestors[] = $lastWildcard === null ? [] : array_slice($segments, 0, $lastWildcard + 1);
+        }
+        if ($ancestors[0] !== $ancestors[1]) {
+            throw ValidationException::withMessages(['mappingData.external_product_id' => 'Produto e oferta devem pertencer ao mesmo item da mesma coleção.']);
+        }
+    }
+
+    /** @return array<string, array{product: ?string, offer: string}> */
+    public function commercialSamples(array $fields, array $selection, string $strategy): array
+    {
+        $offer = $fields[$selection['external_offer_id'] ?? ''] ?? [];
+        $samples = [];
+        if ($strategy === 'offer_only') {
+            foreach ($offer['offers'] ?? [] as $hash => $sample) {
+                $samples[$this->hashedIdentity(null, $hash)] = ['product' => null, 'offer' => $sample];
+            }
+
+            return $samples;
+        }
+        $product = $fields[$selection['external_product_id'] ?? ''] ?? [];
+        if ($offer === [] || $product === []) {
+            return [];
+        }
+        $this->validateCommercialPaths(['external_offer_id' => $offer['segments'], 'external_product_id' => $product['segments']]);
+        foreach ($offer['identifiers'] ?? [] as $coordinate => $identifier) {
+            $paired = $product['identifiers'][$coordinate] ?? null;
+            if ($paired !== null) {
+                $samples[$this->hashedIdentity($paired['hash'], $identifier['hash'])] = ['product' => $paired['sample'], 'offer' => $identifier['sample']];
+            }
+        }
+
+        return $samples;
+    }
+
+    /** @return array<string, mixed> */
+    private function coordinates(mixed $value, array $segments, array $indices = []): array
+    {
+        if ($segments === []) {
+            return [json_encode($indices, JSON_THROW_ON_ERROR) => $value];
+        }
+        $segment = array_shift($segments);
+        if ($segment === ['wildcard' => true]) {
+            if (! is_array($value)) {
+                return [json_encode($indices, JSON_THROW_ON_ERROR) => null];
+            }
+            $values = [];
+            foreach ($value as $index => $item) {
+                $values += $this->coordinates($item, $segments, [...$indices, $index]);
+            }
+
+            return $values;
+        }
+        $next = is_string($segment) && ! $this->sensitive($segment) && $value instanceof stdClass && property_exists($value, $segment)
+            ? $value->{$segment} : null;
+
+        return $this->coordinates($next, $segments, $indices);
     }
 
     private function checkSize(stdClass|array $object, int &$visited): void
@@ -183,8 +297,8 @@ class EnrollmentWebhookPayload
                 $samples = [];
                 $id = hash('sha256', json_encode($path, JSON_THROW_ON_ERROR));
                 $collection = in_array(['wildcard' => true], $path, true);
-                foreach ([...array_keys(self::FIELDS), 'external_reference'] as $field) {
-                    $valid[$field] = (! $collection || $field === 'external_offer_id') && $this->compatible($field, $value)
+                foreach ([...array_keys(self::fields('product_offer')), 'external_reference'] as $field) {
+                    $valid[$field] = (! $collection || in_array($field, ['external_offer_id', 'external_product_id'], true)) && $this->compatible($field, $value)
                         && ($fields[$id]['valid'][$field] ?? true);
                     $samples[$field] = $this->mask((string) $value, $field);
                 }
