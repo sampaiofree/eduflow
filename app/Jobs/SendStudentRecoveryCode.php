@@ -5,6 +5,7 @@ namespace App\Jobs;
 use App\Models\Lead;
 use App\Models\School;
 use App\Services\SchoolIntegrationConnections;
+use App\Services\SchoolTransactionalEmail;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -38,7 +39,7 @@ class SendStudentRecoveryCode implements ShouldBeEncrypted, ShouldQueue
 
         try {
             if ($this->channel === 'email' && $school->smtp_enabled && $lead->email) {
-                $connections->sendEmail($school, $lead->email, 'Código de recuperação do EduFlow', "Seu código de recuperação é {$this->code}. Ele expira em 10 minutos. Se você não solicitou a troca, ignore esta mensagem.");
+                app(SchoolTransactionalEmail::class)->recovery($connections, $school, $lead->email, $this->code);
             }
             if ($this->channel === 'chait' && $school->chait_enabled) {
                 $connections->sendChait($school, [

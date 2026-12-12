@@ -48,10 +48,10 @@ class SchoolIntegrationConnections
         ])->validate();
 
         $this->limitTests($school, 'smtp', 'smtp_connection');
-        $this->sendEmail($school, $recipient, 'Teste de e-mail do EduFlow', 'Esta mensagem confirma o funcionamento da configuração de e-mail da sua escola no EduFlow.');
+        app(SchoolTransactionalEmail::class)->smtpTest($this, $school, $recipient);
     }
 
-    public function sendEmail(School $school, string $recipient, string $subject, #[\SensitiveParameter] string $body): void
+    public function sendEmail(School $school, string $recipient, string $subject, #[\SensitiveParameter] string $body, #[\SensitiveParameter] ?string $html = null): void
     {
         try {
             $password = $school->smtp_password;
@@ -83,7 +83,11 @@ class SchoolIntegrationConnections
                 'crypto_method' => STREAM_CRYPTO_METHOD_TLSv1_2_CLIENT | STREAM_CRYPTO_METHOD_TLSv1_3_CLIENT,
             ]]);
 
-            $sent = $mailer->raw($body, function (Message $message) use ($recipient, $smtp, $subject): void {
+            $sent = $mailer->send([], [], function (Message $message) use ($recipient, $smtp, $subject, $body, $html): void {
+                $message->getSymfonyMessage()->text($body);
+                if ($html !== null) {
+                    $message->getSymfonyMessage()->html($html);
+                }
                 $message->to($recipient)
                     ->from($smtp['mail_from_address'], $smtp['mail_from_name'])
                     ->subject($subject);

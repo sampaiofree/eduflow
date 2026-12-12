@@ -182,14 +182,18 @@ test('the SMTP test uses saved settings without environment authorization, pins 
     $transport = new EsmtpTransport;
     $mailer = Mockery::mock(Mailer::class);
     $mailer->shouldReceive('getSymfonyTransport')->andReturn($transport);
-    $mailer->shouldReceive('raw')->once()->withArgs(function (string $body, Closure $configure): bool {
+    $mailer->shouldReceive('send')->once()->withArgs(function (array $views, array $data, Closure $configure) use ($school): bool {
         $message = new Email;
         $configure(new Message($message));
 
         expect($message->getTo()[0]->getAddress())->toBe('qa@example.test')
             ->and($message->getFrom()[0]->getAddress())->toBe('school@example.test')
             ->and($message->getFrom()[0]->getName())->toBe('Escola')
-            ->and($body)->not->toContain('stored-secret');
+            ->and($message->getSubject())->toBe('Teste de e-mail — '.$school->name)
+            ->and($message->getTextBody())->toContain('Seu e-mail de teste chegou!', 'Nenhum aluno foi matriculado')
+            ->and($message->getHtmlBody())->toContain('lang="pt-BR"', e($school->name))
+            ->not->toContain('wa.me', 'stored-secret')
+            ->and($message->toString())->toContain('multipart/alternative');
 
         return true;
     })->andReturn(Mockery::mock(SentMessage::class));
@@ -220,7 +224,7 @@ test('a rejected SMTP test reports a sanitized error and preserves the saved con
 
     $mailer = Mockery::mock(Mailer::class);
     $mailer->shouldReceive('getSymfonyTransport')->andReturn(new EsmtpTransport);
-    $mailer->shouldReceive('raw')->once()->andThrow(new TransportException('Provider response with stored-secret'));
+    $mailer->shouldReceive('send')->once()->andThrow(new TransportException('Provider response with stored-secret'));
     Mail::shouldReceive('build')->once()->andReturn($mailer);
 
     Livewire::test(ManageIntegrations::class, ['record' => $school->id])

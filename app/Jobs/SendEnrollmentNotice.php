@@ -6,6 +6,7 @@ use App\Models\Enrollment;
 use App\Models\School;
 use App\Services\EnrollmentChaitDelivery;
 use App\Services\SchoolIntegrationConnections;
+use App\Services\SchoolTransactionalEmail;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -64,14 +65,7 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
             if (! $school->smtp_enabled || ! $lead->email) {
                 return 'skipped';
             }
-            $body = "Matrícula confirmada em {$enrollment->course->title}, plano {$enrollment->plan->name}.\n\nAcesse: {$loginUrl}";
-            if ($this->password !== null) {
-                $body .= "\nSenha temporária: {$this->password}\nEla expira em 24 horas e deve ser alterada no primeiro acesso.";
-            } else {
-                $body .= "\nUse sua senha atual.";
-            }
-            $body .= "\nSe precisar, recupere seu acesso em: ".rtrim(config('app.url'), '/').route('student.recover', $school->slug, absolute: false);
-            $connections->sendEmail($school, $lead->email, 'Matrícula confirmada', $body);
+            app(SchoolTransactionalEmail::class)->enrollment($connections, $school, $enrollment, $this->password);
         } elseif ($this->channel === 'chait' && $school->chait_enabled) {
             $payload = [
                 'event' => $this->password === null ? 'student.enrollment_added' : 'student.enrolled',

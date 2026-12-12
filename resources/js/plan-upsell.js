@@ -11,10 +11,16 @@ export function initializePlanUpsell(tracking) {
     </div>
     <h2 id="upsell-title" data-title class="mt-3 text-2xl leading-tight font-extrabold tracking-tight sm:text-3xl"></h2>
     <p data-subtitle class="mt-2 text-base text-slate-600 sm:text-lg">Veja a diferença entre os planos.</p>
-    <div data-comparison class="my-5 grid grid-cols-2 gap-2 sm:gap-4">
-        <section data-source-card class="min-w-0 rounded-2xl border-2 border-slate-200 bg-slate-50 p-3 sm:p-5"></section>
-        <section data-target-card class="min-w-0 rounded-2xl border-2 border-green-600 bg-green-50 p-3 sm:p-5"></section>
+    <div data-comparison class="my-4 grid grid-cols-2 gap-x-2 sm:gap-x-4">
+        <p class="mb-2 w-fit max-w-full justify-self-center rounded-full bg-slate-200 px-3 py-1 text-center text-xs font-bold text-slate-800">Seu plano</p>
+        <p class="mb-2 w-fit max-w-full justify-self-center rounded-full bg-green-700 px-3 py-1 text-center text-xs font-bold text-white">★ Recomendado</p>
+        <section data-source-card class="col-start-1 row-span-4 row-start-2 grid min-w-0 grid-rows-subgrid rounded-2xl border-2 border-slate-200 bg-slate-50 px-3 sm:px-5"></section>
+        <section data-target-card class="col-start-2 row-span-4 row-start-2 grid min-w-0 grid-rows-subgrid rounded-2xl border-2 border-green-600 bg-green-50 px-3 sm:px-5"></section>
     </div>
+    <section data-extras class="mb-4 rounded-xl bg-green-50 px-3 py-3 text-sm text-slate-700" hidden>
+        <h3 data-extras-title class="mb-2 font-semibold text-green-800"></h3>
+        <ul data-benefits class="flex flex-wrap gap-x-4 gap-y-1.5"></ul>
+    </section>
     <p data-error role="status" class="my-3 text-sm text-amber-800 empty:hidden"></p>
     <button type="button" data-accept class="flex min-h-12 w-full items-center justify-center rounded-xl bg-green-700 px-3 py-3 text-center text-base leading-snug font-bold text-white hover:bg-green-800 disabled:opacity-60 sm:text-lg"></button>
     <button type="button" data-decline class="mt-3 flex min-h-12 w-full items-center justify-center rounded-xl border-2 border-blue-700 bg-white px-3 py-3 text-center text-base leading-snug font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-60 sm:text-lg"></button>
@@ -45,16 +51,15 @@ export function initializePlanUpsell(tracking) {
         const heading = document.createElement('h3');
         heading.className = 'text-center text-lg leading-tight font-extrabold wrap-anywhere sm:text-2xl';
         heading.textContent = offer[kind + '_name'];
-        const badge = document.createElement('p');
-        badge.className = 'mx-auto mt-2 w-fit max-w-full rounded-full px-2 py-1 text-center text-xs font-bold sm:px-3 sm:text-sm ' + (recommended ? 'bg-green-700 text-white' : 'bg-slate-200 text-slate-800');
-        badge.textContent = recommended ? '★ Recomendado' : 'Seu plano';
         const price = document.createElement('p');
-        price.className = 'my-4 text-center text-xl font-extrabold tracking-tight wrap-anywhere sm:text-3xl';
+        price.className = 'mt-2 text-center text-xl font-extrabold tracking-tight wrap-anywhere sm:text-3xl';
         price.textContent = money(offer[kind + '_price']);
-        card.append(heading, badge, price);
-        const list = document.createElement('ul');
+        const header = document.createElement('div');
+        header.className = 'flex flex-col justify-center py-3 sm:py-4';
+        header.append(heading, price);
+        card.append(header);
         const row = (icon, text, note = '') => {
-            const item = document.createElement('li');
+            const item = document.createElement('div');
             item.className = 'flex items-start gap-2 border-t py-3 text-sm leading-snug wrap-anywhere sm:gap-3 sm:text-base ' + (recommended ? 'border-green-700/20' : 'border-slate-200');
             const symbol = document.createElement('i');
             symbol.dataset.lucide = icon;
@@ -73,19 +78,18 @@ export function initializePlanUpsell(tracking) {
                 body.append(extra);
             }
             item.append(symbol, body);
-            list.append(item);
+            card.append(item);
         };
         for (const [type, icon, singular, plural] of [['video', 'circle-play', 'videoaula', 'videoaulas'], ['pdf', 'book-open', 'apostila', 'apostilas']]) {
             const count = details.totals[type];
             const difference = count - offer.source_comparison.totals[type];
             row(icon, count + ' ' + (count === 1 ? singular : plural), recommended && difference > 0 ? '+' + difference + ' ' + (type === 'video' ? (difference === 1 ? 'aula' : 'aulas') : (difference === 1 ? singular : plural)) : '');
         }
-        if (!details.certificates.length) row('award', 'Sem certificado');
-        for (const certificate of details.certificates) {
-            row('award', 'Certificado de ' + certificate.hours + ' horas', certificate.title + ' • Após cumprir os requisitos do curso');
+        if (!details.certificates.length) {
+            row('award', 'Sem certificado');
+        } else {
+            row('award', details.certificates.map(certificate => 'Certificado de ' + certificate.hours + ' horas').join(' • '), 'Após cumprir os requisitos do curso');
         }
-        for (const benefit of details.benefits) row('check', benefit);
-        card.append(list);
     }
     function render(data) {
         offer = data.offer;
@@ -95,6 +99,8 @@ export function initializePlanUpsell(tracking) {
         field('subtitle').hidden = !offer;
         field('decline').textContent = 'Continuar com o plano original';
         field('title').replaceChildren();
+        field('benefits').replaceChildren();
+        field('extras').hidden = true;
         if (!offer) {
             field('title').textContent = 'Continue com o plano escolhido';
             field('source').textContent = '';
@@ -107,6 +113,22 @@ export function initializePlanUpsell(tracking) {
         field('source').textContent = 'Plano escolhido: ' + offer.source_name + ' — ' + money(offer.source_price);
         renderCard('source');
         renderCard('target');
+        const benefits = offer.target_comparison.benefits;
+        field('extras').hidden = benefits.length === 0;
+        field('extras-title').textContent = 'O plano ' + offer.target_name + ' também inclui:';
+        field('benefits').replaceChildren(...benefits.map(benefit => {
+            const item = document.createElement('li');
+            item.className = 'flex min-w-0 items-start gap-1.5';
+            const icon = document.createElement('i');
+            icon.dataset.lucide = 'check';
+            icon.className = 'mt-0.5 size-4 shrink-0 text-green-700';
+            icon.setAttribute('aria-hidden', 'true');
+            const text = document.createElement('span');
+            text.className = 'min-w-0 wrap-anywhere';
+            text.textContent = benefit;
+            item.append(icon, text);
+            return item;
+        }));
         createIcons({ icons: { CirclePlay, BookOpen, Award, Check }, root: dialog });
         field('delivery').textContent = offer.delivery_info || '';
         field('accept').textContent = 'Quero o ' + offer.target_name + ' — ' + money(offer.target_price);
