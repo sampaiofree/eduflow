@@ -3,6 +3,7 @@ import { uuid } from './course-registration';
 
 export function initializePlanUpsell(tracking) {
     const dialog = document.createElement('dialog');
+    dialog.id = 'plan-upsell';
     dialog.className = 'fixed inset-0 m-0 h-dvh max-h-dvh w-full max-w-none flex-col overflow-hidden border-0 bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-900/60 open:flex sm:m-auto sm:h-auto sm:max-h-[90dvh] sm:w-[calc(100%-1.5rem)] sm:max-w-2xl sm:rounded-3xl';
     dialog.setAttribute('aria-labelledby', 'upsell-title');
     dialog.innerHTML = `<div class="flex shrink-0 items-start justify-between gap-2 px-4 pt-[max(0.5rem,env(safe-area-inset-top))] sm:px-7 sm:pt-4">
@@ -138,6 +139,18 @@ export function initializePlanUpsell(tracking) {
         if (busy || dialog.open) return;
         preview = !!link.dataset.upsellPreview;
         busy = true; trigger = link; finished = false; attempt = uuid(); events = {};
+        const originalContent = [...link.childNodes];
+        const originalBusy = link.getAttribute('aria-busy');
+        const originalMinWidth = link.style.minWidth;
+        const originalMinHeight = link.style.minHeight;
+        const bounds = link.getBoundingClientRect();
+        link.style.minWidth = `${bounds.width}px`;
+        link.style.minHeight = `${bounds.height}px`;
+        link.setAttribute('aria-busy', 'true');
+        const loading = document.createElement('span');
+        loading.setAttribute('role', 'status');
+        loading.textContent = 'Carregando…';
+        link.replaceChildren(loading);
         try {
             if (preview) { render({ offer: JSON.parse(link.dataset.upsellPreview) }); field('error').textContent = 'Simulação: nenhum checkout será aberto.'; open(); return; }
             const response = await fetch(link.dataset.upsellUrl, { cache: 'no-store', headers: { Accept: 'application/json' } });
@@ -150,7 +163,14 @@ export function initializePlanUpsell(tracking) {
             record('upsell_view');
         } catch {
             render({ offer: null }); field('error').textContent = 'Não foi possível consultar a oferta. Você pode continuar com o plano original.'; open();
-        } finally { busy = false; }
+        } finally {
+            link.replaceChildren(...originalContent);
+            link.style.minWidth = originalMinWidth;
+            link.style.minHeight = originalMinHeight;
+            if (originalBusy === null) link.removeAttribute('aria-busy');
+            else link.setAttribute('aria-busy', originalBusy);
+            busy = false;
+        }
     }, true);
     window.addEventListener('popstate', () => { historyEntry = false; if (dialog.open) dialog.close(); });
     dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });

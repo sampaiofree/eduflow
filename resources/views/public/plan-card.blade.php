@@ -17,11 +17,11 @@
                             <h2 class="text-sm leading-tight font-bold sm:text-lg">{{ $plan->name }}</h2>
                             @if(filled($plan->subtitle))<p class="text-xs leading-snug text-slate-500 sm:text-sm">{{ $plan->subtitle }}</p>@endif
                         </div>
-                        <p class="mt-0.5 text-lg leading-tight font-extrabold tracking-tight text-brand-ink sm:text-2xl">{{ $plan->formattedPrice() }}</p>
                     </div>
                 </div>
                 @include('public.plan-checkout', ['showPreviewNote' => false])
             </div>
+            @include('public.plan-price')
             @include('public.plan-content-totals')
             @include('public.plan-delivery')
             @if($plan->benefits)
@@ -42,7 +42,7 @@
                 <h2 class="text-xl font-bold">{{ $plan->name }}</h2>
                 @if($plan->subtitle)<p class="text-sm leading-snug text-slate-500">{{ $plan->subtitle }}</p>@endif
             </div>
-            <p class="mt-5 text-[2rem] leading-tight font-extrabold tracking-tight">{{ $plan->formattedPrice() }}</p>
+            @include('public.plan-price')
             @include('public.plan-content-totals')
             @include('public.plan-benefits')
             @include('public.plan-delivery')

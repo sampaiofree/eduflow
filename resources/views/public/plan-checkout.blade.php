@@ -1,4 +1,4 @@
-@php($checkoutClass = 'button-primary w-full'.($compact ? ' min-h-11 gap-1 px-2 py-2 text-xs sm:gap-2 sm:px-4 sm:text-sm' : ''))
+@php($checkoutClass = 'button-primary w-full'.($compact ? ' min-h-12 gap-1 px-3 py-3 text-sm sm:gap-2 sm:px-4 sm:text-base' : ' min-h-14 py-3.5 text-base'))
 @if(in_array((int) $plan->id, $memberPlanIds ?? [], true))
     <p class="text-sm font-semibold text-emerald-700">Adquirido</p>
 @elseif($preview && isset($previewUpsells[$plan->id]))

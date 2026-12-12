@@ -144,6 +144,31 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
         dialog#course-registration[open],
         dialog#course-registration[open]::backdrop { opacity: 0; }
     }
+
+    @supports (transition-behavior: allow-discrete) {
+        dialog#plan-upsell,
+        dialog#plan-upsell::backdrop {
+            opacity: 0;
+            transition: opacity 160ms ease-out, translate 160ms ease-out, display 160ms allow-discrete, overlay 160ms allow-discrete;
+        }
+        dialog#plan-upsell { translate: 0 var(--upsell-offset, 0px); }
+        dialog#plan-upsell[open],
+        dialog#plan-upsell[open]::backdrop {
+            opacity: 1;
+            transition-duration: 220ms;
+        }
+        dialog#plan-upsell[open] { translate: 0 0; }
+
+        @media (width < 40rem) {
+            dialog#plan-upsell { --upsell-offset: 16px; }
+        }
+
+        @starting-style {
+            dialog#plan-upsell[open],
+            dialog#plan-upsell[open]::backdrop { opacity: 0; }
+            dialog#plan-upsell[open] { translate: 0 var(--upsell-offset, 0px); }
+        }
+    }
 }
 
 @keyframes course-fade-out { to { opacity: 0; } }

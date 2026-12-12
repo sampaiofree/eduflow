@@ -127,7 +127,7 @@ test('plan layouts display totals certificates and a single recommended badge', 
     }
 
     $response = $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos']))
-        ->assertOk()->assertSee(['200h', 'Sem certificado', 'R$ 49,90'])
+        ->assertOk()->assertSeeText(['200h', 'Sem certificado', 'R$ 49,90'])
         ->assertDontSee(['Certificado de 40 horas', 'Certificado de 200 horas', 'Informática'])
         ->assertDontSee('Certificado em rascunho')
         ->assertDontSee('Os totais de videoaulas e apostilas incluem conteúdos gratuitos')
