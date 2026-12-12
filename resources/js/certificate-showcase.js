@@ -7,7 +7,6 @@ export function certificateShowcase(ids) {
             if (!ids.includes(id) || id === this.selected) return;
             this.expanded = false;
             this.selected = id;
-            this.$dispatch?.('course:certificate-selected', { id });
             this.track('certificate_click', id);
         },
 

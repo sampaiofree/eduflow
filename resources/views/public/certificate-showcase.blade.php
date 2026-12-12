@@ -3,8 +3,8 @@
 <article class="min-w-0" data-certificate-layout="unico" data-certificate-group
     x-data="certificateShowcase({{ Illuminate\Support\Js::from($optionIds) }})">
     <div class="grid min-w-0 gap-3">
-        <div class="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/80 p-2 sm:p-3 [&_img[data-full]]:drop-shadow-lg">
-            <div class="mx-auto grid w-full min-w-0 max-w-[min(100%,35dvh)]">
+        <div class="-mx-4 min-w-0 sm:mx-0 sm:rounded-2xl sm:border sm:border-slate-200 sm:bg-slate-50/80 sm:p-3 sm:[&_img[data-full]]:drop-shadow-lg">
+            <div class="mx-auto grid w-full min-w-0 sm:max-w-[min(100%,35dvh)]">
                 @foreach($certificateOptions as $option)
                     @php($certificate = $option['certificate'])
                     @if($loop->first)

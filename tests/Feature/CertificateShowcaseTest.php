@@ -218,10 +218,7 @@ test('hour choices share one showcase and keep each certificates matching plans'
     expect($shortOption->textContent)->toContain('Profissional')->not->toContain('Completo');
     expect($longOption->textContent)->toContain('Profissional', 'Completo');
     expect($longOption->hasAttribute('x-cloak'))->toBeTrue();
-    expect($document->querySelectorAll('[data-certificate-footer]'))->toHaveCount(2);
-    expect($document->querySelector('[data-certificate-footer="'.$short->id.'"]')->textContent)->toContain('Profissional')->not->toContain('Completo');
-    expect($document->querySelector('[data-certificate-footer="'.$long->id.'"]')->hasAttribute('x-cloak'))->toBeTrue();
-    expect($document->querySelector('[data-certificate-footer="'.$long->id.'"]')->textContent)->toContain('Completo')->not->toContain('Profissional');
+    expect($document->querySelectorAll('[data-certificate-footer]'))->toHaveCount(0);
     expect(trim($shortOption->lastElementChild->textContent))->toContain('Requisitos para obtenção', $short->requirements);
     expect(trim($longOption->lastElementChild->textContent))->toContain('Requisitos para obtenção', $long->requirements);
 });

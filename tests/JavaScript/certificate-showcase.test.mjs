@@ -45,13 +45,13 @@ test('separate showcase instances keep independent selections', () => {
     assert.equal(second.expanded, false);
 });
 
-test('changing hours updates the fixed offer only for a valid new selection', () => {
+test('invalid and repeated hour choices preserve the last valid certificate', () => {
     const state = certificateShowcase([12, 4]);
     const selections = [];
-    state.track = () => {};
-    state.$dispatch = (...args) => selections.push(args);
+    state.track = (...args) => selections.push(args);
     state.select(4);
     state.select(4);
     state.select(999);
-    assert.deepEqual(selections, [['course:certificate-selected', { id: 4 }]]);
+    assert.equal(state.selected, 4);
+    assert.deepEqual(selections, [['certificate_click', 4]]);
 });

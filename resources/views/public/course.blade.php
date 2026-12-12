@@ -105,7 +105,7 @@
     @endif
     @if($tab === 'certificados')
         <section aria-labelledby="section-title" class="mx-auto max-w-4xl">
-            @unless($memberStudy)<p class="mb-1 text-xs font-semibold text-brand-ink">{{ $course->title }}</p>@endunless
+            @unless($memberStudy)@include('public.course-label')@endunless
             @include('public.offer-heading', ['title' => $emptyPreviewSection ? 'Certificados' : $certificatePageIntroduction['title'], 'compact' => $compactPlans, 'hasCourseCover' => $hasCourseCover && $memberStudy])
             @if($emptyPreviewSection)
                 <div class="empty-state mt-3"><p>Vincule um certificado a um plano ativo para conferir este layout.</p></div>
@@ -176,7 +176,7 @@
         @endforeach
     @elseif($tab === 'planos')
         <section aria-labelledby="section-title" class="{{ $compactPlans && $course->plans_layout !== 'carousel' ? 'mx-auto max-w-3xl' : '' }}">
-            <p class="mb-3 inline-flex max-w-full items-center gap-2 rounded-full bg-brand/5 px-3 py-1 text-sm font-semibold text-brand-ink"><i data-lucide="folder-open" class="size-4 shrink-0" aria-hidden="true"></i><span class="min-w-0 wrap-break-word">{{ $course->title }}</span></p>
+            @include('public.course-label')
             @include('public.offer-heading', ['title' => $memberStudy ? 'Meu plano' : $planPageIntroduction['title'], 'compact' => $compactPlans])
             @if($plans->isEmpty())
                 <p class="empty-state mt-4">Este curso ainda não tem planos disponíveis.</p>
@@ -208,8 +208,6 @@
 <div id="course-bar" class="site-footer">
     @if($memberStudy || $tab !== 'certificados')
         @include('public.course-bar')
-    @elseif($offers && $certificateOptions->isNotEmpty())
-        @include('public.certificate-offer-bar')
     @endif
     @if(!$presentation && !$item && $navigationTabs)
         @php($navigationIcons = ['apostilas' => 'book-open', 'aulas' => 'circle-play', 'certificados' => 'award', 'planos' => 'layers'])
