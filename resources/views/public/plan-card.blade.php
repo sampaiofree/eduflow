@@ -23,7 +23,6 @@
             @if(filled($plan->delivery_info))
                 <p class="mt-2 text-xs leading-snug text-slate-600">{{ $plan->delivery_info }}</p>
             @endif
-            @include('public.plan-certificates')
             @if(filled($plan->subtitle) || $plan->benefits)
                 <details class="group mt-0.5">
                     <summary class="flex min-h-8 w-fit list-none items-center gap-1 rounded-sm text-sm font-semibold text-brand-ink [&::-webkit-details-marker]:hidden">
@@ -46,7 +45,6 @@
             <p class="mt-5 text-[2rem] leading-tight font-extrabold tracking-tight">{{ $plan->formattedPrice() }}</p>
             @include('public.plan-content-totals')
             @include('public.plan-benefits')
-            @include('public.plan-certificates')
             <p class="mt-auto mb-5 border-t border-slate-100 pt-4 text-xs leading-relaxed text-slate-500">{{ $plan->delivery_info }}</p>
             @include('public.plan-checkout', ['showPreviewNote' => true])
         </div>

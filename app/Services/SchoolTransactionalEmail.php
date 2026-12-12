@@ -14,15 +14,20 @@ class SchoolTransactionalEmail
     public function enrollment(SchoolIntegrationConnections $connections, School $school, Enrollment $enrollment, #[SensitiveParameter] ?string $password): void
     {
         $firstAccess = $password !== null;
+        $courses = isset($enrollment->delivery['email']['enrollment_ids']) ? $enrollment->noticeEnrollments()->map(fn (Enrollment $item): array => [
+            'course' => $item->course->title, 'plan' => $item->plan->name,
+        ])->all() : null;
+        $multipleCourses = count($courses ?? []) > 1;
         $firstName = Str::of($enrollment->lead->name ?? '')->trim()->explode(' ')->first();
         $this->send($connections, $school, $enrollment->lead->email, [
-            'subject' => $firstAccess ? 'Seu curso está liberado! Veja como entrar' : 'Você tem um novo curso para estudar!',
-            'preheader' => $firstAccess ? "Veja sua senha e como começar a estudar na {$school->name}." : "Seu novo curso já está em Meus Cursos, na {$school->name}.",
-            'title' => $firstAccess ? 'Seu curso está liberado!' : 'Seu novo curso está liberado!',
+            'subject' => $multipleCourses ? 'Seus cursos estão liberados! Veja como entrar' : ($firstAccess ? 'Seu curso está liberado! Veja como entrar' : 'Você tem um novo curso para estudar!'),
+            'preheader' => $multipleCourses ? "Seus cursos já estão em Meus Cursos, na {$school->name}." : ($firstAccess ? "Veja sua senha e como começar a estudar na {$school->name}." : "Seu novo curso já está em Meus Cursos, na {$school->name}."),
+            'title' => $multipleCourses ? 'Seus cursos estão liberados!' : ($firstAccess ? 'Seu curso está liberado!' : 'Seu novo curso está liberado!'),
             'greeting' => $firstName ? "Olá, {$firstName}!" : 'Olá!',
-            'intro' => $firstAccess ? 'Sua matrícula foi confirmada. Você já pode começar a estudar.' : 'Você já pode estudar seu novo curso.',
+            'intro' => $multipleCourses ? 'Suas matrículas foram confirmadas. Você já pode começar a estudar os cursos abaixo.' : ($firstAccess ? 'Sua matrícula foi confirmada. Você já pode começar a estudar.' : 'Você já pode estudar seu novo curso.'),
             'course' => $enrollment->course->title,
             'plan' => $enrollment->plan->name,
+            'courses' => $courses,
             'action' => $firstAccess ? 'ENTRAR NO MEU CURSO' : 'VER MEUS CURSOS',
             'url' => $this->url($school, $firstAccess ? 'login' : 'courses'),
             'stepsTitle' => $firstAccess ? 'Como entrar no seu curso?' : 'Como começar?',

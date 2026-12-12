@@ -21,11 +21,19 @@
                     <h1 style="margin:0 0 20px;color:{{ $brandInk }};font-size:26px;line-height:1.25;text-align:center;">{{ $title }}</h1>
                     @isset($greeting)<p style="margin:0 0 8px;font-weight:bold;">{{ $greeting }}</p>@endisset
                     <p style="margin:0 0 20px;">{{ $intro }}</p>
-                    @isset($course)
+                    @if (!empty($courses))
+                        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:20px;background-color:#EFF6FF;border-radius:10px;table-layout:fixed;">
+                            <tr><td style="padding:16px;overflow-wrap:anywhere;"><strong style="color:{{ $brandInk }};">Cursos liberados</strong>
+                                @foreach ($courses as $item)
+                                    <p>{{ $item['course'] }} — {{ $item['plan'] }}</p>
+                                @endforeach
+                            </td></tr>
+                        </table>
+                    @elseif (isset($course))
                         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:20px;background-color:#EFF6FF;border-radius:10px;table-layout:fixed;">
                             <tr><td style="padding:16px;overflow-wrap:anywhere;"><strong style="color:{{ $brandInk }};">Seu curso: {{ $course }}</strong><br>Seu plano: {{ $plan }}</td></tr>
                         </table>
-                    @endisset
+                    @endif
                     @isset($code)
                         <div style="padding:20px 8px;margin-bottom:20px;text-align:center;background-color:#EFF6FF;border-radius:10px;">
                             <span style="font-size:16px;">Seu código</span><br>

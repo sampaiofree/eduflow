@@ -37,7 +37,7 @@
                     <form x-data x-on:submit.prevent="if (await $wire.analyzePayload($refs.payload.value)) { $refs.payload.value = '' }" class="space-y-3">
                         <label for="webhook-payload" class="text-sm font-medium">Ou cole um exemplo do JSON enviado pela plataforma</label>
                         <textarea id="webhook-payload" x-ref="payload" rows="10" maxlength="131072" autocomplete="off" spellcheck="false" class="w-full rounded-lg border border-gray-300 bg-white p-3 font-mono text-sm text-gray-950 dark:border-gray-700 dark:bg-gray-900 dark:text-white" placeholder="Cole aqui o JSON de exemplo da plataforma."></textarea>
-                        <p class="text-sm text-gray-600 dark:text-gray-400">Prefira dados fictícios. Não cole senhas, credenciais, dados de cartão ou informações desnecessárias. O JSON completo não será armazenado.</p>
+                        <p class="text-sm text-gray-600 dark:text-gray-400">Prefira dados fictícios. Não cole senhas, credenciais, dados de cartão ou informações desnecessárias. O JSON completo não será armazenado. Compras recebidas em produção preservam os campos mapeados de forma criptografada para recuperar pendências.</p>
                         @error('payload')<p role="alert" class="text-sm text-danger-600 dark:text-danger-400">{{ $message }}</p>@enderror
                         <x-filament::button type="submit" color="gray" wire:loading.attr="disabled">Analisar payload</x-filament::button>
                     </form>
@@ -52,7 +52,17 @@
                         <div class="space-y-2 rounded-lg bg-gray-50 p-4 text-sm dark:bg-gray-900">
                             <p class="font-medium">Prévia da interpretação</p>
                             @foreach ($preview as $label => $sample)<p>{{ $label }}: {{ $sample }}</p>@endforeach
-                            <p class="font-medium">Destino: {{ $destination ? $destination->plan->course->title.' — '.$destination->plan->name : 'Oferta ainda não vinculada' }}</p>
+                            <p class="font-medium">Ofertas identificadas: {{ count($destinations) }}</p>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-left text-sm">
+                                    <thead><tr><th class="p-2">Oferta</th><th class="p-2">Curso</th><th class="p-2">Plano</th><th class="p-2">Situação</th></tr></thead>
+                                    <tbody>
+                                        @foreach ($destinations as $destination)
+                                            <tr><td class="p-2">{{ $destination['offer'] }}</td><td class="p-2">{{ $destination['course'] ?? '—' }}</td><td class="p-2">{{ $destination['plan'] ?? '—' }}</td><td class="p-2">{{ $destination['status'] }}</td></tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
                         </div>
                     @endif
                     <div class="flex flex-wrap gap-3">
@@ -66,6 +76,15 @@
                     @if ($diagnostic)<p class="text-sm" role="status">Último resultado: {{ $diagnostic['result'] }} — {{ $diagnostic['at'] }}</p>@endif
                     <p class="text-sm text-gray-600 dark:text-gray-400">Cadastre os códigos em Ofertas vinculadas. A plataforma não precisa enviar IDs de curso ou plano. Homologue a integração com uma compra controlada antes de iniciar as vendas.</p>
                     <div class="flex flex-wrap gap-3">{{ $this->activateAction }} {{ $this->disableAction }}</div>
+                    @foreach ($purchases as $purchase)
+                        <div wire:key="purchase-{{ $purchase->id }}" class="space-y-2 rounded-lg bg-gray-50 p-4 text-sm dark:bg-gray-900">
+                            <p class="font-medium">Compra #{{ $purchase->id }} — {{ $purchase->status === 'partial' ? 'Parcial' : 'Pendente' }} — {{ $purchase->created_at->format('d/m/Y H:i') }}</p>
+                            @foreach ($purchase->results as $result)
+                                <p>Oferta {{ $result['offer_id'] }}: {{ $result['reason'] ?? ('Matrícula #'.$result['enrollment_id'].' — '.$result['status']) }}</p>
+                            @endforeach
+                            <x-filament::button color="gray" :disabled="! $webhook->enabled" wire:click="retryPurchase({{ $purchase->id }})" wire:loading.attr="disabled">Reprocessar pendências</x-filament::button>
+                        </div>
+                    @endforeach
                 </div>
             </x-filament::section>
         </div>

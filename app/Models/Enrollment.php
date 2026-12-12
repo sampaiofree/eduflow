@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -32,5 +33,12 @@ class Enrollment extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class);
+    }
+
+    /** @return Collection<int, Enrollment> */
+    public function noticeEnrollments(): Collection
+    {
+        return self::where('school_id', $this->school_id)->where('lead_id', $this->lead_id)->where('status', 'active')
+            ->whereIn('id', $this->delivery['email']['enrollment_ids'] ?? [$this->id])->with(['course', 'plan'])->orderBy('id')->get();
     }
 }

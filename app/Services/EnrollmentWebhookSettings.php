@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\EnrollmentWebhook;
+use App\Models\EnrollmentWebhookPurchase;
 use App\Models\PaymentOfferMapping;
 use App\Models\School;
 use Illuminate\Support\Facades\Cache;
@@ -80,7 +81,8 @@ class EnrollmentWebhookSettings
                 }
                 $mapping[$field] = $fields[$id]['segments'];
             }
-            if (($current->mapping['external_reference'] ?? null) !== ($mapping['external_reference'] ?? null) && $current->enrollments()->exists()) {
+            if (($current->mapping['external_reference'] ?? null) !== ($mapping['external_reference'] ?? null)
+                && ($current->enrollments()->exists() || EnrollmentWebhookPurchase::where('enrollment_webhook_id', $current->id)->exists())) {
                 throw ValidationException::withMessages(['mappingData.external_reference' => 'A estratégia de identificação não pode mudar após a primeira matrícula.']);
             }
             $changed = $current->mapping !== $mapping;

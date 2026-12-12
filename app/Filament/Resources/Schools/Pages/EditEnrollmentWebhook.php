@@ -5,9 +5,11 @@ namespace App\Filament\Resources\Schools\Pages;
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\EnrollmentWebhook;
+use App\Models\EnrollmentWebhookPurchase;
 use App\Models\PaymentOfferMapping;
 use App\Services\EnrollmentWebhookPayload;
 use App\Services\EnrollmentWebhookSettings;
+use App\Services\EnrollmentWriter;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Select;
@@ -177,12 +179,31 @@ class EditEnrollmentWebhook extends Page
         foreach (EnrollmentWebhookPayload::FIELDS as $field => $label) {
             $preview[$label] = $this->fields[$this->mappingData[$field] ?? '']['samples'][$field] ?? 'Selecione um campo';
         }
-        $hash = $this->fields[$this->mappingData['external_offer_id'] ?? '']['offer_hash'] ?? null;
-        $destination = $hash ? PaymentOfferMapping::where('school_id', $webhook->school_id)->with('plan.course')->get()
-            ->first(fn (PaymentOfferMapping $offer): bool => hash_equals(app(EnrollmentWebhookPayload::class)->offerHash($offer->external_offer_id), $hash)) : null;
+        $preview['Identificador da transação'] = $this->fields[$this->mappingData['external_reference'] ?? '']['samples']['external_reference'] ?? 'Não configurado';
+        $offers = $this->fields[$this->mappingData['external_offer_id'] ?? '']['offers'] ?? [];
+        $mappings = $offers === [] ? collect() : PaymentOfferMapping::where('school_id', $webhook->school_id)->with('plan.course')->get()
+            ->keyBy(fn (PaymentOfferMapping $offer): string => app(EnrollmentWebhookPayload::class)->offerHash($offer->external_offer_id));
+        $destinations = [];
+        foreach ($offers as $hash => $sample) {
+            $destination = $mappings->get($hash);
+            $available = $destination && $destination->plan->school_id === $webhook->school_id && $destination->plan->status === 'active'
+                && $destination->plan->course->school_id === $webhook->school_id
+                && $destination->plan->course->status === 'published';
+            $destinations[] = ['offer' => $sample, 'course' => $destination?->plan?->course?->title,
+                'plan' => $destination?->plan?->name, 'status' => $available ? 'Vinculada' : ($destination ? 'Indisponível' : 'Não vinculada')];
+        }
 
-        return ['webhook' => $webhook, 'diagnostic' => app(EnrollmentWebhookSettings::class)->diagnostics($webhook), 'preview' => $preview, 'destination' => $destination,
+        return ['webhook' => $webhook, 'diagnostic' => app(EnrollmentWebhookSettings::class)->diagnostics($webhook), 'preview' => $preview, 'destinations' => $destinations,
+            'purchases' => EnrollmentWebhookPurchase::where('school_id', $webhook->school_id)->where('enrollment_webhook_id', $webhook->id)
+                ->whereIn('status', ['partial', 'pending'])->latest('id')->limit(25)->get(),
             'backUrl' => SchoolResource::getUrl('webhooks', ['record' => $webhook->school_id])];
+    }
+
+    public function retryPurchase(int $purchaseId): void
+    {
+        $result = app(EnrollmentWriter::class)->retryWebhookPurchase($this->webhook(), $purchaseId);
+        Notification::make()->title($result['processing_status'] === 'complete' ? 'Compra recuperada' : 'Compra ainda possui pendências')
+            ->color($result['processing_status'] === 'complete' ? 'success' : 'warning')->send();
     }
 
     private function fieldSelect(string $field, string $label): Select
@@ -198,7 +219,7 @@ class EditEnrollmentWebhook extends Page
             if ($this->fields === []) {
                 $segments = $this->webhook()->mapping[$field] ?? null;
                 if ($segments) {
-                    $options[$this->pathId($segments)] = implode(' → ', $segments);
+                    $options[$this->pathId($segments)] = app(EnrollmentWebhookPayload::class)->pathLabel($segments);
                 }
             }
 
@@ -215,7 +236,8 @@ class EditEnrollmentWebhook extends Page
                 continue;
             }
             foreach ($this->fields as $id => $entry) {
-                if ($entry['valid'][$field] && in_array(Str::lower(end($entry['segments'])), $names, true)) {
+                $last = end($entry['segments']);
+                if ($entry['valid'][$field] && is_string($last) && in_array(Str::lower($last), $names, true)) {
                     $selection[$field] = $id;
                     break;
                 }

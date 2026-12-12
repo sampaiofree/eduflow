@@ -30,6 +30,11 @@ class EnrollmentChaitDelivery
             'course' => $enrollment->course->title, 'plan' => $enrollment->plan->name,
             'login_url' => rtrim(config('app.url'), '/').route('student.login', $school->slug, absolute: false),
         ];
+        if (isset($delivery['chait']['enrollment_ids'])) {
+            $payload['courses'] = $enrollment->noticeEnrollments()->map(fn (Enrollment $item): array => [
+                'enrollment_id' => $item->id, 'course' => $item->course->title, 'plan' => $item->plan->name,
+            ])->all();
+        }
         if ($password !== null) {
             $payload['temporary_password'] = $password;
         } else {
@@ -84,6 +89,17 @@ class EnrollmentChaitDelivery
                     || ! Hash::check($payload['temporary_password'], (string) $lead->password)))) {
                 $result = ['status' => 'skipped', 'reason' => 'access_unavailable'];
             } else {
+                if (isset($payload['courses'])) {
+                    $activeIds = $enrollment->noticeEnrollments()->modelKeys();
+                    $payload['courses'] = array_values(array_filter($payload['courses'], fn (array $item): bool => in_array($item['enrollment_id'], $activeIds, true)));
+                    if ($payload['courses'] === []) {
+                        $this->finish($enrollmentId, $eventId, $lease, ['status' => 'skipped', 'reason' => 'access_unavailable']);
+
+                        return;
+                    }
+                    $payload['course'] = $payload['courses'][0]['course'];
+                    $payload['plan'] = $payload['courses'][0]['plan'];
+                }
                 $result = $connections->sendChait($school, $payload) ?? ['status' => 'accepted'];
             }
         } catch (ChaitDeliveryException $exception) {

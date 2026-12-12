@@ -58,7 +58,9 @@ test('the saved model controls the public course URL and explicit models still o
 
     $previewUrl = route('preview.course', ['course' => $course, 'tab' => 'planos', 'inicio' => 'comercial']);
     $this->get($previewUrl)->assertOk()
-        ->assertSee('course-hero-image', false)
+        ->assertDontSee('course-hero-image', false)
+        ->assertViewHas('hasCourseCover', false)
+        ->assertViewHas('coverSources', [])
         ->assertSee('Compra desabilitada na prévia')
         ->assertDontSee($plan->checkout_url, false);
 
@@ -77,13 +79,13 @@ test('the saved model controls the public course URL and explicit models still o
         $response = $this->get($plansUrl.$query)->assertOk()
             ->assertSee('href="'.route('public.checkout', [$course->school->slug, $course->slug, $plan->id]).'"', false);
 
-        expect(str_contains($response->getContent(), 'course-hero-image'))->toBe($variant === 'comercial');
+        $response->assertDontSee('course-hero-image', false)->assertViewHas('hasCourseCover', false)->assertViewHas('coverSources', []);
         $xpath = presentationDocument($response->getContent());
         expect($xpath->query('//h1')->length)->toBe(1);
-        expect($xpath->query('//h1')->item(0)?->textContent)->toBe($variant === 'comercial' ? $course->title : 'Escolha o plano para você');
+        expect($xpath->query('//h1')->item(0)?->textContent)->toBe('Escolha o plano para você');
         expect($xpath->query('//*[@id="section-title"]')->item(0)?->textContent)->toBe('Escolha o plano para você');
         expect($xpath->query('//main')->item(0)->textContent)->toContain($plan->name)
-            ->not->toContain($course->title)
+            ->toContain($course->title)
             ->not->toContain($course->description);
         expect($xpath->query('//a[contains(@aria-label, "pelo WhatsApp")]')->item(0)?->getAttribute('href'))->toBe('https://wa.me/5511999999999');
     }

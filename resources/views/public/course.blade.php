@@ -177,6 +177,7 @@
         @endforeach
     @elseif($tab === 'planos')
         <section aria-labelledby="section-title" class="{{ $compactPlans ? 'mx-auto max-w-3xl' : '' }}">
+            <p class="mb-3 inline-flex max-w-full items-center gap-2 rounded-full bg-brand/5 px-3 py-1 text-sm font-semibold text-brand-ink"><i data-lucide="folder" class="size-4 shrink-0" aria-hidden="true"></i><span class="min-w-0 wrap-break-word">{{ $course->title }}</span></p>
             @include('public.offer-heading', ['title' => $planPageIntroduction['title'], 'compact' => $compactPlans])
             @if($plans->isEmpty())
                 <p class="empty-state mt-4">Este curso ainda não tem planos disponíveis.</p>

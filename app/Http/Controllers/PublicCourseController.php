@@ -235,7 +235,7 @@ class PublicCourseController extends Controller
                 })->all();
             }
         }
-        $hasCourseCover = $presentation ? filled($course->cover_path) : (! $item && $homeVariant === 'comercial' && filled($course->cover_path));
+        $hasCourseCover = $presentation ? filled($course->cover_path) : (! $item && $tab !== 'planos' && $homeVariant === 'comercial' && filled($course->cover_path));
         $coverSources = [];
         $coverDimensions = null;
         if ($hasCourseCover && $course->cover_variants && ($settings = $imageSettings())) {

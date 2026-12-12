@@ -8,11 +8,17 @@
 @endisset
 {{ $intro }}
 
-@isset($course)
+@if (!empty($courses))
+Cursos liberados:
+@foreach ($courses as $item)
+{{ $item['course'] }} — {{ $item['plan'] }}
+@endforeach
+
+@elseif (isset($course))
 Seu curso: {{ $course }}
 Seu plano: {{ $plan }}
 
-@endisset
+@endif
 @isset($code)
 Seu código: {{ $code }}
 

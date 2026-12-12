@@ -58,10 +58,18 @@ class EnrollmentWebhookController extends Controller
                     return $this->respond(['message' => 'Evento recebido — nenhuma matrícula criada.', 'test' => true], 200);
                 }
                 abort_unless($current->enabled, 422, 'Integração desativada.');
-                [$enrollment, $created] = $writer->createFromWebhook($current, $hash, $json);
-                $settings->diagnose($current, $created ? 'Matrícula criada' : 'Já processada');
+                $result = $writer->createFromWebhook($current, $hash, $json);
+                $settings->diagnose($current, match ($result['processing_status']) {
+                    'partial' => 'Compra parcialmente processada — há ofertas pendentes',
+                    'pending' => 'Compra pendente — nenhuma matrícula criada',
+                    default => $result['created'] ? 'Matrículas criadas' : 'Já processada',
+                });
 
-                return $this->respond(['enrollment_id' => $enrollment->id, 'status' => $enrollment->status, 'created' => $created], $created ? 201 : 200);
+                return $this->respond($result, match ($result['processing_status']) {
+                    'partial' => 207,
+                    'pending' => 422,
+                    default => $result['created'] ? 201 : 200,
+                });
             }, 3);
         } catch (ValidationException $exception) {
             $this->diagnoseFailure($webhook, isset($exception->errors()['external_offer_id']) ? 'Oferta não vinculada ou inválida' : 'Dados inválidos');

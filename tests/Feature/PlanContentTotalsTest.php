@@ -120,14 +120,15 @@ test('plan layouts display totals certificates and a single recommended badge', 
     $certificates = Certificate::factory()->for($course)->state(['model_image_path' => $imagePath, 'requirements' => 'Concluir o curso.'])->createMany([
         ['title' => 'Auxiliar Administrativo', 'hours' => 40, 'status' => 'published'],
         ['title' => 'Informática', 'hours' => 200, 'status' => 'published'],
-        ['title' => 'Certificado em rascunho', 'hours' => 10],
+        ['title' => 'Certificado em rascunho', 'hours' => 400],
     ]);
     foreach ($certificates as $certificate) {
         $recommended->certificates()->attach($certificate, ['school_id' => $course->school_id, 'course_id' => $course->id]);
     }
 
     $response = $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos']))
-        ->assertOk()->assertSee(['Certificado de 40 horas', 'Certificado de 200 horas', 'Auxiliar Administrativo', 'Informática', 'Sem certificado', 'R$ 49,90'])
+        ->assertOk()->assertSee(['200h', 'Sem certificado', 'R$ 49,90'])
+        ->assertDontSee(['Certificado de 40 horas', 'Certificado de 200 horas', 'Informática'])
         ->assertDontSee('Certificado em rascunho')
         ->assertSee('Os totais de videoaulas e apostilas incluem conteúdos gratuitos')
         ->assertSee(route('public.checkout', ['school' => $course->school->slug, 'course' => $course->slug, 'plan' => $recommended->id]), false);
@@ -135,6 +136,8 @@ test('plan layouts display totals certificates and a single recommended badge', 
     $card = $document->querySelector('#plano-'.$recommended->id);
     expect(trim($card->querySelector('[data-plan-content-type="video"]')->textContent))->toBe('1');
     expect(trim($card->querySelector('[data-plan-content-type="pdf"]')->textContent))->toBe('0');
+    expect(trim($card->querySelector('[data-plan-content-type="certificate"]')->textContent))->toBe('200h');
+    expect($card->querySelectorAll('dl > div'))->toHaveCount(3);
     expect(substr_count($response->getContent(), 'Recomendado'))->toBe(1);
     expect($document->querySelector('#plano-'.$basic->id)->textContent)->toContain('Sem certificado');
 

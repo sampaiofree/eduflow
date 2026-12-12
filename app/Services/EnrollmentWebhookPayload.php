@@ -15,12 +15,19 @@ class EnrollmentWebhookPayload
 
     public const int MAX_BYTES = 131072;
 
-    /** @return array<string, array{segments: array, label: string, samples: array, valid: array, offer_hash: ?string}> */
+    /** @return array<string, array{segments: array, label: string, samples: array, valid: array, offer_hash: ?string, offers: array<string, string>}> */
     public function analyze(#[SensitiveParameter] string $json): array
     {
         $fields = [];
         $visited = 0;
-        $this->walk($this->decode($json), [], $fields, $visited);
+        $payload = $this->decode($json);
+        $this->walk($payload, [], $fields, $visited);
+        foreach ($fields as &$field) {
+            $value = $this->value($payload, $field['segments']);
+            $offers = is_array($value) ? $value : [$value];
+            $field['valid']['external_offer_id'] = $offers !== [] && array_all($offers, fn (mixed $code): bool => $this->compatible('external_offer_id', $code));
+        }
+        unset($field);
         if ($fields === []) {
             throw ValidationException::withMessages(['payload' => 'Nenhum campo compatível encontrado. Use um objeto JSON com campos escalares.']);
         }
@@ -54,6 +61,16 @@ class EnrollmentWebhookPayload
         $data = [];
         foreach (self::FIELDS as $field => $label) {
             $value = $this->value($payload, $mapping[$field] ?? []);
+            if ($field === 'external_offer_id') {
+                $offers = is_array($value) ? $value : [$value];
+                if ($offers === [] || array_any($offers, fn (mixed $code): bool => ! $this->compatible($field, $code))) {
+                    throw ValidationException::withMessages([$field => 'Código da oferta ausente ou inválido.']);
+                }
+                $data['external_offer_ids'] = array_values(array_unique(array_map(strval(...), $offers), SORT_STRING));
+                $data[$field] = $data['external_offer_ids'][0];
+
+                continue;
+            }
             if (! $this->compatible($field, $value)) {
                 throw ValidationException::withMessages([$field => 'Campo ausente, vazio ou incompatível: '.$label.'.']);
             }
@@ -115,39 +132,69 @@ class EnrollmentWebhookPayload
         if ($segments === [] || count($segments) > 20) {
             return null;
         }
-        $value = $payload;
-        foreach ($segments as $segment) {
-            if (! is_string($segment) || $this->sensitive($segment) || ! $value instanceof stdClass || ! property_exists($value, $segment)) {
-                return null;
-            }
-            $value = $value->{$segment};
-        }
 
-        return $value;
+        return $this->traverse($payload, $segments);
     }
 
-    private function walk(stdClass $object, array $segments, array &$fields, int &$visited): void
+    private function traverse(mixed $value, array $segments): mixed
+    {
+        if ($segments === []) {
+            return $value;
+        }
+        $segment = array_shift($segments);
+        if ($segment === ['wildcard' => true]) {
+            if (! is_array($value)) {
+                return null;
+            }
+            $values = [];
+            foreach ($value as $item) {
+                $resolved = $this->traverse($item, $segments);
+                array_push($values, ...(is_array($resolved) ? $resolved : [$resolved]));
+            }
+
+            return $values;
+        }
+        if (! is_string($segment) || $this->sensitive($segment) || ! $value instanceof stdClass || ! property_exists($value, $segment)) {
+            return null;
+        }
+
+        return $this->traverse($value->{$segment}, $segments);
+    }
+
+    public function pathLabel(array $segments): string
+    {
+        return implode(' → ', array_map(fn (mixed $segment): string => is_array($segment) ? '*' : $segment, $segments));
+    }
+
+    private function walk(stdClass|array $object, array $segments, array &$fields, int &$visited): void
     {
         foreach ($object as $key => $value) {
             if (++$visited > 500) {
                 throw ValidationException::withMessages(['payload' => 'O JSON deve ter no máximo 500 campos.']);
             }
-            if ($this->sensitive((string) $key)) {
+            if (! is_array($object) && $this->sensitive((string) $key)) {
                 continue;
             }
-            $path = [...$segments, (string) $key];
-            if ($value instanceof stdClass) {
+            $path = [...$segments, is_array($object) ? ['wildcard' => true] : (string) $key];
+            if ($value instanceof stdClass || is_array($value)) {
                 $this->walk($value, $path, $fields, $visited);
             } elseif (is_string($value) || is_int($value)) {
                 $valid = [];
                 $samples = [];
+                $id = hash('sha256', json_encode($path, JSON_THROW_ON_ERROR));
+                $collection = in_array(['wildcard' => true], $path, true);
                 foreach ([...array_keys(self::FIELDS), 'external_reference'] as $field) {
-                    $valid[$field] = $this->compatible($field, $value);
+                    $valid[$field] = (! $collection || $field === 'external_offer_id') && $this->compatible($field, $value)
+                        && ($fields[$id]['valid'][$field] ?? true);
                     $samples[$field] = $this->mask((string) $value, $field);
                 }
-                $id = hash('sha256', json_encode($path, JSON_THROW_ON_ERROR));
-                $fields[$id] = ['segments' => $path, 'label' => implode(' → ', $path), 'samples' => $samples, 'valid' => $valid,
-                    'offer_hash' => $valid['external_offer_id'] ? $this->offerHash((string) $value) : null];
+                $hash = $this->compatible('external_offer_id', $value) ? $this->offerHash((string) $value) : null;
+                $offers = $fields[$id]['offers'] ?? [];
+                if ($hash !== null) {
+                    $offers[$hash] = $samples['external_offer_id'];
+                }
+                $fields[$id] = ['segments' => $path, 'label' => $this->pathLabel($path), 'samples' => $samples, 'valid' => $valid,
+                    'offer_hash' => $hash, 'offers' => $offers];
             }
         }
     }

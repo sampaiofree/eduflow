@@ -121,11 +121,11 @@ test('compact plans show their certificates with benefits collapsed', function (
         $certificateOnlyCard = '//article[@id="plano-'.$certificateOnly->id.'"]';
         $withoutCertificateCard = '//article[@id="plano-'.$withoutCertificate->id.'"]';
 
-        expect($xpath->query($combinedCard.'//li[not(ancestor::details)][.//strong[normalize-space(.)="Certificado de 40 horas"]][.//span[normalize-space(.)="Formação Administrativa"]]'))->toHaveCount(1);
-        expect($xpath->query($combinedCard.'//li[not(ancestor::details)][.//strong[normalize-space(.)="Certificado de 20 horas"]][.//span[normalize-space(.)="Informática"]]'))->toHaveCount(1);
+        expect($xpath->evaluate('normalize-space('.$combinedCard.'//dd[@data-plan-content-type="certificate"])'))->toBe('40h');
+        expect($xpath->query($combinedCard.'//dd[@data-plan-content-type="certificate"][ancestor::details]'))->toHaveCount(0);
         expect($xpath->query($combinedCard.'//details[not(@open)]//li'))->toHaveCount(1);
         expect($xpath->evaluate('normalize-space('.$combinedCard.'//details//li)'))->toBe('Materiais complementares');
-        expect($xpath->query($certificateOnlyCard.'//li[.//strong[normalize-space(.)="Certificado de 40 horas"]][.//span[normalize-space(.)="Formação Administrativa"]]'))->toHaveCount(1);
+        expect($xpath->evaluate('normalize-space('.$certificateOnlyCard.'//dd[@data-plan-content-type="certificate"])'))->toBe('40h');
         expect($xpath->query($certificateOnlyCard.'//details'))->toHaveCount(0);
         expect($xpath->query($withoutCertificateCard.'//ul'))->toHaveCount(0);
         expect($xpath->evaluate('normalize-space('.$withoutCertificateCard.'//details[not(@open)]/p)'))->toBe('Acesso às aulas');
