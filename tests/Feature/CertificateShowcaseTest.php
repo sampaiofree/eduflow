@@ -39,13 +39,13 @@ test('the showcase excludes plans and certificates from other courses and school
     $otherPlan->setRelation('certificates', collect([$otherCertificate, $certificate]));
     $plan->setRelation('certificates', collect([$certificate, $otherCertificate]));
 
-    $groups = app(CertificateShowcase::class)->groups($course, collect([$certificate, $otherCertificate]), collect([$plan, $otherPlan]));
+    $groups = app(CertificateShowcase::class)->options($course, collect([$certificate, $otherCertificate]), collect([$plan, $otherPlan]));
 
     expect($groups)->toHaveCount(1);
-    expect($groups->sole()['options']->pluck('certificate.id')->all())->toBe([$certificate->id]);
+    expect($groups->pluck('certificate.id')->all())->toBe([$certificate->id]);
 })->with(['another course' => true, 'another school' => false]);
 
-test('the showcase groups by plan and labels certificates with identical hours', function (): void {
+test('the single showcase labels certificates with identical hours', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create(['name' => 'Profissional', 'price_cents' => 4990]);
@@ -110,14 +110,14 @@ test('standard curricula use each matching plans real published lessons with bou
     $data = app(CourseData::class)->get($course->fresh());
     DB::enableQueryLog();
     DB::flushQueryLog();
-    $groups = app(CertificateShowcase::class)->groups($course, $data['certificates'], $data['plans']);
+    $groups = app(CertificateShowcase::class)->options($course, $data['certificates'], $data['plans']);
     $queryCount = count(DB::getQueryLog());
     DB::disableQueryLog();
 
     expect($queryCount)->toBe(1);
-    expect($groups)->toHaveCount(2);
-    expect($groups->first()['options']->first()['curricula'])->toBe([['plan' => 'Profissional', 'text' => 'Rotinas reais']]);
-    expect($groups->last()['options']->first()['curricula'])->toBe([['plan' => 'Completo', 'text' => "Rotinas reais\nGestão adicional"]]);
+    expect($groups)->toHaveCount(3);
+    expect($groups->first()['curricula'])->toBe([['plan' => 'Profissional', 'text' => 'Rotinas reais'], ['plan' => 'Completo', 'text' => "Rotinas reais\nGestão adicional"]]);
+
     app(CoursePublishing::class)->publish($course);
     $this->get(route('public.course', [$course->school->slug, $course->slug, 'certificados']))->assertOk()
         ->assertSeeText(['Ver conteúdo do certificado', 'Rotinas reais', 'Gestão adicional'])
@@ -183,18 +183,38 @@ test('duplicating a course preserves independent certificates and plan links', f
     expect($copiedPlan->certificates()->pluck('certificates.course_id')->unique()->all())->toBe([$copy->id]);
 });
 
-test('shared certificates appear in each plan while empty plans are omitted and order is preserved', function (): void {
+test('shared certificates appear once with all matching plans in administrative order', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $first = Plan::factory()->for($course)->active()->create(['sort_order' => 2]);
     $second = Plan::factory()->for($course)->active()->create(['sort_order' => 1]);
     $empty = Plan::factory()->for($course)->active()->create();
     $certificate = showcaseCertificate($course, $first, ['plan_ids' => [$first->id, $second->id]]);
-    $groups = app(CertificateShowcase::class)->groups($course, collect([$certificate]), collect([$first, $empty, $second]));
+    $groups = app(CertificateShowcase::class)->options($course, collect([$certificate]), collect([$first, $empty, $second]));
 
-    expect($groups->pluck('plan.id')->all())->toBe([$second->id, $first->id]);
-    foreach ($groups as $group) {
-        expect($group['options']->sole()['certificate']->id)->toBe($certificate->id);
-        expect($group['options']->sole()['plans']->sole()->id)->toBe($group['plan']->id);
-    }
+    expect($groups)->toHaveCount(1);
+    expect($groups->sole()['certificate']->id)->toBe($certificate->id);
+    expect($groups->sole()['plans']->pluck('id')->all())->toBe([$second->id, $first->id]);
+});
+
+test('hour choices share one showcase and keep each certificates matching plans', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $basic = Plan::factory()->for($course)->active()->create(['name' => 'Profissional']);
+    $complete = Plan::factory()->for($course)->active()->create(['name' => 'Completo']);
+    $short = showcaseCertificate($course, $basic, ['hours' => 20, 'sort_order' => 1]);
+    $long = showcaseCertificate($course, $complete, ['hours' => 120, 'sort_order' => 2, 'plan_ids' => [$basic->id, $complete->id]]);
+    app(CoursePublishing::class)->publish($course);
+
+    $response = $this->get(route('public.course', [$course->school->slug, $course->slug, 'certificados']))->assertOk()
+        ->assertSeeText(['Escolha a carga horária', '20 horas', '120 horas']);
+    $document = HTMLDocument::createFromString($response->getContent());
+    expect($document->querySelectorAll('[data-certificate-group]'))->toHaveCount(1);
+    expect($document->querySelectorAll('fieldset button'))->toHaveCount(2);
+    expect($document->querySelector('fieldset button')->textContent)->not->toContain($short->title);
+    $shortOption = $document->querySelector('[data-certificate-option="'.$short->id.'"]');
+    $longOption = $document->querySelector('[data-certificate-option="'.$long->id.'"]');
+    expect($shortOption->textContent)->toContain('Profissional')->not->toContain('Completo');
+    expect($longOption->textContent)->toContain('Profissional', 'Completo');
+    expect($longOption->hasAttribute('x-cloak'))->toBeTrue();
 });

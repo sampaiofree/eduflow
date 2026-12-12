@@ -14,7 +14,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
-#[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'default_certificate_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token', 'faq'])]
+#[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token', 'faq'])]
 #[Hidden(['meta_access_token', 'faq', 'certificate_template_front_path', 'certificate_template_back_path', 'certificate_layout_map', 'smtp_password', 'chait_webhook_url', 'enrollment_api_token_hash'])]
 class School extends Model
 {
@@ -25,7 +25,6 @@ class School extends Model
     public const DEFAULT_LAYOUTS = [
         'default_home_variant' => Course::DEFAULT_HOME_VARIANT,
         'default_plan_variant' => 'completos',
-        'default_certificate_variant' => 'grade',
     ];
 
     protected $attributes = ['primary_color' => '#06498F', 'cta_color' => '#087E30', 'status' => 'active'] + self::DEFAULT_LAYOUTS;
@@ -72,7 +71,6 @@ class School extends Model
                 'plan_purchase_notice' => 'nullable|string|max:10000',
                 'default_home_variant' => ['required', Rule::in(array_keys(Course::HOME_VARIANTS))],
                 'default_plan_variant' => ['required', Rule::in(array_keys(Course::PLAN_VARIANTS))],
-                'default_certificate_variant' => ['required', Rule::in(array_keys(Course::CERTIFICATE_VARIANTS))],
             ])->validate();
             if ($school->logo_path && $school->isDirty('logo_path')) {
                 app(CourseFiles::class)->validatePath($school->logo_path, $school, 'image');

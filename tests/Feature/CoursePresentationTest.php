@@ -135,9 +135,9 @@ test('the course editor can override the school plans and later inherit them aga
     $url = presentationUrl($course, 'planos');
 
     Livewire::test(EditCourse::class, ['record' => $course->id])
-        ->fillForm(['default_plan_variant' => 'completos', 'default_certificate_variant' => 'lado-a-lado'])
+        ->assertDontSee('Modelo de certificados')->fillForm(['default_plan_variant' => 'completos'])
         ->call('save')->assertHasNoFormErrors();
-    $this->assertDatabaseHas('courses', ['id' => $course->id, 'default_plan_variant' => 'completos', 'default_certificate_variant' => 'lado-a-lado']);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'default_plan_variant' => 'completos']);
     $this->get($url.'?planos=compactos')->assertOk()->assertDontSee('Ver benefícios');
 
     Livewire::test(EditCourse::class, ['record' => $course->id])

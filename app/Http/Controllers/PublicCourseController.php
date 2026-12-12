@@ -80,19 +80,14 @@ class PublicCourseController extends Controller
         $explicitHomeVariant = in_array($requestedHomeVariant, array_keys(Course::HOME_VARIANTS), true) ? $requestedHomeVariant : null;
         $homeVariant = $explicitHomeVariant ?? $course->default_home_variant ?? $course->school->default_home_variant;
         $planVariant = $course->default_plan_variant ?? $course->school->default_plan_variant;
-        $certificateVariant = $course->default_certificate_variant ?? $course->school->default_certificate_variant;
 
         $variants = $explicitHomeVariant === null ? [] : ['inicio' => $explicitHomeVariant];
         if ($preview) {
             $requestedPlanVariant = $request->query('planos');
-            $requestedCertificateVariant = $request->query('certificados');
             if (in_array($requestedPlanVariant, array_keys(Course::PLAN_VARIANTS), true)) {
                 $planVariant = $requestedPlanVariant;
             }
-            if (in_array($requestedCertificateVariant, array_keys(Course::CERTIFICATE_VARIANTS), true)) {
-                $certificateVariant = $requestedCertificateVariant;
-            }
-            $variants = ['inicio' => $homeVariant, 'planos' => $planVariant, 'certificados' => $certificateVariant];
+            $variants = ['inicio' => $homeVariant, 'planos' => $planVariant];
             if ($course->acceptsRegistration()) {
                 $variants['acesso'] = $registered ? 'registrado' : 'visitante';
             }
@@ -284,9 +279,9 @@ class PublicCourseController extends Controller
             $data['contents'] = $data['contents']->filter(fn (Content $content): bool => $access->material($content, $course, $registered, $paidContentIds))->values();
         }
 
-        $data['certificateGroups'] = ! $memberStudy && $tab === 'certificados'
-            ? app(CertificateShowcase::class)->groups($course, $data['certificates'], $course->plans) : collect();
+        $data['certificateOptions'] = ! $memberStudy && $tab === 'certificados'
+            ? app(CertificateShowcase::class)->options($course, $data['certificates'], $course->plans) : collect();
 
-        return view('public.course', $data + compact('previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'disabledCertificateIds', 'canIssueCertificate'));
+        return view('public.course', $data + compact('previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'disabledCertificateIds', 'canIssueCertificate'));
     }
 }

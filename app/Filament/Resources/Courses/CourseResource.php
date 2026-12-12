@@ -133,7 +133,6 @@ class CourseResource extends Resource
                 Toggle::make('commercial_bar_enabled')->label('Exibir barra comercial')->default(true),
                 Select::make('default_home_variant')->label('Modelo padrão da página pública')->options(Course::HOME_VARIANTS)->placeholder('Usar padrão da escola'),
                 Select::make('default_plan_variant')->label('Modelo de planos')->options(Course::PLAN_VARIANTS)->placeholder('Usar padrão da escola'),
-                Select::make('default_certificate_variant')->label('Modelo de certificados')->options(Course::CERTIFICATE_VARIANTS)->placeholder('Usar padrão da escola'),
             ])->columns(3)->columnSpanFull(),
             FileUpload::make('cover_path')->label('Capa horizontal (opcional)')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
                 ->aboveContent([

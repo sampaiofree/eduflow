@@ -174,8 +174,7 @@ class SchoolResource extends Resource
             Section::make('Padrões de apresentação')->schema([
                 Select::make('default_home_variant')->label('Modelo padrão da página pública')->options(Course::HOME_VARIANTS)->default(School::DEFAULT_LAYOUTS['default_home_variant'])->required(),
                 Select::make('default_plan_variant')->label('Modelo de planos')->options(Course::PLAN_VARIANTS)->default(School::DEFAULT_LAYOUTS['default_plan_variant'])->required(),
-                Select::make('default_certificate_variant')->label('Modelo de certificados')->options(Course::CERTIFICATE_VARIANTS)->default(School::DEFAULT_LAYOUTS['default_certificate_variant'])->required(),
-            ])->columns(3)->columnSpanFull(),
+            ])->columns(2)->columnSpanFull(),
         ]);
     }
 

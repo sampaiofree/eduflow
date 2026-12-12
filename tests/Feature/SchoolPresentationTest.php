@@ -18,19 +18,19 @@ test('school defaults apply to the selected scope and leave other schools and la
 
     $inherited = Course::factory()->for($school)->create();
     $custom = Course::factory()->for($school)->create([
-        'default_home_variant' => 'minimalista', 'default_plan_variant' => 'compactos', 'default_certificate_variant' => 'lado-a-lado',
+        'default_home_variant' => 'minimalista', 'default_plan_variant' => 'compactos',
     ]);
     $other = Course::factory()->create(['default_home_variant' => 'comercial', 'default_plan_variant' => 'completos']);
     $editor = Livewire::test(EditSchool::class, ['record' => $school->id])
-        ->fillForm(['default_home_variant' => 'minimalista', 'default_plan_variant' => 'compactos'])
+        ->assertDontSee('Modelo de certificados')->fillForm(['default_home_variant' => 'minimalista', 'default_plan_variant' => 'compactos'])
         ->call('save')->assertActionMounted('applyLayouts');
 
     expect($school->fresh()->default_plan_variant)->toBe('completos');
     $editor->fillForm(['scope' => $scope], 'mountedActionSchema0')->callMountedAction()->assertHasNoErrors();
 
-    $this->assertDatabaseHas('schools', ['id' => $school->id, 'default_home_variant' => 'minimalista', 'default_plan_variant' => 'compactos', 'default_certificate_variant' => 'grade']);
-    $this->assertDatabaseHas('courses', ['id' => $inherited->id, 'default_home_variant' => $inheritedHome, 'default_plan_variant' => $inheritedPlans, 'default_certificate_variant' => null]);
-    $this->assertDatabaseHas('courses', ['id' => $custom->id, 'default_home_variant' => $customHome, 'default_plan_variant' => $customPlans, 'default_certificate_variant' => 'lado-a-lado']);
+    $this->assertDatabaseHas('schools', ['id' => $school->id, 'default_home_variant' => 'minimalista', 'default_plan_variant' => 'compactos']);
+    $this->assertDatabaseHas('courses', ['id' => $inherited->id, 'default_home_variant' => $inheritedHome, 'default_plan_variant' => $inheritedPlans]);
+    $this->assertDatabaseHas('courses', ['id' => $custom->id, 'default_home_variant' => $customHome, 'default_plan_variant' => $customPlans]);
     $this->assertDatabaseHas('courses', ['id' => $other->id, 'default_home_variant' => 'comercial', 'default_plan_variant' => 'completos']);
 
     $newCourse = Course::factory()->for($school)->create();
@@ -47,11 +47,11 @@ test('canceling a school layout change leaves all settings unsaved', function ()
     [$course] = managedCourse();
     setAdminPanel();
     Livewire::test(EditSchool::class, ['record' => $course->school_id])
-        ->fillForm(['default_certificate_variant' => 'lado-a-lado', 'legal_info' => 'Novo aviso'])
+        ->fillForm(['default_home_variant' => 'minimalista', 'legal_info' => 'Novo aviso'])
         ->call('save')->assertActionMounted('applyLayouts')->unmountAction();
 
-    $this->assertDatabaseHas('schools', ['id' => $course->school_id, 'default_certificate_variant' => 'grade', 'legal_info' => null]);
-    $this->assertDatabaseHas('courses', ['id' => $course->id, 'default_certificate_variant' => null]);
+    $this->assertDatabaseHas('schools', ['id' => $course->school_id, 'legal_info' => null]);
+    $this->assertDatabaseHas('courses', ['id' => $course->id]);
 });
 
 test('school administrators can add or clear both optional footer texts', function (): void {

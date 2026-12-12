@@ -1,11 +1,10 @@
-@php($firstCertificate = $group['options']->first()['certificate'])
-@php($optionIds = $group['options']->pluck('certificate.id')->all())
-<article class="min-w-0" data-certificate-layout="{{ $certificateVariant }}" data-certificate-group
+@php($firstCertificate = $certificateOptions->first()['certificate'])
+@php($optionIds = $certificateOptions->pluck('certificate.id')->all())
+<article class="min-w-0" data-certificate-layout="unico" data-certificate-group
     x-data="certificateShowcase({{ Illuminate\Support\Js::from($optionIds) }})">
-    <h2 class="mb-4 text-xl font-extrabold tracking-tight text-slate-950 sm:text-2xl">{{ $group['title'] }}</h2>
-    <div @class(['grid min-w-0 gap-5', 'sm:grid-cols-2' => $certificateVariant === 'lado-a-lado'])>
+    <div class="grid min-w-0 gap-5">
         <div class="min-w-0 rounded-2xl border border-slate-200 bg-slate-50/80 p-3 sm:p-5 [&_img[data-full]]:drop-shadow-lg">
-            @foreach($group['options'] as $option)
+            @foreach($certificateOptions as $option)
                 @php($certificate = $option['certificate'])
                 @if($loop->first)
                     <div x-show="selected === {{ $certificate->id }}">
@@ -20,12 +19,12 @@
             <p class="mt-2 text-center text-xs text-slate-500">Modelo ilustrativo do certificado</p>
         </div>
         <div class="grid min-w-0 content-start gap-5">
-            @if($group['options']->count() > 1)
+            @if($certificateOptions->count() > 1)
                 <fieldset>
-                    <legend class="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">Escolha o certificado</legend>
-                    <p class="mt-1 text-sm text-slate-600">Confira os certificados incluídos neste plano.</p>
+                    <legend class="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">Escolha a carga horária</legend>
+                    <p class="mt-1 text-sm text-slate-600">Quantas horas de formação você deseja realizar?</p>
                     <div class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3">
-                        @foreach($group['options'] as $option)
+                        @foreach($certificateOptions as $option)
                             <button type="button" @click="select({{ $option['certificate']->id }})" :aria-pressed="selected === {{ $option['certificate']->id }}"
                                 :class="selected === {{ $option['certificate']->id }} ? 'border-brand bg-brand/5 text-brand-ink ring-1 ring-brand' : 'border-slate-300 bg-white text-slate-900 hover:border-brand/60'"
                                 class="flex min-h-16 max-w-full items-center gap-3 rounded-2xl border px-4 py-4 text-left text-base font-bold wrap-break-word transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
@@ -40,7 +39,7 @@
             @else
                 <p class="font-semibold text-brand-ink">{{ $firstCertificate->title }} — {{ $firstCertificate->hours }} horas</p>
             @endif
-            @foreach($group['options'] as $option)
+            @foreach($certificateOptions as $option)
                 @php($certificate = $option['certificate'])
                 <div x-show="selected === {{ $certificate->id }}" @if(!$loop->first) x-cloak @endif class="grid min-w-0 gap-5" data-certificate-option="{{ $certificate->id }}">
                     @if(filled($certificate->description))
@@ -70,7 +69,7 @@
                     @endif
                     @if($offers)
                         <div class="grid gap-3 border-t border-slate-200 pt-5">
-                            <h3 class="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">Plano que inclui este certificado</h3>
+                            <h3 class="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">Planos com certificado de {{ $certificate->hours }} horas</h3>
                             @foreach($option['plans'] as $plan)
                                 @php($recommended = (int) $course->recommended_plan_id === (int) $plan->id)
                                 <a href="{{ $url('planos', null, ['certificado' => $certificate->id]) }}#plano-{{ $plan->id }}"
@@ -89,7 +88,7 @@
                                     </div>
                                     <div class="flex items-center justify-between gap-3 border-t border-slate-200 pt-3 sm:min-w-40 sm:flex-col sm:justify-center sm:border-t-0 sm:border-l sm:pt-0 sm:pl-5">
                                         <span class="text-2xl font-extrabold tracking-tight text-slate-950">{{ $plan->formattedPrice() }}</span>
-                                        <span class="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-cta px-5 py-2 text-sm font-bold text-(--cta-foreground)">Ver plano <i data-lucide="arrow-right" class="size-4" aria-hidden="true"></i></span>
+                                        <span class="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-cta px-5 py-2 text-sm font-bold text-(--cta-foreground)">Ver no plano <i data-lucide="arrow-right" class="size-4" aria-hidden="true"></i></span>
                                     </div>
                                 </a>
                             @endforeach

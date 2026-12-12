@@ -33,7 +33,7 @@ test('curriculum events occur on opening and never on closing or initial display
     assert.deepEqual(events, [['certificate_content_view', 4]]);
 });
 
-test('different plan groups keep independent selections', () => {
+test('separate showcase instances keep independent selections', () => {
     const first = certificateShowcase([1, 2]);
     const second = certificateShowcase([1, 2]);
     first.track = () => {};

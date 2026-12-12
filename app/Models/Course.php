@@ -19,7 +19,7 @@ use Illuminate\Validation\ValidationException;
 #[Fillable([
     'school_id', 'title', 'certificate_title', 'slug', 'description', 'cover_path', 'meta_pixel_id', 'requires_commercial_review', 'capture_enabled', 'offers_visibility', 'conversion_texts', 'meta_access_token',
     'status', 'bar_plan_id', 'bar_headline', 'bar_button_text', 'recommended_plan_id', 'default_home_variant',
-    'plans_layout', 'default_plan_variant', 'default_certificate_variant', 'plan_page_title', 'plan_page_description',
+    'plans_layout', 'default_plan_variant', 'plan_page_title', 'plan_page_description',
     'certificate_page_title', 'certificate_page_description', 'presentation_enabled', 'presentation_style',
     'registration_display', 'registration_required', 'presentation_show_plans', 'presentation_description',
     'presentation_video_url', 'learning_title', 'learning_description', 'presentation_benefits', 'presentation_testimonials', 'commercial_bar_enabled',
@@ -40,8 +40,6 @@ class Course extends Model
     public const PLANS_LAYOUTS = ['vertical' => 'Lista vertical (padrão)', 'carousel' => 'Carrossel horizontal'];
 
     public const PLAN_VARIANTS = ['completos' => 'Completos', 'compactos' => 'Compactos'];
-
-    public const CERTIFICATE_VARIANTS = ['grade' => 'Grade', 'lado-a-lado' => 'Lado a lado'];
 
     public const array CONVERSION_TEXTS = [
         'title' => 'Amplie seu acesso',
@@ -96,7 +94,6 @@ class Course extends Model
                 'default_home_variant' => ['nullable', Rule::in(array_keys(self::HOME_VARIANTS))],
                 'plans_layout' => ['required', Rule::in(array_keys(self::PLANS_LAYOUTS))],
                 'default_plan_variant' => ['nullable', Rule::in(array_keys(self::PLAN_VARIANTS))],
-                'default_certificate_variant' => ['nullable', Rule::in(array_keys(self::CERTIFICATE_VARIANTS))],
                 'plan_page_title' => 'nullable|string|max:255',
                 'plan_page_description' => 'nullable|string|max:10000',
                 'certificate_page_title' => 'nullable|string|max:255',

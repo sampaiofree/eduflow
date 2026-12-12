@@ -12,7 +12,7 @@ use Dom\HTMLDocument;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 
-test('a certificate can belong to multiple plans and highlights matching offers', function (string $certificateLayout, string $planLayout): void {
+test('a certificate can belong to multiple plans and highlights matching offers', function (string $planLayout): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $coverPath = app(CourseFiles::class)->store(UploadedFile::fake()->image('capa.png'), $course, 'covers');
@@ -30,7 +30,6 @@ test('a certificate can belong to multiple plans and highlights matching offers'
     $course->school->update([
         'name' => 'Escola Modelo',
         'whatsapp' => '5511999999999',
-        'default_certificate_variant' => $certificateLayout,
         'default_plan_variant' => $planLayout,
     ]);
     app(CoursePublishing::class)->publish($course);
@@ -39,7 +38,7 @@ test('a certificate can belong to multiple plans and highlights matching offers'
 
     $publicCertificates = $this->get(route('public.course', $routeParameters + ['tab' => 'certificados']))->assertOk()
         ->assertSee('href="'.e($plansUrl).'"', false)
-        ->assertSee('data-certificate-layout="'.$certificateLayout.'"', false)
+        ->assertSee('data-certificate-layout="unico"', false)
         ->assertSee('aria-label="Seções do curso"', false)
         ->assertDontSee('aria-label="Oferta do curso"', false);
 
@@ -47,11 +46,11 @@ test('a certificate can belong to multiple plans and highlights matching offers'
     $response->assertOk()->assertSee('Formação Administrativa')->assertSee('Profissional')->assertSee('Completo')->assertSee('Básico')->assertSee('Inclui o certificado selecionado');
     expect(substr_count($response->getContent(), 'data-matching-plan'))->toBe(2);
 
-    $alternateLayout = $certificateLayout === 'grade' ? 'lado-a-lado' : 'grade';
+    $alternateLayout = 'lado-a-lado';
     $previewUrl = route('preview.course', ['course' => $course, 'tab' => 'certificados', 'certificados' => $alternateLayout]);
-    $previewPlansUrl = route('preview.course', ['course' => $course, 'tab' => 'planos', 'inicio' => 'comercial', 'planos' => $planLayout, 'certificados' => $alternateLayout, 'certificado' => $certificate->id]);
+    $previewPlansUrl = route('preview.course', ['course' => $course, 'tab' => 'planos', 'inicio' => 'comercial', 'planos' => $planLayout, 'certificado' => $certificate->id]);
     $previewCertificates = $this->get($previewUrl)->assertOk()
-        ->assertSee('data-certificate-layout="'.$alternateLayout.'"', false)
+        ->assertSee('data-certificate-layout="unico"', false)
         ->assertSee('href="'.e($previewPlansUrl).'"', false);
 
     foreach ([$publicCertificates, $previewCertificates] as $certificates) {
@@ -83,10 +82,10 @@ test('a certificate can belong to multiple plans and highlights matching offers'
     }
 
     $this->get($previewPlansUrl)->assertOk()->assertSee('Inclui o certificado selecionado')->assertDontSee($one->checkout_url, false);
-    $this->assertDatabaseHas('schools', ['id' => $course->school_id, 'default_certificate_variant' => $certificateLayout]);
+    $publicCertificates->assertDontSeeText(['Certificados · Grade', 'Certificados · Lado a lado']);
 })->with([
-    'certificate grid and full plans' => ['grade', 'completos'],
-    'side-by-side certificates and compact plans' => ['lado-a-lado', 'compactos'],
+    'certificate grid and full plans' => ['completos'],
+    'side-by-side certificates and compact plans' => ['compactos'],
 ]);
 
 test('compact plans show their certificates with benefits collapsed', function (): void {
@@ -145,7 +144,6 @@ test('the public showcase uses only the representative image in both layouts', f
         'title' => 'Formação', 'hours' => 40, 'model_images' => $images, 'requirements' => 'Concluir o curso.',
         'status' => 'published', 'plan_ids' => [$plan->id],
     ]);
-    $course->update(['default_certificate_variant' => 'grade']);
     app(CoursePublishing::class)->publish($course);
     $publicParameters = ['school' => $course->school->slug, 'course' => $course->slug];
     $previewParameters = ['course' => $course];

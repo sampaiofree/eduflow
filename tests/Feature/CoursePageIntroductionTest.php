@@ -104,7 +104,7 @@ test('the saved page introduction appears in public and preview layouts and its 
         'Escolha o plano para você', 'Aviso de compra da escola.',
     ],
     'side-by-side certificates and grid preview' => [
-        'certificados', CertificatesRelationManager::class, 'certificate_page', 'default_certificate_variant', 'lado-a-lado', 'grade',
+        'certificados', CertificatesRelationManager::class, 'certificate_page', 'default_plan_variant', 'completos', 'compactos',
         'Escolha o seu certificado', 'Conheça as certificações incluídas nos planos.',
     ],
 ]);

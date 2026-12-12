@@ -53,9 +53,6 @@
                 @foreach(\App\Models\Course::PLAN_VARIANTS as $variant => $label)
                     <a class="preview-option" href="{{ $url('planos', null, ['planos' => $variant] + ($selectedCertificate ? ['certificado' => $selectedCertificate->id] : [])) }}" @if($tab === 'planos' && $planVariant === $variant) aria-current="true" @endif>Planos {{ mb_strtolower($label) }}</a>
                 @endforeach
-                @foreach(\App\Models\Course::CERTIFICATE_VARIANTS as $variant => $label)
-                    <a class="preview-option" href="{{ $url('certificados', null, ['certificados' => $variant]) }}" @if($tab === 'certificados' && $certificateVariant === $variant) aria-current="true" @endif>Certificados · {{ $label }}</a>
-                @endforeach
                 <a class="preview-option" href="{{ route('filament.admin.resources.courses.edit', ['record' => $course]) }}">Voltar ao editor</a>
             </div>
         </div>
@@ -106,7 +103,7 @@
         <p class="mb-4"><button type="button" class="button-primary px-4" data-register data-return="{{ $registrationTarget }}">{{ $course->conversionText('bar') }}</button></p>
     @endif
     @if($tab === 'certificados')
-        <section aria-labelledby="section-title" @class(['mx-auto max-w-4xl' => $certificateVariant === 'lado-a-lado'])>
+        <section aria-labelledby="section-title" class="mx-auto max-w-4xl">
             @unless($memberStudy)<p class="mb-3 text-sm font-semibold text-brand-ink">{{ $course->title }}</p>@endunless
             @include('public.offer-heading', ['title' => $emptyPreviewSection ? 'Certificados' : $certificatePageIntroduction['title'], 'compact' => $compactPlans])
             @if($emptyPreviewSection)
@@ -115,22 +112,15 @@
                 @if(filled($certificatePageIntroduction['description']))
                     <p class="mt-3 mb-6 text-sm leading-relaxed text-slate-600">{{ $certificatePageIntroduction['description'] }}</p>
                 @endif
-                <div @class(['grid items-start gap-x-8 gap-y-6', 'md:grid-cols-2' => $certificateVariant === 'grade'])>
-                    @foreach($memberStudy ? $certificates : $certificateGroups as $certificateEntry)
-                        @unless($loop->first)
-                            <hr @class([
-                                'w-full border-0 border-t border-slate-200',
-                                'md:col-span-2' => $certificateVariant === 'grade',
-                                'md:hidden' => $certificateVariant === 'grade' && $loop->index % 2 !== 0,
-                            ])>
-                        @endunless
-                        @if($memberStudy)
+                @if($memberStudy)
+                    <div class="grid items-start gap-6">
+                        @foreach($certificates as $certificateEntry)
                             @include('public.certificate-card', ['certificate' => $certificateEntry, 'prioritizeImage' => $loop->first])
-                        @else
-                            @include('public.certificate-showcase', ['group' => $certificateEntry, 'prioritizeImage' => $loop->first])
-                        @endif
-                    @endforeach
-                </div>
+                        @endforeach
+                    </div>
+                @elseif($certificateOptions->isNotEmpty())
+                    @include('public.certificate-showcase', ['prioritizeImage' => true])
+                @endif
             @endif
         </section>
     @elseif($emptyPreviewSection)
