@@ -8,11 +8,11 @@
                 @php($certificate = $option['certificate'])
                 @if($loop->first)
                     <div x-show="selected === {{ $certificate->id }}">
-                        @include('public.certificate-gallery', ['sideBySide' => true, 'prioritizeImage' => $prioritizeImage, 'compactFallback' => true])
+                        @include('public.certificate-gallery', ['sideBySide' => false, 'prioritizeImage' => $prioritizeImage, 'compactFallback' => true])
                     </div>
                 @else
                     <template x-if="selected === {{ $certificate->id }}">
-                        <div x-init="$nextTick(() => $dispatch('course:certificate-image-mounted'))">@include('public.certificate-gallery', ['sideBySide' => true, 'prioritizeImage' => false, 'compactFallback' => true])</div>
+                        <div x-init="$nextTick(() => $dispatch('course:certificate-image-mounted'))">@include('public.certificate-gallery', ['sideBySide' => false, 'prioritizeImage' => false, 'compactFallback' => true])</div>
                     </template>
                 @endif
             @endforeach
@@ -20,14 +20,14 @@
         </div>
         <div class="grid min-w-0 content-start gap-5">
             @if($certificateOptions->count() > 1)
-                <fieldset>
+                <fieldset class="min-w-0">
                     <legend class="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">Escolha a carga horária</legend>
                     <p class="mt-1 text-sm text-slate-600">Quantas horas de formação você deseja realizar?</p>
-                    <div class="mt-4 grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-3">
+                    <div class="mt-4 flex gap-2 overflow-x-auto p-1">
                         @foreach($certificateOptions as $option)
                             <button type="button" @click="select({{ $option['certificate']->id }})" :aria-pressed="selected === {{ $option['certificate']->id }}"
                                 :class="selected === {{ $option['certificate']->id }} ? 'border-brand bg-brand/5 text-brand-ink ring-1 ring-brand' : 'border-slate-300 bg-white text-slate-900 hover:border-brand/60'"
-                                class="flex min-h-16 max-w-full items-center gap-3 rounded-2xl border px-4 py-4 text-left text-base font-bold wrap-break-word transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                                class="flex min-h-16 min-w-24 flex-1 shrink-0 basis-24 items-center gap-2 rounded-2xl border px-3 py-3 text-left text-sm font-bold sm:px-4 sm:text-base wrap-break-word transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
                                 <span aria-hidden="true" class="flex size-6 shrink-0 items-center justify-center rounded-full border-2" :class="selected === {{ $option['certificate']->id }} ? 'border-brand bg-brand text-(--brand-foreground)' : 'border-slate-400'">
                                     <svg x-show="selected === {{ $option['certificate']->id }}" class="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="m5 12 4 4L19 6" /></svg>
                                 </span>
@@ -64,9 +64,6 @@
                             </div>
                         </details>
                     @endif
-                    @if(filled($certificate->requirements))
-                        <div class="text-sm leading-relaxed"><h3 class="font-bold">Requisitos para obtenção</h3><p class="mt-1 whitespace-pre-line text-slate-600">{{ $certificate->requirements }}</p></div>
-                    @endif
                     @if($offers)
                         <div class="grid gap-3 border-t border-slate-200 pt-5">
                             <h3 class="text-lg font-extrabold tracking-tight text-slate-950 sm:text-xl">Planos com certificado de {{ $certificate->hours }} horas</h3>
@@ -96,6 +93,9 @@
                         </div>
                     @else
                         <button type="button" class="button-primary min-h-12 w-full" data-register>Cadastre-se para ver os planos</button>
+                    @endif
+                    @if(filled($certificate->requirements))
+                        <div class="text-sm leading-relaxed"><h3 class="font-bold">Requisitos para obtenção</h3><p class="mt-1 whitespace-pre-line text-slate-600">{{ $certificate->requirements }}</p></div>
                     @endif
                 </div>
             @endforeach

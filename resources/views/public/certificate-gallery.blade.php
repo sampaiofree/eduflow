@@ -45,6 +45,11 @@
             @endforeach
 
             @if($hasCarousel)
+                <div class="mt-2 flex items-center justify-between gap-3">
+                    <button type="button" @click="step(-1)" class="icon-button bg-white" aria-label="Imagem anterior"><i data-lucide="chevron-left" aria-hidden="true"></i></button>
+                    <span class="text-sm font-semibold text-slate-600" x-text="`Imagem ${activeImage + 1} de {{ count($slides) }}`">Imagem 1 de {{ count($slides) }}</span>
+                    <button type="button" @click="step(1)" class="icon-button bg-white" aria-label="Próxima imagem"><i data-lucide="chevron-right" aria-hidden="true"></i></button>
+                </div>
                 <div class="mt-2 flex gap-3 overflow-x-auto py-1">
                     @foreach($slides as $index => $slide)
                         <button type="button" @click="activeImage = {{ $index }}" :aria-pressed="activeImage === {{ $index }}"

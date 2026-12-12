@@ -217,4 +217,6 @@ test('hour choices share one showcase and keep each certificates matching plans'
     expect($shortOption->textContent)->toContain('Profissional')->not->toContain('Completo');
     expect($longOption->textContent)->toContain('Profissional', 'Completo');
     expect($longOption->hasAttribute('x-cloak'))->toBeTrue();
+    expect(trim($shortOption->lastElementChild->textContent))->toContain('Requisitos para obtenção', $short->requirements);
+    expect(trim($longOption->lastElementChild->textContent))->toContain('Requisitos para obtenção', $long->requirements);
 });

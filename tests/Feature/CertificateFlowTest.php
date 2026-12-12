@@ -132,7 +132,7 @@ test('compact plans show their certificates with benefits collapsed', function (
     }
 });
 
-test('the public showcase uses only the representative image in both layouts', function (): void {
+test('the public showcase offers every certificate image in a carousel', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create();
@@ -152,17 +152,17 @@ test('the public showcase uses only the representative image in both layouts', f
         $secondImageUrl = route($scope.'.asset', $parameters + ['kind' => 'certificate', 'id' => $certificate->id, 'imagem' => 2]);
         $response = $this->get(route($scope.'.course', $parameters + ['tab' => 'certificados']))->assertOk()
             ->assertSee('alt="Frente de Formação"', false)
-            ->assertDontSee(['aria-label="Exibir Frente"', 'aria-label="Exibir Verso"', $secondImageUrl], false)
-            ->assertDontSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"', 'aria-label="Exibir imagem 1"'], false)
+            ->assertSee(['aria-label="Exibir Frente"', 'aria-label="Exibir Verso"', e($secondImageUrl)], false)
+            ->assertSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"'], false)
             ->assertSeeText('Modelo ilustrativo');
         $document = HTMLDocument::createFromString($response->getContent());
         expect($document->querySelectorAll('img[data-full][loading="eager"][fetchpriority="high"]'))->toHaveCount(1);
-        expect($document->querySelectorAll('img[data-full][loading="lazy"]'))->toHaveCount(0);
+        expect($document->querySelectorAll('img[data-full][loading="lazy"]'))->toHaveCount(2);
     }
 
     $this->get(route('preview.course', $previewParameters + ['tab' => 'certificados', 'certificados' => 'lado-a-lado']))->assertOk()
         ->assertSee('alt="Frente de Formação"', false)
-        ->assertDontSee(['aria-label="Próxima imagem"', 'imagem=2', 'Verso'], false);
+        ->assertSee(['aria-label="Próxima imagem"', 'imagem=2', 'Verso'], false);
 });
 
 test('additional certificate images use the same access rules as the cover', function (): void {
@@ -193,7 +193,7 @@ test('additional certificate images use the same access rules as the cover', fun
     $course->school->storageSetting()->update(['public_url' => $origin]);
     $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'certificados']))
         ->assertOk()->assertSee(['src="'.$origin.'/'.$front.'"', 'data-full="'.$origin.'/'.$front.'"'], false)
-        ->assertDontSee('data-full="'.$origin.'/'.$back.'"', false);
+        ->assertSee('data-full="'.$origin.'/'.$back.'"', false);
 
     $certificate->update(['status' => 'draft']);
     $this->get($publicBack)->assertNotFound();
