@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { certificateShowcase } from '../../resources/js/certificate-showcase.js';
+
+test('initial selection follows administrative order without recording a click', () => {
+    const state = certificateShowcase([12, 4, 8]);
+    assert.equal(state.selected, 12);
+    assert.equal(state.expanded, false);
+});
+
+test('selecting another certificate closes its curriculum and records only the explicit choice', () => {
+    const state = certificateShowcase([12, 4, 8]);
+    const events = [];
+    state.track = (...args) => events.push(args);
+    state.toggleContent(12);
+    assert.equal(state.expanded, true);
+    state.select(4);
+    assert.equal(state.selected, 4);
+    assert.equal(state.expanded, false);
+    state.select(4);
+    state.select(999);
+    state.toggleContent(12);
+    assert.deepEqual(events, [['certificate_content_view', 12], ['certificate_click', 4]]);
+});
+
+test('curriculum events occur on opening and never on closing or initial display', () => {
+    const state = certificateShowcase([4]);
+    const events = [];
+    state.track = (...args) => events.push(args);
+    state.toggleContent(4);
+    state.toggleContent(4);
+    assert.equal(state.expanded, false);
+    assert.deepEqual(events, [['certificate_content_view', 4]]);
+});
+
+test('different formation groups keep independent selections', () => {
+    const first = certificateShowcase([1, 2]);
+    const second = certificateShowcase([3, 4]);
+    first.track = () => {};
+    first.select(2);
+    assert.equal(first.selected, 2);
+    assert.equal(second.selected, 3);
+});

@@ -168,7 +168,10 @@ class CertificateRenderer
             $label = 'PRÉVIA — SEM VALIDADE';
             $size = max(12, round($width * 0.022));
             $bannerHeight = (int) ceil($size * 2.1);
-            imagefilledrectangle($image, 0, 0, $width - 1, $bannerHeight, imagecolorallocate($image, 255, 255, 255));
+            $previewImage = imagecreatetruecolor($width, $height + $bannerHeight);
+            imagefill($previewImage, 0, 0, imagecolorallocate($previewImage, 255, 255, 255));
+            imagecopy($previewImage, $image, 0, $bannerHeight, 0, 0, $width, $height);
+            $image = $previewImage;
             $this->drawText($image, 0, 4, $width, $size, 'center', '#9f1239', $label, $label);
         }
 

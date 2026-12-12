@@ -7,8 +7,10 @@ use App\Models\Content;
 use App\Models\ContentPage;
 use App\Models\Course;
 use App\Models\Lead;
+use App\Models\Plan;
 use App\Models\School;
 use App\Services\CertificateIssuer;
+use App\Services\CertificateShowcase;
 use App\Services\CourseAccess;
 use App\Services\CourseData;
 use App\Services\CourseFiles;
@@ -121,7 +123,11 @@ class PublicCourseController extends Controller
         }
         if ($memberStudy) {
             $data['barPlan'] = null;
-            $data['plans'] = $data['plans']->merge($course->plans()->whereIn('id', $memberPlanIds)->with(['certificates' => fn ($query) => $query->where('status', 'published')->orderBy('sort_order')->orderBy('id')])->get());
+            $acquiredPlans = $course->plans()->whereIn('id', $memberPlanIds)->with(['certificates' => fn ($query) => $query->where('status', 'published')->orderBy('sort_order')->orderBy('id')])->get();
+            $highestAcquiredPrice = $acquiredPlans->max('price_cents');
+            $data['plans'] = $data['plans']->merge($acquiredPlans)
+                ->filter(fn (Plan $plan): bool => in_array((int) $plan->id, $memberPlanIds, true) || $plan->price_cents > $highestAcquiredPrice)
+                ->values();
             if ($data['plans']->isNotEmpty()) {
                 $data['tabs']['planos'] = 'Planos';
             }
@@ -277,6 +283,9 @@ class PublicCourseController extends Controller
         if ($memberStudy) {
             $data['contents'] = $data['contents']->filter(fn (Content $content): bool => $access->material($content, $course, $registered, $paidContentIds))->values();
         }
+
+        $data['certificateGroups'] = ! $memberStudy && $tab === 'certificados'
+            ? app(CertificateShowcase::class)->groups($course, $data['certificates'], $course->plans) : collect();
 
         return view('public.course', $data + compact('previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'certificateVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'disabledCertificateIds', 'canIssueCertificate'));
     }

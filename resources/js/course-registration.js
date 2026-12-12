@@ -115,6 +115,11 @@ export function initializeCourseTracking() {
     };
     document.addEventListener('click', trackClick);
     document.addEventListener('auxclick', trackClick);
+    document.addEventListener('course:certificate-event', event => {
+        if (['certificate_click', 'certificate_content_view'].includes(event.detail?.type)) {
+            record(event.detail.type, event.detail.id);
+        }
+    });
 
     return { payload: { ...payload, configuration_token: config.configurationToken }, record };
 }

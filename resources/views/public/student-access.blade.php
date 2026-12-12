@@ -3,9 +3,11 @@
 @section('content')
     <div class="student-access-shell">
         <aside class="student-access-aside">
-            @include('public.student-header', ['authenticated' => $screen === 'change'])
+            @include('public.student-header', ['authenticated' => $screen === 'change', 'iconFallback' => $screen === 'login'])
             <div class="student-access-intro">
-                <span class="student-access-symbol" aria-hidden="true"><i data-lucide="{{ $screen === 'login' ? 'graduation-cap' : 'key-round' }}"></i></span>
+                @unless($screen === 'login')
+                    <span class="student-access-symbol" aria-hidden="true"><i data-lucide="key-round"></i></span>
+                @endunless
                 <h2 class="text-3xl font-extrabold leading-tight">{{ $screen === 'login' ? 'Sua área de estudos' : (($initialPassword ?? false) ? 'Primeiro acesso?' : 'Seu acesso, com segurança') }}</h2>
                 <p class="mt-3 leading-relaxed">{{ $screen === 'login' ? 'Um espaço para aprender e dar o próximo passo na sua formação.' : 'Cuide do seu acesso para continuar seus estudos com tranquilidade.' }}</p>
                 <ul class="mt-8 hidden gap-4 text-sm font-medium lg:grid">

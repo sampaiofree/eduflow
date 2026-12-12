@@ -31,6 +31,6 @@ class IssuedCertificatePolicy
 
     public function delete(User $user, IssuedCertificate $certificate): bool
     {
-        return false;
+        return $certificate->isFinalized() && $this->view($user, $certificate);
     }
 }

@@ -39,7 +39,7 @@ class PublicTrackingController extends Controller
 
         $data = $request->validate([
             'event_id' => 'required|uuid',
-            'event_type' => 'required|in:page_view,pdf_open,video_open,premium_click,certificate_click,plans_view,checkout_click,registration_open,presentation_view,study_enter,upsell_view,upsell_accept,upsell_decline,upsell_dismiss',
+            'event_type' => 'required|in:page_view,pdf_open,video_open,premium_click,certificate_click,certificate_content_view,plans_view,checkout_click,registration_open,presentation_view,study_enter,upsell_view,upsell_accept,upsell_decline,upsell_dismiss',
             'subject' => 'nullable|integer|min:1',
             'session' => 'required|uuid',
             'surface' => 'nullable|in:presentation,study',
@@ -70,7 +70,7 @@ class PublicTrackingController extends Controller
 
                 return $content?->type === ($data['event_type'] === 'pdf_open' ? 'pdf' : 'video') && $access->material($content, $record, $registered);
             })(),
-            'certificate_click' => ($presentation ? $offers : true) && $record->certificates()->where('status', 'published')->whereHas('plans', fn ($plans) => $plans->where('status', 'active')->where('plans.course_id', $record->id))->whereKey($subject)->exists(),
+            'certificate_click', 'certificate_content_view' => ($presentation ? $offers : true) && $record->certificates()->where('school_id', $record->school_id)->where('status', 'published')->whereHas('plans', fn ($plans) => $plans->where('status', 'active')->where('plans.school_id', $record->school_id)->where('plans.course_id', $record->id)->where('certificate_plan.school_id', $record->school_id)->where('certificate_plan.course_id', $record->id))->whereKey($subject)->exists(),
             'checkout_click' => $record->plans()->where('status', 'active')->whereNotNull('checkout_url')->whereKey($subject)->exists(),
             'plans_view' => $record->plans()->where('status', 'active')->exists(),
             'registration_open' => $record->acceptsRegistration() && ! $registered,

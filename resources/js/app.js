@@ -5,6 +5,7 @@ import { createIcons, BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, A
 import { registerMaterialReader } from './material-reader-bootstrap';
 import { courseDescription } from './course-description';
 import { certificateGallery } from './certificate-gallery';
+import { certificateShowcase } from './certificate-showcase';
 import { courseImage } from './course-image';
 import { initializeCourseRegistration, initializeCourseTracking } from './course-registration';
 import { initializeMetaPixel } from './meta-pixel';
@@ -14,6 +15,7 @@ initializeFocusVisibility();
 
 Alpine.data('courseDescription', courseDescription);
 Alpine.data('certificateGallery', certificateGallery);
+Alpine.data('certificateShowcase', certificateShowcase);
 Alpine.data('courseImage', courseImage);
 
 window.Alpine = Alpine;
@@ -22,6 +24,7 @@ registerMaterialReader(Alpine, document.querySelector('[data-material-reader]')?
 const icons = { BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, Maximize, Check, ExternalLink, X, Star, ShieldCheck, Mail, Tag, UserRound, LogOut, Eye, EyeOff, KeyRound, GraduationCap };
 createIcons({ icons });
 document.addEventListener('course:bar-updated', () => createIcons({ icons }));
+document.addEventListener('course:certificate-image-mounted', () => createIcons({ icons }));
 const youtubeLessonPlayer = document.querySelector('[data-youtube-lesson-player]');
 if (youtubeLessonPlayer) {
     import('./lesson-player').then(({ enhanceYouTubeLessonPlayer }) => enhanceYouTubeLessonPlayer(youtubeLessonPlayer))
@@ -34,7 +37,8 @@ if (footer) {
     new ResizeObserver(syncFooter).observe(footer); syncFooter();
 }
 const matchingPlan = window.document.querySelector('[data-matching-plan]');
-if (matchingPlan) requestAnimationFrame(() => matchingPlan.scrollIntoView({ block: 'start' }));
+const requestedPlan = /^#plano-\d+$/.test(location.hash) ? document.getElementById(location.hash.slice(1)) : null;
+if (requestedPlan || matchingPlan) requestAnimationFrame(() => (requestedPlan || matchingPlan).scrollIntoView({ block: 'start' }));
 
 const tracking = initializeCourseTracking();
 initializePlanUpsell(tracking);

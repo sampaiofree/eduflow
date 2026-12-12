@@ -304,8 +304,8 @@ test('text fitting preserves complete accented names and wraps long curriculum w
     $text['curriculum'] = str_repeat('Administração', 8)."\n".str_repeat('Aula com acentuação e conteúdo extenso. ', 15);
     $front = $renderer->render($course, $template, 'front', $text, preview: true);
     $back = $renderer->render($course, $template, 'back', $text, preview: true);
-    expect(array_slice(getimagesizefromstring($front), 0, 2))->toBe([1000, 700]);
-    $image = imagecreatefromstring($back);
+    expect(array_slice(getimagesizefromstring($front), 0, 2))->toBe([1000, 747]);
+    $image = imagecrop(imagecreatefromstring($back), ['x' => 0, 'y' => 47, 'width' => 1000, 'height' => 700]);
     $outsideInk = false;
     for ($y = 70; $y < 699; $y++) {
         for ($x = 0; $x < 1000; $x++) {
@@ -405,4 +405,30 @@ test('the personalized editor previews its preserved art while the saved certifi
     $response = $this->get(route('preview.certificate.test', [$course, $certificate, 'front']))->assertOk();
     expect($response->getContent())->toBe($custom);
     expect($certificate->fresh()->template_mode)->toBe('school_default');
+});
+
+test('preview notices sit outside the artwork and preserve all four certificate corners', function (): void {
+    [$course] = universalFixture();
+    $art = imagecreatetruecolor(1000, 700);
+    imagefill($art, 0, 0, imagecolorallocate($art, 255, 255, 255));
+    imagefilledrectangle($art, 0, 0, 999, 29, imagecolorallocate($art, 0, 128, 0));
+    imagefilledrectangle($art, 0, 670, 999, 699, imagecolorallocate($art, 0, 0, 255));
+    ob_start();
+    imagepng($art);
+    $school = saveUniversalTemplate($course->school, [
+        'template_front_path' => UploadedFile::fake()->createWithContent('bordas.png', ob_get_clean()),
+        'reviewed_template' => true,
+    ]);
+    $renderer = app(CertificateRenderer::class);
+    $template = app(CertificateTemplateResolver::class)->school($school);
+
+    $preview = $renderer->render($course, $template, 'front', CertificateRenderer::EXAMPLE, preview: true);
+    $final = $renderer->render($course, $template, 'front', CertificateRenderer::EXAMPLE, url: 'https://example.test/verificar/certificado');
+
+    expect(array_slice(getimagesizefromstring($preview), 0, 2))->toBe([1000, 747])
+        ->and(array_slice(getimagesizefromstring($final), 0, 2))->toBe([1000, 700]);
+    $image = imagecreatefromstring($preview);
+    foreach ([[0, 0], [999, 0], [0, 699], [999, 699]] as [$x, $y]) {
+        expect(imagecolorat($image, $x, $y + 47) & 0xFFFFFF)->toBe(imagecolorat($art, $x, $y) & 0xFFFFFF);
+    }
 });

@@ -399,7 +399,7 @@ test('an A4 size certificate keeps its original resolution and renders accented 
 
 test('the member tab distinguishes a missing template from a certificate offered through another plan', function (): void {
     [$course, $certificate] = issuanceFixture(enable: false);
-    $otherPlan = Plan::factory()->for($course)->active()->create();
+    $otherPlan = Plan::factory()->for($course)->active()->create(['price_cents' => 7990]);
     app(CourseRecordWriter::class)->save($course, Certificate::class, [
         'title' => 'Certificado de Informática', 'hours' => 40, 'requirements' => 'Declarar a conclusão.',
         'status' => 'published', 'plan_ids' => [$otherPlan->id], 'model_image_path' => $certificate->model_image_path,
@@ -527,4 +527,45 @@ test('certificate status changes enforce school permissions, exclude drafts and 
     $this->assertDatabaseHas('issued_certificates', ['id' => $draft->id, 'status' => 'draft']);
     $this->actingAs($other);
     $this->get(IssuedCertificateResource::getUrl('index'))->assertForbidden();
+});
+
+test('administrators can permanently delete a finalized certificate after seeing the warning', function (string $status): void {
+    [$course, $certificate, $enrollment] = issuanceFixture();
+    $issued = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create([
+        'certificate_id' => $certificate->id, 'status' => $status,
+        'verification_token' => str_repeat('e', 64), 'issued_at' => now('UTC'),
+    ]);
+    $this->withSession(['school_context_id' => $course->school_id]);
+    setAdminPanel();
+
+    $page = Livewire::test(ListIssuedCertificates::class)->mountTableAction('delete', $issued);
+    expect($page->instance()->getMountedAction()->getModalDescription())->toContain('Esta ação não pode ser desfeita.');
+    $this->assertModelExists($issued);
+    $page->callMountedTableAction()->assertNotified()->assertCanNotSeeTableRecords([$issued]);
+
+    $this->assertModelMissing($issued);
+    $this->assertModelExists($certificate);
+    $this->assertModelExists($enrollment);
+    $this->get($issued->verificationUrl())->assertNotFound();
+})->with(['issued', 'disabled']);
+
+test('certificate deletion rejects drafts, inactive administrators and records outside the selected school', function (): void {
+    [$course, $certificate, $enrollment, , , $admin] = issuanceFixture();
+    $draft = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create(['certificate_id' => $certificate->id]);
+    $foreign = IssuedCertificate::factory()->create(['status' => 'issued']);
+    $inactive = User::factory()->create(['is_superadmin' => true, 'status' => 'inactive']);
+    $outsider = User::factory()->create();
+    $this->withSession(['school_context_id' => $course->school_id]);
+    setAdminPanel();
+
+    expect($admin->can('delete', $draft))->toBeFalse();
+    expect($admin->can('delete', $foreign))->toBeFalse();
+    $draft->forceFill(['status' => 'issued', 'verification_token' => str_repeat('f', 64)])->save();
+    expect($inactive->can('delete', $draft))->toBeFalse();
+    expect($outsider->can('delete', $draft))->toBeFalse();
+    expect(fn () => Livewire::test(ListIssuedCertificates::class)->callTableAction('delete', $foreign))
+        ->toThrow(ActionNotResolvableException::class);
+
+    $this->assertModelExists($draft);
+    $this->assertModelExists($foreign);
 });

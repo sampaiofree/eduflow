@@ -21,7 +21,7 @@
         <div @if($hasCarousel) role="group" aria-label="Imagens de {{ $certificate->title }}" @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)" @endif>
             @foreach($slides as $index => $slide)
                 <div @if(!$loop->first) x-cloak @endif x-show="activeImage === {{ $index }}" x-data="courseImage">
-                    <div class="relative aspect-[1.414]">
+                    <div @if($compactFallback ?? false) class="relative" :class="imageState === 'failed' ? 'grid min-h-32 place-items-center rounded-xl bg-slate-100' : 'aspect-[1.414]'" @else class="relative aspect-[1.414]" @endif>
                         <button type="button" x-show="imageState !== 'failed'" :disabled="imageState !== 'ready'"
                             @click="openModel($refs.model, $refs.enlargedImage, $refs.image)"
                             class="relative block size-full cursor-zoom-in"

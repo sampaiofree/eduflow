@@ -9,6 +9,7 @@ use App\Services\IssuedCertificateStatus;
 use App\Services\SchoolContext;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\DeleteAction;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Support\Icons\Heroicon;
@@ -53,6 +54,12 @@ class IssuedCertificateResource extends Resource
             ])->recordActions([
                 Action::make('lead')->label('Abrir aluno')->url(fn (IssuedCertificate $record): string => LeadResource::getUrl('view', ['record' => $record->lead_id])),
                 ...self::certificateActions(),
+                DeleteAction::make()
+                    ->label('Excluir')
+                    ->requiresConfirmation()
+                    ->modalHeading('Excluir certificado emitido')
+                    ->modalDescription('O certificado será excluído permanentemente do histórico do aluno. A verificação pública, as imagens e os downloads deixarão de funcionar. O aluno poderá emitir um novo certificado se ainda atender aos requisitos. Esta ação não pode ser desfeita.')
+                    ->modalSubmitActionLabel('Excluir certificado'),
             ])->emptyStateHeading('Nenhum certificado emitido');
     }
 

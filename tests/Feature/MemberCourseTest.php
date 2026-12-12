@@ -52,6 +52,7 @@ test('member study reuses the course while exposing embeds only to enrolled stud
 
 test('member lists hide paid content from other plans while keeping empty sections and upgrade offers', function (): void {
     [$course, $school, $lead, $owned, $other, , $video] = memberCourseFixture();
+    $other->update(['price_cents' => 7990]);
     $video->update(['access_level' => 'paid']);
     $lockedVideo = Content::factory()->create(['course_id' => $course->id, 'type' => 'video', 'status' => 'published', 'access_level' => 'paid']);
     $lockedPdf = Content::factory()->create(['course_id' => $course->id, 'type' => 'pdf', 'status' => 'published', 'access_level' => 'paid']);
@@ -129,4 +130,53 @@ test('temporary access requires a personal password before study while capture c
     $this->post(route('student.login.submit', $foreignSchool->slug), ['identifier' => $foreign->email, 'password' => 'OutraSenha123'])
         ->assertRedirect(route('student.courses', $foreignSchool->slug));
     $this->get($route)->assertRedirect(route('student.login', $school->slug));
+});
+
+test('member plan offers exclude cheaper and equally priced alternatives without changing the public catalog', function (): void {
+    [$course, $school, $lead, $owned, $equal] = memberCourseFixture();
+    $owned->update(['name' => 'Plano adquirido', 'price_cents' => 4900]);
+    $equal->update(['name' => 'Alternativa de mesmo preço', 'price_cents' => 4900]);
+    $cheaper = Plan::factory()->for($course)->active()->create(['name' => 'Plano econômico', 'price_cents' => 2900, 'sort_order' => 0]);
+    $upgrade = Plan::factory()->for($course)->active()->create(['name' => 'Plano avançado', 'price_cents' => 7900, 'sort_order' => 3]);
+    $premium = Plan::factory()->for($course)->active()->create(['name' => 'Plano completo', 'price_cents' => 9900, 'sort_order' => 2]);
+    $this->post(route('student.login.submit', $school->slug), ['identifier' => $lead->email, 'password' => 'SenhaInicial123']);
+
+    $response = $this->get(route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug, 'tab' => 'planos']));
+
+    $response->assertOk()->assertSeeText([$owned->name, $upgrade->name, $premium->name])
+        ->assertDontSeeText([$cheaper->name, $equal->name])
+        ->assertViewHas('plans', fn ($plans): bool => $plans->modelKeys() === [$owned->id, $premium->id, $upgrade->id]);
+    $this->get(route('public.course', ['school' => $school->slug, 'course' => $course->slug, 'tab' => 'planos']))
+        ->assertOk()->assertSeeText([$owned->name, $equal->name, $cheaper->name, $upgrade->name, $premium->name]);
+});
+
+test('member offers use the most expensive active enrollment and preserve every acquired plan even when inactive', function (): void {
+    [$course, $school, $lead, $owned, $higher] = memberCourseFixture();
+    $owned->update(['price_cents' => 4900, 'status' => 'inactive']);
+    $higher->update(['price_cents' => 7900]);
+    Enrollment::factory()->for($course)->create(['lead_id' => $lead->id, 'plan_id' => $higher->id]);
+    $intermediate = Plan::factory()->for($course)->active()->create(['price_cents' => 6900]);
+    $upgrade = Plan::factory()->for($course)->active()->create(['price_cents' => 9900]);
+    $revoked = Plan::factory()->for($course)->active()->create(['price_cents' => 14900]);
+    Enrollment::factory()->for($course)->create(['lead_id' => $lead->id, 'plan_id' => $revoked->id, 'status' => 'revoked']);
+    $this->post(route('student.login.submit', $school->slug), ['identifier' => $lead->email, 'password' => 'SenhaInicial123']);
+
+    $response = $this->get(route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug, 'tab' => 'planos']));
+
+    $response->assertOk()->assertSeeText([$owned->name, $higher->name, $upgrade->name, $revoked->name])
+        ->assertDontSeeText($intermediate->name)
+        ->assertViewHas('plans', fn ($plans): bool => $plans->modelKeys() === [$higher->id, $upgrade->id, $revoked->id, $owned->id]);
+});
+
+test('a student with the most expensive plan sees only their acquired plan', function (): void {
+    [$course, $school, $lead, $owned, $equal] = memberCourseFixture();
+    $owned->update(['price_cents' => 9900]);
+    $equal->update(['price_cents' => 9900]);
+    Plan::factory()->for($course)->active()->create(['price_cents' => 4900]);
+    $this->post(route('student.login.submit', $school->slug), ['identifier' => $lead->email, 'password' => 'SenhaInicial123']);
+
+    $response = $this->get(route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug, 'tab' => 'planos']));
+
+    $response->assertOk()->assertSeeText($owned->name)->assertDontSeeText($equal->name)
+        ->assertViewHas('plans', fn ($plans): bool => $plans->modelKeys() === [$owned->id]);
 });

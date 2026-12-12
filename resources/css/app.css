@@ -286,14 +286,14 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
 }
 
 .student-owned-plan > .recommendation-label { background: #047857; color: white; }
-.student-area[data-course-item] .student-header > div { min-height: 3.5rem; padding-block: .5rem; flex-wrap: nowrap; }
-.student-area[data-course-item] .student-brand { width: auto; text-align: left; }
-.student-area[data-course-item] .student-brand img { height: 2rem; max-width: 7rem; }
-.student-area[data-course-item] .student-header nav { flex-wrap: nowrap; }
 @media (width < 40rem) {
-    .student-area[data-course-item] .student-header nav > a[aria-label] { display: none; }
-    .student-area[data-course-item] .student-header-home { min-width: 2.75rem; padding-inline: .5rem; }
-    .student-area[data-course-item] .student-header-home span { @apply sr-only; }
+    .student-header-authenticated { position: sticky; top: 0; z-index: 40; }
+    .student-header-authenticated > div { min-height: 3.5rem; flex-wrap: nowrap; justify-content: space-between; gap: .5rem; padding-block: .5rem; }
+    .student-header-authenticated .student-brand { flex: 1; width: auto; overflow: hidden; text-align: left; white-space: nowrap; text-overflow: ellipsis; }
+    .student-header-authenticated .student-brand img { height: 2.25rem; max-width: min(100%, 7rem); margin-inline: 0; }
+    .student-header-authenticated nav { flex-shrink: 0; flex-wrap: nowrap; }
+    .student-header-authenticated .student-header-home { padding-inline: .625rem; white-space: nowrap; font-size: .75rem; }
+    .student-header-authenticated .student-header-action { white-space: nowrap; font-size: .75rem; }
     .student-area[data-course-item] .material-reader { height: calc(100dvh - var(--footer-height, 0px) - 7.5rem); }
 }
 

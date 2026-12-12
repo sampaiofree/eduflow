@@ -52,7 +52,7 @@
                         <h2 id="conference-data-title" class="text-xl font-bold">1. Confira seus dados</h2>
                         <p class="text-sm text-slate-600">Confira o nome e as datas. Após a emissão, os dados ficam definitivos.</p>
                     </div>
-                    <noscript><p class="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Para editar sem JavaScript, preencha o CPF somente se marcar “Mostrar CPF”. Salve e atualize a prévia antes de confirmar a emissão. A emissão usa os dados salvos, e não alterações pendentes neste formulário.</p></noscript>
+                    <noscript><p class="rounded-lg bg-blue-50 p-3 text-sm text-blue-900">Salve e atualize a prévia antes de confirmar a emissão. A emissão usa os dados salvos, e não alterações pendentes neste formulário.</p></noscript>
                     <div class="grid gap-2">
                         <p class="text-sm text-slate-600">Nome no certificado</p>
                         <p class="font-semibold">{{ $record->student_name }}</p>
@@ -83,6 +83,7 @@
                     <form class="grid gap-3 border-t border-slate-200 pt-4 text-sm" method="POST" action="{{ route('student.study.certificates.save', $parameters) }}" x-on:input="dirty = true" x-on:change="dirty = true">
                         @csrf
                         <input type="hidden" name="show_cpf" value="0">
+                        {{--
                         <label class="flex items-start gap-2 font-medium">
                             <input class="mt-1" type="checkbox" name="show_cpf" value="1" x-model="showCpf" @checked((bool) old('show_cpf', $record->show_cpf))>
                             <span>Mostrar CPF no certificado</span>
@@ -91,6 +92,7 @@
                             CPF
                             <input name="cpf" inputmode="numeric" autocomplete="off" maxlength="14" value="{{ $record->show_cpf ? $record->cpf : '' }}" class="w-full rounded-lg border border-slate-300 px-3 py-2" :disabled="!showCpf" :required="showCpf">
                         </label>
+                        --}}
                         <label class="grid gap-1 font-medium">
                             Data de início
                             <input name="start_date" type="date" required value="{{ old('start_date', $start) }}" class="w-full rounded-lg border border-slate-300 px-3 py-2">
@@ -110,10 +112,14 @@
                         @csrf
                         <input type="hidden" name="revision" value="{{ $revision }}">
                         <p>Após a emissão, os dados ficam definitivos. Qualquer pessoa com o link de verificação poderá ver seu nome e os dados de certificação.</p>
+                        <div id="certificate-issuance-warning" class="grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+                            <p class="font-bold">Confira tudo antes de gerar: a emissão é única.</p>
+                            <p>Revise seu nome completo, o nome do certificado, as datas e os demais dados na prévia. Após gerar, você não poderá alterar os dados nem gerar outro certificado com esta compra. Se precisar de uma nova emissão, será necessário pagar novamente.</p>
+                        </div>
                         <p x-cloak x-show="dirty" role="status" class="font-medium text-brand-ink">Salve e atualize a prévia para confirmar os dados alterados.</p>
                         <label class="flex items-start gap-2">
-                            <input class="mt-1" type="checkbox" name="confirmed" value="1" required :disabled="dirty">
-                            <span>Confirmo os dados, declaro que as datas e a conclusão correspondem ao meu estudo e estou ciente da verificação pública.</span>
+                            <input class="mt-1" type="checkbox" name="confirmed" value="1" required :disabled="dirty" aria-describedby="certificate-issuance-warning">
+                            <span>Conferi os dados, declaro que as datas e a conclusão correspondem ao meu estudo e estou ciente da verificação pública, da emissão única e de que uma nova emissão exigirá novo pagamento.</span>
                         </label>
                         <button type="submit" class="student-primary w-full disabled:opacity-50" :disabled="dirty || sending" :aria-busy="sending"><span x-text="sending ? 'Emitindo certificado…' : 'Gerar meu certificado'">Gerar meu certificado</span></button>
                     </form>

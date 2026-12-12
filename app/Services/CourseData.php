@@ -17,13 +17,17 @@ class CourseData
         $course->load([
             'modules' => fn (Builder $query): Builder => $query->orderBy('sort_order')->orderBy('id'),
             'contents' => fn (Builder $query): Builder => $query->when(! $preview, fn (Builder $query): Builder => $query->where('status', 'published'))->orderBy('sort_order')->orderBy('id'),
-            'plans' => fn (Builder $query): Builder => $query->where('status', 'active')->orderBy('sort_order')->orderBy('id'),
-            'plans.certificates' => fn (Builder $query): Builder => $query->where('status', 'published')->orderBy('sort_order')->orderBy('id'),
+            'plans' => fn (Builder $query): Builder => $query->where('school_id', $course->school_id)->where('status', 'active')->orderBy('sort_order')->orderBy('id'),
+            'plans.certificates' => fn (Builder $query): Builder => $query->where('certificates.school_id', $course->school_id)->where('certificates.course_id', $course->id)
+                ->where('certificate_plan.school_id', $course->school_id)->where('certificate_plan.course_id', $course->id)
+                ->where('status', 'published')->orderBy('sort_order')->orderBy('id'),
             'certificates' => fn (Builder $query): Builder => $query
-                ->where(function (Builder $query) use ($preview, $acquiredCertificateIds, $issuedCertificateIds): void {
-                    $query->where(function (Builder $query) use ($preview, $acquiredCertificateIds): void {
-                        $query->when(! $preview, fn (Builder $query): Builder => $query->where('status', 'published'))
-                            ->where(fn (Builder $query): Builder => $query->whereHas('plans', fn (Builder $plans): Builder => $plans->where('status', 'active'))
+                ->where('school_id', $course->school_id)
+                ->where(function (Builder $query) use ($course, $acquiredCertificateIds, $issuedCertificateIds): void {
+                    $query->where(function (Builder $query) use ($course, $acquiredCertificateIds): void {
+                        $query->where('status', 'published')
+                            ->where(fn (Builder $query): Builder => $query->whereHas('plans', fn (Builder $plans): Builder => $plans->where('plans.school_id', $course->school_id)->where('plans.course_id', $course->id)
+                                ->where('certificate_plan.school_id', $course->school_id)->where('certificate_plan.course_id', $course->id)->where('status', 'active'))
                                 ->orWhereIn('id', $acquiredCertificateIds));
                     })->orWhereIn('id', $issuedCertificateIds);
                 })->orderBy('sort_order')->orderBy('id'),

@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Courses\RelationManagers;
 use App\Filament\Concerns\EditsPageIntroduction;
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Models\Certificate;
+use App\Models\CertificateFormation;
 use App\Models\Course;
 use App\Services\CertificateMedia;
 use App\Services\CertificateTemplateResolver;
@@ -49,6 +50,12 @@ class CertificatesRelationManager extends RelationManager
     {
         return $schema->components([
             TextInput::make('title')->label('Título')->required()->maxLength(255),
+            Select::make('formation_id')->label('Formação')->searchable()
+                ->helperText('Certificados da mesma formação aparecem juntos. Deixe vazio para apresentar separadamente.')
+                ->options(fn (): array => CertificateFormation::where('school_id', $this->getOwnerRecord()->school_id)->where('course_id', $this->getOwnerRecord()->id)->orderBy('name')->pluck('name', 'id')->all())
+                ->createOptionForm([TextInput::make('name')->label('Nome da formação')->required()->maxLength(255)])
+                ->createOptionUsing(fn (array $data): int => app(CourseRecordWriter::class)->createFormation($this->getOwnerRecord(), $data['name'])->id)
+                ->createOptionAction(fn (Action $action): Action => $action->authorize(fn (): bool => auth()->user()->can('update', $this->getOwnerRecord()))),
             TextInput::make('hours')->label('Carga horária (horas)')->integer()->minValue(1)->maxValue(100000)->required(),
             Repeater::make('model_images')
                 ->label('Imagens do certificado')
@@ -82,6 +89,9 @@ class CertificatesRelationManager extends RelationManager
             Textarea::make('description')->label('Descrição')->maxLength(10000),
             Textarea::make('requirements')->label('Requisitos reais para obtenção')->maxLength(10000),
             Select::make('plan_ids')->label('Planos vinculados')->options(fn (): array => $this->getOwnerRecord()->plans()->orderBy('sort_order')->pluck('name', 'id')->all())->multiple()->searchable()->default([]),
+            Textarea::make('curriculum_text')->label('Conteúdo programático manual')->maxLength(60000)->rows(8)
+                ->helperText('Usado na vitrine e no verso dos modelos personalizados, quando a variável estiver mapeada.')
+                ->visible(fn (Get $get): bool => $get('template_mode') === 'custom'),
             Section::make('Emissão do certificado')->columnSpanFull()->schema([
                 Toggle::make('issue_enabled')->label('Habilitar emissão')->default(false),
                 Select::make('template_mode')->label('Modelo de emissão')->options(function (?Certificate $record): array {
@@ -102,8 +112,6 @@ class CertificatesRelationManager extends RelationManager
                 $this->templateUpload('back', 'Imagem base do verso'),
                 ViewField::make('layout_map')->label('Posições dos campos')->default([])->view('filament.resources.courses.certificate-layout')
                     ->visible(fn (Get $get): bool => $get('template_mode') === 'custom')->columnSpanFull(),
-                Textarea::make('curriculum_text')->label('Conteúdo programático manual')->maxLength(60000)->rows(8)
-                    ->helperText('Impresso somente quando a variável estiver mapeada no verso.')->visible(fn (Get $get): bool => $get('template_mode') === 'custom'),
             ]),
         ]);
     }

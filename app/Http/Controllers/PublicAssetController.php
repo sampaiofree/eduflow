@@ -44,7 +44,14 @@ class PublicAssetController extends Controller
 
     public function studentSchoolLogo(Request $request, School $studentSchool): Response
     {
-        return $this->deliver($request, $studentSchool->id, $studentSchool->logo_path, $this->files->prefix($studentSchool));
+        abort_unless($studentSchool->logo_path, 404, '', self::RESPONSE_HEADERS);
+        $settings = $this->storage->settings($studentSchool->id);
+        abort_unless($settings, 404, 'Arquivo indisponível.', self::RESPONSE_HEADERS);
+
+        return $this->deliver(
+            $request, $studentSchool->id, $studentSchool->logo_path, $this->files->prefix($studentSchool),
+            version: $this->files->publicImageVersion($studentSchool->logo_path, $settings), settings: $settings,
+        );
     }
 
     public function previewSchoolLogo(Request $request, School $school): Response

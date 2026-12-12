@@ -132,3 +132,40 @@ test('preview images keep no store even when sent a public validator', function 
     $this->get(route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0]), ['If-None-Match' => $etag])
         ->assertRedirect()->assertHeader('Cache-Control', 'no-store, private')->assertHeaderMissing('ETag');
 });
+
+test('the student header logo reuses cached bytes through its stable school URL', function (): void {
+    ['course' => $course, 'disk' => $disk, 'path' => $path] = revalidatableImage('logo');
+    $url = route('student.logo', $course->school->slug);
+
+    $response = $this->get($url);
+
+    $response->assertOk()->assertHeader('Content-Type', 'image/png')->assertHeader('ETag')
+        ->assertHeaderMissing('Location')->assertContent($disk->get($path))
+        ->assertHeader('Cache-Control', 'max-age=0, must-revalidate, no-cache, private');
+    $etag = $response->headers->get('ETag');
+    $this->get($url, ['If-None-Match' => $etag])->assertNotModified()->assertContent('')->assertHeader('ETag', $etag);
+    $this->head($url)->assertOk()->assertContent('')->assertHeader('Content-Length', (string) $disk->size($path));
+});
+
+test('replacing the school logo refreshes the student header image at the same URL', function (): void {
+    ['course' => $course, 'disk' => $disk] = revalidatableImage('logo');
+    $url = route('student.logo', $course->school->slug);
+    $etag = $this->get($url)->assertOk()->headers->get('ETag');
+    $replacement = app(CourseFiles::class)->store(UploadedFile::fake()->image('nova-marca.png', 90, 50), $course->school, 'covers');
+    $course->school->update(['logo_path' => $replacement]);
+
+    $response = $this->get($url, ['If-None-Match' => $etag]);
+
+    $response->assertOk()->assertContent($disk->get($replacement));
+    expect($response->headers->get('ETag'))->not->toBe($etag);
+});
+
+test('a removed student logo cannot validate cached bytes', function (): void {
+    ['course' => $course, 'disk' => $disk, 'path' => $path] = revalidatableImage('logo');
+    $url = route('student.logo', $course->school->slug);
+    $etag = $this->get($url)->assertOk()->headers->get('ETag');
+    $disk->delete($path);
+
+    $this->get($url, ['If-None-Match' => $etag])->assertNotFound()
+        ->assertHeader('Cache-Control', 'no-store, private')->assertHeaderMissing('ETag');
+});

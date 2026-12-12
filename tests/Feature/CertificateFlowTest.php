@@ -41,7 +41,7 @@ test('a certificate can belong to multiple plans and highlights matching offers'
         ->assertSee('href="'.e($plansUrl).'"', false)
         ->assertSee('data-certificate-layout="'.$certificateLayout.'"', false)
         ->assertSee('aria-label="Seções do curso"', false)
-        ->assertSee('aria-label="Oferta do curso"', false);
+        ->assertDontSee('aria-label="Oferta do curso"', false);
 
     $response = $this->get($plansUrl);
     $response->assertOk()->assertSee('Formação Administrativa')->assertSee('Profissional')->assertSee('Completo')->assertSee('Básico')->assertSee('Inclui o certificado selecionado');
@@ -55,7 +55,7 @@ test('a certificate can belong to multiple plans and highlights matching offers'
         ->assertSee('href="'.e($previewPlansUrl).'"', false);
 
     foreach ([$publicCertificates, $previewCertificates] as $certificates) {
-        $certificates->assertSeeText(['Formação Administrativa', 'Certificado digital', '40 horas', 'Quero meu certificado'])
+        $certificates->assertSeeText(['Formação Administrativa', 'Certificado digital', '40 horas', 'Ver todos os planos'])
             ->assertSee('alt="Modelo ilustrativo de Formação Administrativa"', false)
             ->assertSee('course-hero-image', false)
             ->assertDontSee('aria-label="Imagem anterior"', false)
@@ -70,7 +70,7 @@ test('a certificate can belong to multiple plans and highlights matching offers'
         expect($xpath->query('//h1')->item(0)->textContent)->toBe($course->title);
         expect($xpath->query('//main//h2[@id="section-title"]')->item(0)->textContent)->toBe('Escolha o seu certificado');
         expect($xpath->query('//main')->item(0)->textContent)
-            ->not->toContain($course->title)
+            ->toContain($course->title)
             ->not->toContain('Escola Modelo');
         $headingClass = $xpath->evaluate('string(//main//*[@id="section-title"]/../@class)');
         expect(str_contains($headingClass, 'bg-brand/7'))->toBe($planLayout === 'compactos');
@@ -133,7 +133,7 @@ test('compact plans show their certificates with benefits collapsed', function (
     }
 });
 
-test('the grade displays the complete gallery and the side-by-side layout uses only the first image', function (): void {
+test('the public showcase uses only the representative image in both layouts', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create();
@@ -153,12 +153,13 @@ test('the grade displays the complete gallery and the side-by-side layout uses o
     foreach (['public' => $publicParameters, 'preview' => $previewParameters] as $scope => $parameters) {
         $secondImageUrl = route($scope.'.asset', $parameters + ['kind' => 'certificate', 'id' => $certificate->id, 'imagem' => 2]);
         $response = $this->get(route($scope.'.course', $parameters + ['tab' => 'certificados']))->assertOk()
-            ->assertSee(['aria-label="Exibir Frente"', 'aria-label="Exibir Verso"', $secondImageUrl], false)
+            ->assertSee('alt="Frente de Formação"', false)
+            ->assertDontSee(['aria-label="Exibir Frente"', 'aria-label="Exibir Verso"', $secondImageUrl], false)
             ->assertDontSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"', 'aria-label="Exibir imagem 1"'], false)
-            ->assertSeeTextInOrder(['Frente', 'Verso', 'Imagem 3']);
+            ->assertSeeText('Modelo ilustrativo');
         $document = HTMLDocument::createFromString($response->getContent());
         expect($document->querySelectorAll('img[data-full][loading="eager"][fetchpriority="high"]'))->toHaveCount(1);
-        expect($document->querySelectorAll('img[data-full][loading="lazy"]'))->toHaveCount(2);
+        expect($document->querySelectorAll('img[data-full][loading="lazy"]'))->toHaveCount(0);
     }
 
     $this->get(route('preview.course', $previewParameters + ['tab' => 'certificados', 'certificados' => 'lado-a-lado']))->assertOk()
@@ -193,7 +194,8 @@ test('additional certificate images use the same access rules as the cover', fun
     $origin = 'https://media.example.test';
     $course->school->storageSetting()->update(['public_url' => $origin]);
     $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'certificados']))
-        ->assertOk()->assertSee(['src="'.$origin.'/'.$front.'"', 'data-full="'.$origin.'/'.$back.'"'], false);
+        ->assertOk()->assertSee(['src="'.$origin.'/'.$front.'"', 'data-full="'.$origin.'/'.$front.'"'], false)
+        ->assertDontSee('data-full="'.$origin.'/'.$back.'"', false);
 
     $certificate->update(['status' => 'draft']);
     $this->get($publicBack)->assertNotFound();

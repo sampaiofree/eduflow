@@ -107,6 +107,7 @@
     @endif
     @if($tab === 'certificados')
         <section aria-labelledby="section-title" @class(['mx-auto max-w-4xl' => $certificateVariant === 'lado-a-lado'])>
+            @unless($memberStudy)<p class="mb-3 text-sm font-semibold text-brand-ink">{{ $course->title }}</p>@endunless
             @include('public.offer-heading', ['title' => $emptyPreviewSection ? 'Certificados' : $certificatePageIntroduction['title'], 'compact' => $compactPlans])
             @if($emptyPreviewSection)
                 <div class="empty-state mt-3"><p>Vincule um certificado a um plano ativo para conferir este layout.</p></div>
@@ -115,7 +116,7 @@
                     <p class="mt-3 mb-6 text-sm leading-relaxed text-slate-600">{{ $certificatePageIntroduction['description'] }}</p>
                 @endif
                 <div @class(['grid items-start gap-x-8 gap-y-6', 'md:grid-cols-2' => $certificateVariant === 'grade'])>
-                    @foreach($certificates as $certificate)
+                    @foreach($memberStudy ? $certificates : $certificateGroups as $certificateEntry)
                         @unless($loop->first)
                             <hr @class([
                                 'w-full border-0 border-t border-slate-200',
@@ -123,7 +124,11 @@
                                 'md:hidden' => $certificateVariant === 'grade' && $loop->index % 2 !== 0,
                             ])>
                         @endunless
-                        @include('public.certificate-card', ['certificate' => $certificate, 'prioritizeImage' => $loop->first])
+                        @if($memberStudy)
+                            @include('public.certificate-card', ['certificate' => $certificateEntry, 'prioritizeImage' => $loop->first])
+                        @else
+                            @include('public.certificate-showcase', ['group' => $certificateEntry, 'prioritizeImage' => $loop->first])
+                        @endif
                     @endforeach
                 </div>
             @endif
@@ -186,11 +191,11 @@
                 <p class="empty-state mt-4">Este curso ainda não tem planos disponíveis.</p>
             @else
                 @if($memberStudy)
-                    <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">Confira os planos que você já possui e conheça as outras opções disponíveis para este curso.</p>
+                    <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">Confira os planos que você já possui e as opções de maior valor disponíveis para ampliar seus estudos.</p>
                 @elseif(!$compactPlans && filled($planPageIntroduction['description']))
                     <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
                 @endif
-                @if($selectedCertificate)<p class="mb-5 rounded-xl border border-brand/20 bg-brand/5 p-4 text-sm text-brand-ink" role="status">Destacamos os planos que incluem <strong>{{ $selectedCertificate->title }}</strong>. Todas as opções continuam disponíveis.</p>@endif
+                @if($selectedCertificate)<p class="mb-5 rounded-xl border border-brand/20 bg-brand/5 p-4 text-sm text-brand-ink" role="status">Destacamos os planos que incluem <strong>{{ $selectedCertificate->title }}</strong>. {{ $memberStudy ? 'Exibimos os planos adquiridos e as opções de maior valor.' : 'Todas as opções continuam disponíveis.' }}</p>@endif
                 <div @class(['grid items-start', 'gap-3' => $compactPlans, 'gap-x-5 gap-y-10 pt-5' => !$compactPlans, 'md:grid-cols-2' => !$compactPlans && $plans->count() > 1, 'xl:grid-cols-3' => !$compactPlans && $plans->count() > 2])>
                     @foreach($plans as $plan)
                         @include('public.plan-card', ['plan' => $plan, 'compact' => $compactPlans])
@@ -214,7 +219,9 @@
 @unless(!$presentation && $tab === 'planos')
 @php($navigationTabs = $tabs)
 <div id="course-bar" class="site-footer">
-    @include('public.course-bar')
+    @if($memberStudy || $tab !== 'certificados')
+        @include('public.course-bar')
+    @endif
     @if(!$presentation && !$item && $navigationTabs)
         @php($navigationIcons = ['apostilas' => 'book-open', 'aulas' => 'circle-play', 'certificados' => 'award', 'planos' => 'layers'])
         <nav class="bottom-navigation" aria-label="Seções do curso">
