@@ -156,7 +156,7 @@ test('the public showcase offers every certificate image in a carousel', functio
             ->assertSee(['aria-roledescription="carrossel"', e($secondImageUrl)], false)
             ->assertDontSee(['aria-label="Exibir Frente"', 'aria-label="Exibir Verso"'], false)
             ->assertDontSee(['aria-label="Imagem anterior"', 'aria-label="Próxima imagem"', 'Imagem 1 de 3'], false)
-            ->assertSeeText('Modelo ilustrativo');
+            ->assertDontSeeText('Modelo ilustrativo do certificado');
         $document = HTMLDocument::createFromString($response->getContent());
         expect($document->querySelectorAll('img[data-full][loading="eager"][fetchpriority="high"]'))->toHaveCount(1);
         expect($document->querySelectorAll('img[data-full][loading="lazy"]'))->toHaveCount(2);

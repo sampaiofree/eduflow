@@ -13,7 +13,7 @@
         <dd @class(['flex items-center gap-1 font-extrabold tracking-tight', 'text-xl sm:text-2xl' => $compact, 'text-xl sm:text-3xl' => ! $compact]) data-plan-content-type="certificate">
             <i data-lucide="{{ $plan->certificates->isNotEmpty() ? 'award' : 'circle-x' }}" class="size-4 shrink-0 sm:size-5" aria-hidden="true"></i>
             @if($plan->certificates->isNotEmpty())
-                <span>{{ $plan->certificates->max('hours') }}h</span>
+                <span class="whitespace-nowrap">{{ $plan->certificates->max('hours') }}h</span>
             @else
                 <span aria-hidden="true">—</span>
             @endif

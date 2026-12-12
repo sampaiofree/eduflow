@@ -18,7 +18,6 @@
                     @endif
                 @endforeach
             </div>
-            <p class="mt-2 text-center text-xs text-slate-500">Modelo ilustrativo do certificado</p>
         </div>
         <div class="grid min-w-0 content-start gap-3">
             @if($certificateOptions->count() > 1)

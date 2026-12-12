@@ -1,7 +1,7 @@
 @php($carousel = $course->plans_layout === 'carousel')
-<div @if($carousel) x-data="plansCarousel" role="region" aria-label="Planos disponíveis" aria-roledescription="carrossel" @endif class="min-w-0 max-w-full">
+<div @if($carousel) x-data="plansCarousel" role="region" aria-label="Planos disponíveis" aria-roledescription="carrossel" @endif @class(['min-w-0 max-w-full', 'flex flex-col-reverse gap-2 md:flex-col' => $carousel])>
     @if($carousel)
-        <div x-cloak x-show="overflow" class="mb-2 flex flex-wrap items-center justify-between gap-3">
+        <div x-cloak x-show="overflow" class="flex flex-wrap items-center justify-between gap-3">
             <p id="plans-swipe-hint" class="text-sm text-slate-600">Deslize para conhecer todos os planos</p>
             <div class="flex items-center gap-3">
                 <button type="button" class="icon-button" aria-label="Plano anterior" aria-controls="plans-track" :disabled="atStart" @click="step(-1)"><i data-lucide="chevron-left" aria-hidden="true"></i></button>
