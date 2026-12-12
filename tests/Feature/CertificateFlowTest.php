@@ -128,7 +128,8 @@ test('compact plans show their certificates with benefits collapsed', function (
         expect($xpath->evaluate('normalize-space('.$certificateOnlyCard.'//dd[@data-plan-content-type="certificate"])'))->toBe('40h');
         expect($xpath->query($certificateOnlyCard.'//details'))->toHaveCount(0);
         expect($xpath->query($withoutCertificateCard.'//ul'))->toHaveCount(0);
-        expect($xpath->evaluate('normalize-space('.$withoutCertificateCard.'//details[not(@open)]/p)'))->toBe('Acesso às aulas');
+        expect($xpath->query($withoutCertificateCard.'//details'))->toHaveCount(0);
+        expect($xpath->query($withoutCertificateCard.'//p[normalize-space(.)="Acesso às aulas"]'))->toHaveCount(1);
     }
 });
 

@@ -200,7 +200,7 @@
     @if($tab === 'planos')
         @include('public.plan-footer')
     @endif
-    @if($course->presentation_enabled)
+    @if($course->presentation_enabled && $tab !== 'planos')
         <a href="{{ $url('apresentacao') }}" class="mt-6 inline-block text-sm font-semibold text-brand-ink underline">Ver apresentação do curso</a>
     @endif
     @include('public.course-legal-footer')
