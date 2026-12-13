@@ -48,44 +48,50 @@ class CertificatesRelationManager extends RelationManager
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('title')->label('Título')->required()->maxLength(255),
-            TextInput::make('hours')->label('Carga horária (horas)')->integer()->minValue(1)->maxValue(100000)->required(),
-            Repeater::make('model_images')
-                ->label('Imagens do certificado')
-                ->helperText(fn (): string => app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id) ? 'A primeira imagem será a capa. Use imagens sem dados pessoais reais. Salve o certificado para aplicar as alterações.' : SchoolStorage::SETUP_REQUIRED)
-                ->defaultItems(0)
-                ->maxItems(Certificate::MAX_MODEL_IMAGES)
-                ->addActionLabel('Adicionar imagem')
-                ->reorderableWithButtons()
-                ->schema([
-                    FileUpload::make('path')
-                        ->label('Imagem')
-                        ->required()
-                        ->image()
-                        ->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
-                        ->storeFiles(false)
-                        ->fetchFileInformation(false)
-                        ->uploadingMessage('Enviando imagem…')
-                        ->disabled(fn (): bool => ! app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id))
-                        ->saved()
-                        ->getUploadedFileUsing(function (string $file, ?Certificate $record): ?array {
-                            $index = $record ? array_search($file, array_column($record->modelImages(), 'path'), true) : false;
+            Section::make('Identificação')->schema([
+                TextInput::make('title')->label('Título')->required()->maxLength(255),
+                TextInput::make('hours')->label('Carga horária (horas)')->integer()->minValue(1)->maxValue(100000)->required(),
+            ])->columns(2)->columnSpanFull(),
+            Section::make('Imagens do certificado')->schema([
+                Repeater::make('model_images')
+                    ->label('Imagens do certificado')
+                    ->helperText(fn (): string => app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id) ? 'A primeira imagem será a capa. Use imagens sem dados pessoais reais. Salve o certificado para aplicar as alterações.' : SchoolStorage::SETUP_REQUIRED)
+                    ->defaultItems(0)
+                    ->maxItems(Certificate::MAX_MODEL_IMAGES)
+                    ->addActionLabel('Adicionar imagem')
+                    ->reorderableWithButtons()
+                    ->schema([
+                        FileUpload::make('path')
+                            ->label('Imagem')
+                            ->required()
+                            ->image()
+                            ->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
+                            ->storeFiles(false)
+                            ->fetchFileInformation(false)
+                            ->uploadingMessage('Enviando imagem…')
+                            ->disabled(fn (): bool => ! app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id))
+                            ->saved()
+                            ->getUploadedFileUsing(function (string $file, ?Certificate $record): ?array {
+                                $index = $record ? array_search($file, array_column($record->modelImages(), 'path'), true) : false;
 
-                            return $index === false ? null : app(CourseFiles::class)->previewFile($file, route('preview.asset', [$this->getOwnerRecord(), 'certificate', $record->id, 'imagem' => $index + 1]));
-                        })
-                        ->maxSize(config('eduflow.image_max_kb'))
-                        ->preventFilePathTampering(allowFilePathUsing: fn (string $file, ?Certificate $record): bool => $record && in_array($file, array_column($record->modelImages(), 'path'), true)),
-                    TextInput::make('label')->label('Rótulo')->placeholder('Ex.: Frente')->maxLength(Certificate::MAX_IMAGE_LABEL_LENGTH),
-                ])
-                ->columnSpanFull(),
-            Select::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
-            Textarea::make('description')->label('Descrição')->maxLength(10000),
-            Textarea::make('requirements')->label('Requisitos reais para obtenção')->maxLength(10000),
-            Select::make('plan_ids')->label('Planos vinculados')->options(fn (): array => $this->getOwnerRecord()->plans()->orderBy('sort_order')->pluck('name', 'id')->all())->multiple()->searchable()->default([]),
-            Textarea::make('curriculum_text')->label('Conteúdo programático manual')->maxLength(60000)->rows(8)
-                ->helperText('Usado na vitrine e no verso dos modelos personalizados, quando a variável estiver mapeada.')
-                ->visible(fn (Get $get): bool => $get('template_mode') === 'custom'),
-            Section::make('Emissão do certificado')->columnSpanFull()->schema([
+                                return $index === false ? null : app(CourseFiles::class)->previewFile($file, route('preview.asset', [$this->getOwnerRecord(), 'certificate', $record->id, 'imagem' => $index + 1]));
+                            })
+                            ->maxSize(config('eduflow.image_max_kb'))
+                            ->preventFilePathTampering(allowFilePathUsing: fn (string $file, ?Certificate $record): bool => $record && in_array($file, array_column($record->modelImages(), 'path'), true)),
+                        TextInput::make('label')->label('Rótulo')->placeholder('Ex.: Frente')->maxLength(Certificate::MAX_IMAGE_LABEL_LENGTH),
+                    ])
+                    ->columnSpanFull(),
+            ])->columns(2)->columnSpanFull(),
+            Section::make('Publicação e conteúdo')->schema([
+                Select::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
+                Textarea::make('description')->label('Descrição')->maxLength(10000),
+                Textarea::make('requirements')->label('Requisitos reais para obtenção')->maxLength(10000),
+                Select::make('plan_ids')->label('Planos vinculados')->options(fn (): array => $this->getOwnerRecord()->plans()->orderBy('sort_order')->pluck('name', 'id')->all())->multiple()->searchable()->default([]),
+                Textarea::make('curriculum_text')->label('Conteúdo programático manual')->maxLength(60000)->rows(8)
+                    ->helperText('Usado na vitrine e no verso dos modelos personalizados, quando a variável estiver mapeada.')
+                    ->visible(fn (Get $get): bool => $get('template_mode') === 'custom'),
+            ])->columns(2)->columnSpanFull(),
+            Section::make('Emissão do certificado')->collapsed()->columnSpanFull()->schema([
                 Toggle::make('issue_enabled')->label('Habilitar emissão')->default(false),
                 Select::make('template_mode')->label('Modelo de emissão')->options(function (?Certificate $record): array {
                     $resolver = app(CertificateTemplateResolver::class);
@@ -105,7 +111,7 @@ class CertificatesRelationManager extends RelationManager
                 $this->templateUpload('back', 'Imagem base do verso'),
                 ViewField::make('layout_map')->label('Posições dos campos')->default([])->view('filament.resources.courses.certificate-layout')
                     ->visible(fn (Get $get): bool => $get('template_mode') === 'custom')->columnSpanFull(),
-            ]),
+            ])->columns(2)->columnSpanFull(),
         ]);
     }
 

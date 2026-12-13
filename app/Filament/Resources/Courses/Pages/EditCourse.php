@@ -57,7 +57,7 @@ class EditCourse extends EditRecord
                 ->fillForm(fn (): array => ['url' => route('public.course', [$this->record->school->slug, $this->record->slug])])
                 ->schema([TextInput::make('url')->label('Link público')->readOnly()->copyable()])
                 ->modalSubmitAction(false)->modalCancelActionLabel('Fechar'),
-            Action::make('public')->label('Abrir página')->color('gray')->outlined()->url(fn (): string => route('public.course', ['school' => $this->record->school->slug, 'course' => $this->record->slug, 'tab' => $this->record->presentation_enabled ? 'estudar' : null]))->openUrlInNewTab()->visible(fn (): bool => $this->record->status === 'published'),
+            Action::make('public')->label('Abrir página')->color('gray')->outlined()->url(fn (): string => route('public.course', ['school' => $this->record->school->slug, 'course' => $this->record->slug, 'tab' => 'estudar']))->openUrlInNewTab()->visible(fn (): bool => $this->record->status === 'published'),
             Action::make('publish')->label('Publicar')->color('primary')->requiresConfirmation()->visible(fn (): bool => $this->record->status !== 'published')->action(function (): void {
                 app(CoursePublishing::class)->publish($this->record);
                 $this->record->refresh();

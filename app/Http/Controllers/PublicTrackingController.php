@@ -74,8 +74,8 @@ class PublicTrackingController extends Controller
             'checkout_click' => $record->plans()->where('status', 'active')->whereNotNull('checkout_url')->whereKey($subject)->exists(),
             'plans_view' => $record->plans()->where('status', 'active')->exists(),
             'registration_open' => $record->acceptsRegistration() && ! $registered,
-            'presentation_view' => $presentation && $record->presentation_enabled,
-            'study_enter' => ! $presentation && $record->presentation_enabled,
+            'presentation_view' => $presentation,
+            'study_enter' => ! $presentation,
             default => true,
         };
         abort_unless($valid, 422);

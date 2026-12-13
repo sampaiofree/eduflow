@@ -20,7 +20,6 @@ use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -61,63 +60,40 @@ class CourseResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('title')->label('Nome do curso')->required()->maxLength(255)->live(onBlur: true)->afterStateUpdated(fn ($state, $set, $operation) => $operation === 'create' ? $set('slug', Str::slug($state)) : null),
-            TextInput::make('certificate_title')->label('Nome padrão para certificados')->maxLength(255)->helperText('Em branco, utiliza o nome comercial do curso.'),
-            TextInput::make('slug')->required()->maxLength(150)->rules(fn (?Course $record): array => ['regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses', 'slug')->where('school_id', app(SchoolContext::class)->current()?->id)->ignore($record?->id)]),
-            Textarea::make('description')->label('Descrição curta')->maxLength(3000)->columnSpanFull(),
-            Section::make('Estratégia de conversão')->schema([
-                Toggle::make('capture_enabled')->label('Ativar captação')->default(false)->live(),
-                Select::make('offers_visibility')->label('Quando mostrar ofertas')
-                    ->options(['after_register' => 'Após cadastro', 'immediate' => 'Imediatamente (híbrido)'])
-                    ->default('after_register')->required()->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                TextInput::make('conversion_texts.title')->label('Título do cadastro')->maxLength(120)->placeholder(Course::CONVERSION_TEXTS['title'])
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                Textarea::make('conversion_texts.description')->label('Descrição do cadastro')->maxLength(500)->placeholder(Course::CONVERSION_TEXTS['description'])
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                TextInput::make('conversion_texts.bar_headline')->label('Texto ao lado do botão de cadastro')->maxLength(80)
-                    ->helperText('Deixe em branco para mostrar somente o botão.')
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                TextInput::make('conversion_texts.bar')->label('Botão da barra de cadastro')->maxLength(48)->placeholder(Course::CONVERSION_TEXTS['bar'])
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                TextInput::make('conversion_texts.submit')->label('Botão do formulário')->maxLength(48)->placeholder(Course::CONVERSION_TEXTS['submit'])
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                TextInput::make('conversion_texts.locked')->label('Rótulo bloqueado antes do cadastro')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['locked'])
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                TextInput::make('conversion_texts.unlocked')->label('Rótulo após cadastro')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['unlocked'])
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                TextInput::make('conversion_texts.success')->label('Confirmação do cadastro')->maxLength(255)->placeholder(Course::CONVERSION_TEXTS['success'])
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                TextInput::make('conversion_texts.available')->label('Rótulo disponível')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['available'])
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                TextInput::make('conversion_texts.paid')->label('Rótulo de conteúdo pago')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['paid'])
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                TextInput::make('conversion_texts.certificate')->label('Botão do certificado')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['certificate'])
-                    ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-            ])->columns(2)->columnSpanFull()->visibleOn('edit'),
-            Section::make('Rastreamento')->schema([
-                TextInput::make('meta_pixel_id')->label('Pixel Meta do curso')->autocomplete('off')->regex('/^[0-9]{5,25}$/')->maxLength(25)
-                    ->helperText(fn (?Course $record): string => filled($record?->meta_pixel_id) ? 'Pixel Meta cadastrado neste curso.' : 'Pixel Meta não cadastrado neste curso.'),
-                TextInput::make('meta_access_token')->label('Token da API de Conversões do curso')->password()->maxLength(1024)
-                    ->autocomplete('new-password')
-                    ->helperText(fn (?Course $record): string => filled($record?->meta_access_token)
-                        ? 'Token cadastrado neste curso. Preencha apenas para substituir. Deixe em branco para manter o token salvo.'
-                        : 'Token não cadastrado neste curso. Preencha para cadastrar e salve as alterações.')
-                    ->formatStateUsing(fn (): ?string => null)->dehydrated(fn (?string $state): bool => filled($state)),
-            ])->columns(2)->columnSpanFull()->visibleOn('edit'),
+            Section::make('Dados básicos')->schema([
+                TextInput::make('title')->label('Nome do curso')->required()->maxLength(255)->live(onBlur: true)->afterStateUpdated(fn ($state, $set, $operation) => $operation === 'create' ? $set('slug', Str::slug($state)) : null),
+                TextInput::make('certificate_title')->label('Nome padrão para certificados')->maxLength(255)->helperText('Em branco, utiliza o nome comercial do curso.'),
+                TextInput::make('slug')->required()->maxLength(150)->rules(fn (?Course $record): array => ['regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses', 'slug')->where('school_id', app(SchoolContext::class)->current()?->id)->ignore($record?->id)]),
+                Textarea::make('description')->label('Descrição curta')->maxLength(3000)->columnSpanFull(),
+            ])->columns(2)->columnSpanFull(),
             Section::make('Apresentação')->schema([
-                Toggle::make('presentation_enabled')->label('Ativar apresentação')->default(false)->live(),
-                Textarea::make('presentation_description')->label('Descrição comercial')->maxLength(3000)->columnSpanFull()
-                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
-                TextInput::make('presentation_video_url')->label('Vídeo de apresentação')->url()->maxLength(2048)
-                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
-                TextInput::make('learning_title')->label('Título da seção de benefícios')->placeholder('O que você vai aprender')->maxLength(255)
-                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
-                Textarea::make('learning_description')->label('Descrição da seção de benefícios')->maxLength(3000)->columnSpanFull()
-                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
+                FileUpload::make('cover_path')->label('Capa horizontal (opcional)')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
+                    ->aboveContent([
+                        Image::make(
+                            url: fn (Course $record): string => route('preview.asset', [$record, 'cover', 0, 'largura' => 480, 'v' => hash('sha256', $record->cover_path)]),
+                            alt: 'Capa salva do curso',
+                        )->imageWidth('min(100%, 240px)')->imageHeight('auto')->tooltip('Capa salva')
+                            ->visible(fn (?Course $record): bool => filled($record?->cover_path)),
+                    ])
+                    ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->preventFilePathTampering()
+                    ->uploadingMessage('Enviando capa…')
+                    ->getUploadedFileUsing(fn (string $file, ?Course $record): ?array => $record?->cover_path === $file
+                        ? app(CourseFiles::class)->previewFile($file, route('preview.asset', [$record, 'cover', 0]))
+                        : null)
+                    ->helperText(fn (?Course $record): string => 'Recomendado: 960 × 540 px (16:9), em formato horizontal. Aceita JPG, PNG ou WebP estático de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
+                        .($record && ! app(SchoolStorage::class)->settings($record->school_id)
+                            ? ' '.SchoolStorage::SETUP_REQUIRED
+                            : ' Clique em Salvar alterações para aplicar a capa. A imagem aparece inteira na variante comercial. Se quiser exibir a logo da escola no banner, inclua-a na própria arte.'))
+                    ->disabled(fn (?Course $record): bool => $record && ! app(SchoolStorage::class)->settings($record->school_id))
+                    ->visibleOn('edit'),
+
+                Textarea::make('presentation_description')->label('Descrição comercial')->maxLength(3000)->columnSpanFull(),
+                TextInput::make('presentation_video_url')->label('Vídeo de apresentação')->url()->maxLength(2048),
+                TextInput::make('learning_title')->label('Título da seção de benefícios')->placeholder('O que você vai aprender')->maxLength(255),
+                Textarea::make('learning_description')->label('Descrição da seção de benefícios')->maxLength(3000)->columnSpanFull(),
                 Repeater::make('presentation_benefits')->label('Benefícios profissionais')->simple(TextInput::make('benefit')->required()->maxLength(500))
-                    ->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull()
-                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
-                Repeater::make('presentation_testimonials')->label('Depoimentos')->schema([
+                    ->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull(),
+                Repeater::make('presentation_testimonials')->label('Depoimentos')->collapsible()->collapsed()->schema([
                     TextInput::make('name')->label('Nome de exibição')->required()->maxLength(120),
                     Textarea::make('text')->label('Depoimento')->required()->maxLength(1000),
                     TextInput::make('rating')->label('Nota de 1 a 5')->integer()->minValue(1)->maxValue(5),
@@ -140,35 +116,54 @@ class CourseResource extends Resource
                             return null;
                         }),
                     Toggle::make('authorized')->label('Publicação autorizada')->default(false),
-                ])->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull()
-                    ->visible(fn ($get): bool => (bool) $get('presentation_enabled')),
+                ])->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull(),
             ])->columns(2)->columnSpanFull()->visibleOn('edit'),
-            FileUpload::make('cover_path')->label('Capa horizontal (opcional)')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
-                ->aboveContent([
-                    Image::make(
-                        url: fn (Course $record): string => route('preview.asset', [$record, 'cover', 0, 'largura' => 480, 'v' => hash('sha256', $record->cover_path)]),
-                        alt: 'Capa salva do curso',
-                    )->imageWidth('min(100%, 240px)')->imageHeight('auto')->tooltip('Capa salva')
-                        ->visible(fn (?Course $record): bool => filled($record?->cover_path)),
-                ])
-                ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->preventFilePathTampering()
-                ->uploadingMessage('Enviando capa…')
-                ->getUploadedFileUsing(fn (string $file, ?Course $record): ?array => $record?->cover_path === $file
-                    ? app(CourseFiles::class)->previewFile($file, route('preview.asset', [$record, 'cover', 0]))
-                    : null)
-                ->helperText(fn (?Course $record): string => 'Recomendado: 960 × 540 px (16:9), em formato horizontal. Aceita JPG, PNG ou WebP estático de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
-                    .($record && ! app(SchoolStorage::class)->settings($record->school_id)
-                        ? ' '.SchoolStorage::SETUP_REQUIRED
-                        : ' Clique em Salvar alterações para aplicar a capa. A imagem aparece inteira na variante comercial. Se quiser exibir a logo da escola no banner, inclua-a na própria arte.'))
-                ->disabled(fn (?Course $record): bool => $record && ! app(SchoolStorage::class)->settings($record->school_id))
-                ->visibleOn('edit'),
-            Section::make('Barra comercial')->description('O preço acompanha o plano selecionado. O botão leva à seção de planos do curso.')->schema([
+            Section::make('Captação')->description('Quando ativa, exige cadastro para liberar materiais após cadastro e prioriza a inscrição no rodapé. Os planos continuam públicos.')->schema([
+                Toggle::make('capture_enabled')->label('Ativar captação')->default(false)->live(),
+                Section::make('Textos personalizados')->collapsed()->schema([
+                    TextInput::make('conversion_texts.title')->label('Título do cadastro')->maxLength(120)->placeholder(Course::CONVERSION_TEXTS['title'])
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                    Textarea::make('conversion_texts.description')->label('Descrição do cadastro')->maxLength(500)->placeholder(Course::CONVERSION_TEXTS['description'])
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                    TextInput::make('conversion_texts.bar_headline')->label('Texto ao lado do botão de cadastro')->maxLength(80)
+                        ->helperText('Deixe em branco para mostrar somente o botão.')
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                    TextInput::make('conversion_texts.bar')->label('Botão da barra de cadastro')->maxLength(48)->placeholder(Course::CONVERSION_TEXTS['bar'])
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                    TextInput::make('conversion_texts.submit')->label('Botão do formulário')->maxLength(48)->placeholder(Course::CONVERSION_TEXTS['submit'])
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                    TextInput::make('conversion_texts.locked')->label('Rótulo bloqueado antes do cadastro')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['locked'])
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                    TextInput::make('conversion_texts.unlocked')->label('Rótulo após cadastro')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['unlocked'])
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                    TextInput::make('conversion_texts.success')->label('Confirmação do cadastro')->maxLength(255)->placeholder(Course::CONVERSION_TEXTS['success'])
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                    TextInput::make('conversion_texts.available')->label('Rótulo disponível')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['available'])
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                    TextInput::make('conversion_texts.paid')->label('Rótulo de conteúdo pago')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['paid'])
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                    TextInput::make('conversion_texts.certificate')->label('Botão do certificado')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['certificate'])
+                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+                ])->columns(2)->columnSpanFull()->visible(fn ($get): bool => (bool) $get('capture_enabled')),
+            ])->columns(2)->columnSpanFull()->visibleOn('edit'),
+            Section::make('Barra comercial')->description('O preço acompanha o plano selecionado. A captação tem prioridade antes do cadastro. O botão leva à página pública de planos.')->schema([
                 Toggle::make('commercial_bar_enabled')->label('Exibir barra comercial')->default(true)->live()->columnSpanFull(),
                 TextInput::make('bar_headline')->label('Chamada acima do preço')->maxLength(80)->placeholder(Course::DEFAULT_BAR_HEADLINE)->helperText('Até 80 caracteres. Deixe em branco para usar a chamada padrão.')
                     ->visible(fn ($get): bool => (bool) $get('commercial_bar_enabled')),
                 TextInput::make('bar_button_text')->label('Texto do botão')->maxLength(32)->placeholder(Course::DEFAULT_BAR_BUTTON_TEXT)->helperText('Até 32 caracteres. Deixe em branco para usar “Ver planos”.')
                     ->visible(fn ($get): bool => (bool) $get('commercial_bar_enabled')),
             ])->columns(2)->columnSpanFull(),
+            Section::make('Rastreamento')->collapsed()->schema([
+                TextInput::make('meta_pixel_id')->label('Pixel Meta do curso')->autocomplete('off')->regex('/^[0-9]{5,25}$/')->maxLength(25)
+                    ->helperText(fn (?Course $record): string => filled($record?->meta_pixel_id) ? 'Pixel Meta cadastrado neste curso.' : 'Pixel Meta não cadastrado neste curso.'),
+                TextInput::make('meta_access_token')->label('Token da API de Conversões do curso')->password()->maxLength(1024)
+                    ->autocomplete('new-password')
+                    ->helperText(fn (?Course $record): string => filled($record?->meta_access_token)
+                        ? 'Token cadastrado neste curso. Preencha apenas para substituir. Deixe em branco para manter o token salvo.'
+                        : 'Token não cadastrado neste curso. Preencha para cadastrar e salve as alterações.')
+                    ->formatStateUsing(fn (): ?string => null)->dehydrated(fn (?string $state): bool => filled($state)),
+            ])->columns(2)->columnSpanFull()->visibleOn('edit'),
+
         ]);
     }
 

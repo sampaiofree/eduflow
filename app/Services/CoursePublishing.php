@@ -18,13 +18,6 @@ class CoursePublishing
         if ($course->school->status !== 'active') {
             $errors['school'] = 'Ative a escola antes de publicar o curso.';
         }
-        if (! $course->presentation_enabled && $course->capture_enabled && ! $published->contains('access_level', 'registered')) {
-            $errors['capture_enabled'] = 'Para ativar a captação, publique um material após cadastro.';
-        }
-        if ($course->presentation_enabled && $published->isEmpty()
-            && $active->isNotEmpty() && ! app(CourseAccess::class)->offers($course, false)) {
-            $errors['offers_visibility'] = 'Mostre as ofertas imediatamente para disponibilizar os planos.';
-        }
         foreach ($active as $plan) {
             app(CourseRecordWriter::class)->validateRecord($plan);
         }

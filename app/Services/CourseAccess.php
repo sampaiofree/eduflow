@@ -41,7 +41,7 @@ class CourseAccess
 
     public function offers(Course $course, bool $registered): bool
     {
-        return ! $course->capture_enabled || $registered || $course->offers_visibility === 'immediate';
+        return true;
     }
 
     public function member(Request $request, School $school): ?Lead

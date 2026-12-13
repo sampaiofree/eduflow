@@ -16,7 +16,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
-use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
 function captureRoute(Course $course, string $route, array $parameters = []): string
@@ -24,7 +23,7 @@ function captureRoute(Course $course, string $route, array $parameters = []): st
     return route('public.'.$route, ['school' => $course->school->slug, 'course' => $course->slug] + $parameters);
 }
 
-test('capture hides offers and protected pages until registration and remembers the school', function (): void {
+test('capture prioritizes registration while keeping plans public and remembers the school', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->school->update(['privacy_url' => 'https://example.test/privacidade']);
@@ -41,7 +40,7 @@ test('capture hides offers and protected pages until registration and remembers 
     $asset = visualPageUrl($course, $pdf, $pdf->pages()->sole());
     $checkout = captureRoute($course, 'checkout', ['plan' => $plan->id]);
     $this->get($list)->assertOk()->assertSee('Apostila reservada')->assertDontSee('Oferta reservada')
-        ->assertDontSee('Liberado pelo cadastro')->assertDontSee('data-course-tab="planos"', false);
+        ->assertDontSee('Liberado pelo cadastro')->assertSee('data-course-tab="planos"', false);
     $this->get($reader)->assertOk()->assertDontSee('imageReader', false);
     $this->getJson($asset)->assertNotFound();
     $this->get($asset.'&download=1', ['Range' => 'bytes=0-7'])->assertNotFound();
@@ -85,7 +84,7 @@ test('hybrid shows checkout with reserved materials and publication accepts the 
     [$course] = managedCourse();
     $course->update(['capture_enabled' => true, 'offers_visibility' => 'immediate']);
     $plan = Plan::factory()->for($course)->active()->create();
-    expect(fn () => app(CoursePublishing::class)->publish($course))->toThrow(ValidationException::class);
+    app(CoursePublishing::class)->publish($course);
 
     $pdf = Content::factory()->for($course)->freeVisual()->create();
     $pdf->update(['access_level' => 'registered']);
@@ -176,7 +175,7 @@ test('campaign links survive the pending tracking choice and attribution respect
     $landing = captureRoute($course, 'course', $campaign + ['utm_term' => ['invalid'], 'discard' => 'value']);
     $pdfs = captureRoute($course, 'course', ['tab' => 'apostilas'] + $campaign);
     $lessons = captureRoute($course, 'course', ['tab' => 'aulas'] + $campaign);
-    $this->get($landing)->assertRedirect($pdfs);
+    $this->get($landing)->assertOk()->assertSee('data-presentation="vitrine"', false);
     $this->get($pdfs)->assertOk()->assertSee(e($lessons), false);
     $this->get($lessons)->assertOk()->assertSee('Recusar');
     $this->assertDatabaseCount('analytics_events', 0);

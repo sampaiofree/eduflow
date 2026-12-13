@@ -21,7 +21,7 @@ class CreateCourse extends CreateRecord
         abort_unless(auth()->user()->canManageSchool($school->id), 403);
         unset($data['school_id'],$data['status']);
 
-        return Course::create($data + ['school_id' => $school->id, 'status' => 'draft']);
+        return Course::create($data + ['school_id' => $school->id, 'status' => 'draft', 'presentation_enabled' => true]);
     }
 
     protected function getRedirectUrl(): string

@@ -1,0 +1,123 @@
+<?php
+
+use App\Filament\Resources\Courses\Pages\EditCourse;
+use App\Models\Certificate;
+use App\Models\Content;
+use App\Models\Course;
+use App\Models\Plan;
+use App\Services\CourseAccess;
+use App\Services\CourseFiles;
+use Illuminate\Http\UploadedFile;
+use Livewire\Livewire;
+
+function conversionUrl(Course $course, ?string $tab = null): string
+{
+    return route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => $tab]);
+}
+
+test('presentation is permanent and capture alone controls registered lessons', function (bool $capture): void {
+    $course = Course::factory()->create(['status' => 'published', 'presentation_enabled' => false, 'capture_enabled' => $capture]);
+    $lesson = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
+    $this->get(conversionUrl($course))->assertOk()->assertSee('data-presentation="vitrine"', false);
+    $this->get(conversionUrl($course, 'apresentacao'))->assertOk();
+    $this->get(route('public.course', [$course->school->slug, $course->slug, 'aulas', $lesson->id]))->assertOk()
+        ->assertViewHas('item', fn ($item): bool => $capture ? $item === null : $item?->id === $lesson->id);
+    if (! $capture) {
+        $this->get(conversionUrl($course))->assertDontSee('data-register', false)->assertDontSee('name="whatsapp"', false);
+        $this->postJson(route('public.registration.store', [$course->school->slug, $course->slug]), [])->assertNotFound();
+    }
+})->with([true, false]);
+
+test('capture takes footer priority while plans remain public regardless of legacy visibility', function (string $visibility): void {
+    $course = Course::factory()->create(['status' => 'published', 'capture_enabled' => true, 'offers_visibility' => $visibility]);
+    Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
+    $plan = Plan::factory()->for($course)->active()->create();
+    $this->get(conversionUrl($course))->assertOk()->assertSee('aria-label="Cadastro para liberar materiais"', false)
+        ->assertDontSee('aria-label="Oferta do curso"', false);
+    $this->get(conversionUrl($course, 'planos'))->assertOk()->assertSeeText($plan->name)
+        ->assertSeeText($plan->formattedPrice())->assertDontSee('id="course-bar"', false);
+    $response = $this->postJson(route('public.registration.store', [$course->school->slug, $course->slug]), ['name' => 'Visitante', 'whatsapp' => '11999999999', 'commercial_contact_allowed' => true])->assertOk();
+    $cookie = app(CourseAccess::class)->cookieName($course);
+    $this->withCookie($cookie, $response->getCookie($cookie)->getValue())->get(conversionUrl($course))
+        ->assertSee('aria-label="Oferta do curso"', false)->assertDontSee('aria-label="Cadastro para liberar materiais"', false);
+})->with(['after_register', 'immediate']);
+
+test('without eligible capture content the commercial footer remains available', function (): void {
+    $course = Course::factory()->create(['status' => 'published', 'capture_enabled' => true]);
+    Plan::factory()->for($course)->active()->create();
+    $this->get(conversionUrl($course))->assertOk()->assertSee('aria-label="Oferta do curso"', false)
+        ->assertDontSee('aria-label="Cadastro para liberar materiais"', false);
+    $course->update(['commercial_bar_enabled' => false]);
+    $this->get(conversionUrl($course))->assertOk()->assertDontSee('commercial-bar', false)->assertSeeText('Privacidade');
+});
+
+test('organized course form saves presentation and capture independently and retains custom texts', function (): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+    $editor = Livewire::test(EditCourse::class, ['record' => $course->id]);
+    $editor->assertFormFieldDoesNotExist('presentation_enabled')->assertFormFieldDoesNotExist('offers_visibility')
+        ->fillForm(['capture_enabled' => true, 'presentation_description' => 'Apresentação permanente', 'conversion_texts' => ['bar_headline' => 'Comece agora']])
+        ->call('save')->assertHasNoFormErrors();
+    $editor->fillForm(['capture_enabled' => false])->call('save')->assertHasNoFormErrors();
+    expect($course->fresh()->conversionText('bar_headline'))->toBe('Comece agora');
+    expect($course->fresh()->presentation_description)->toBe('Apresentação permanente');
+});
+
+test('capture footer does not depend on the commercial toggle and public certificates have no offer bar', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    $course->update(['status' => 'published', 'capture_enabled' => true, 'commercial_bar_enabled' => false]);
+    Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
+    $plan = Plan::factory()->for($course)->active()->create();
+    $image = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
+    $certificate = Certificate::factory()->for($course)->create(['status' => 'published', 'model_image_path' => $image, 'requirements' => 'Concluir o curso.']);
+    $plan->certificates()->attach($certificate, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    $this->get(conversionUrl($course))->assertOk()->assertSee('aria-label="Cadastro para liberar materiais"', false);
+    $course->update(['commercial_bar_enabled' => true]);
+    $this->get(conversionUrl($course, 'certificados'))->assertOk()->assertDontSee('aria-label="Oferta do curso"', false);
+});
+
+test('presentation footer uses navigation only when no conversion bar is visible', function (bool $capture, bool $commercial, bool $hasPlan, bool $registered, bool $showNavigation): void {
+    $course = Course::factory()->create(['status' => 'published', 'capture_enabled' => $capture, 'commercial_bar_enabled' => $commercial]);
+    Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
+    Content::factory()->for($course)->create(['type' => 'pdf', 'status' => 'draft']);
+    if ($hasPlan) {
+        Plan::factory()->for($course)->active()->create();
+    }
+    if ($registered) {
+        $registration = $this->postJson(route('public.registration.store', [$course->school->slug, $course->slug]), [
+            'name' => 'Visitante', 'whatsapp' => '11999999999', 'commercial_contact_allowed' => true,
+        ])->assertOk();
+        $cookie = app(CourseAccess::class)->cookieName($course);
+        $this->withCookie($cookie, $registration->getCookie($cookie)->getValue());
+    }
+    $response = $this->get(conversionUrl($course))->assertOk();
+    if ($showNavigation) {
+        $response->assertSee('aria-label="Seções do curso"', false)
+            ->assertSee('data-course-tab="aulas"', false)
+            ->assertSee(conversionUrl($course, 'aulas'))
+            ->assertDontSee('data-course-tab="apostilas"', false)
+            ->assertDontSee('data-course-tab="certificados"', false)
+            ->assertDontSee('aria-current="page"', false)
+            ->assertDontSee('commercial-bar', false);
+        if ($hasPlan) {
+            $response->assertSee('data-course-tab="planos"', false);
+        } else {
+            $response->assertDontSee('data-course-tab="planos"', false);
+        }
+    } else {
+        $response->assertDontSee('aria-label="Seções do curso"', false);
+    }
+})->with([
+    'both disabled' => [false, false, true, false, true],
+    'commercial enabled without plan' => [false, true, false, false, true],
+    'capture visible' => [true, false, true, false, false],
+    'commercial visible' => [false, true, true, false, false],
+    'registered without commercial' => [true, false, true, true, true],
+    'registered with commercial' => [true, true, true, true, false],
+]);
+
+test('presentation without available sections does not render an empty navigation', function (): void {
+    $course = Course::factory()->create(['status' => 'published', 'commercial_bar_enabled' => false]);
+    $this->get(conversionUrl($course))->assertOk()->assertDontSee('aria-label="Seções do curso"', false);
+});

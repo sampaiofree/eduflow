@@ -16,6 +16,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Facades\Gate;
@@ -83,19 +84,23 @@ class EditMaterial extends Page
     public function form(Schema $schema): Schema
     {
         return $schema->statePath('data')->components([
-            TextInput::make('title')->label('Título')->required()->maxLength(255),
-            Select::make('module_id')->label('Módulo')->placeholder('Sem módulo')
-                ->options(fn (): array => $this->getRecord()->modules()->where('type', 'pdf')->orderBy('sort_order')->pluck('title', 'id')->all())->searchable(),
-            Select::make('access_level')->label('Nível de acesso')->options(Content::LEVELS)->default('paid')->required()->live(),
-            Select::make('plan_ids')->label('Planos que liberam esta apostila')->multiple()->searchable()
-                ->options(fn (): array => $this->getRecord()->plans()->orderBy('name')->pluck('name', 'id')->all())
-                ->visible(fn (Get $get): bool => $get('access_level') === 'paid'),
-            Select::make('status')->label('Status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
-            Hidden::make('material_format')->default('images'),
-            Checkbox::make('confirmFormatChange')->label('Confirmo a substituição do conteúdo atual da apostila.')
-                ->visible(fn (Get $get): bool => $this->originalFormat !== null && $get('material_format') !== $this->originalFormat)
-                ->accepted(),
-            Textarea::make('description')->label('Descrição (opcional)')->maxLength(10000)->columnSpanFull(),
+            Section::make('Identificação')->schema([
+                TextInput::make('title')->label('Título')->required()->maxLength(255),
+                Select::make('module_id')->label('Módulo')->placeholder('Sem módulo')
+                    ->options(fn (): array => $this->getRecord()->modules()->where('type', 'pdf')->orderBy('sort_order')->pluck('title', 'id')->all())->searchable(),
+            ])->columns(2)->columnSpanFull(),
+            Section::make('Acesso e publicação')->schema([
+                Select::make('access_level')->label('Nível de acesso')->options(Content::LEVELS)->default('paid')->required()->live(),
+                Select::make('plan_ids')->label('Planos que liberam esta apostila')->multiple()->searchable()
+                    ->options(fn (): array => $this->getRecord()->plans()->orderBy('name')->pluck('name', 'id')->all())
+                    ->visible(fn (Get $get): bool => $get('access_level') === 'paid'),
+                Select::make('status')->label('Status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
+                Hidden::make('material_format')->default('images'),
+                Checkbox::make('confirmFormatChange')->label('Confirmo a substituição do conteúdo atual da apostila.')
+                    ->visible(fn (Get $get): bool => $this->originalFormat !== null && $get('material_format') !== $this->originalFormat)
+                    ->accepted(),
+                Textarea::make('description')->label('Descrição (opcional)')->maxLength(10000)->columnSpanFull(),
+            ])->columns(2)->columnSpanFull(),
         ])->columns(2);
     }
 

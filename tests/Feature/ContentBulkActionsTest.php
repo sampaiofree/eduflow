@@ -103,7 +103,7 @@ test('bulk deletion requires confirmation and deletes only the selected contents
     'apostilas' => [PdfsRelationManager::class, 'pdf'],
 ]);
 
-test('bulk deletion rolls back previous deletions when the course would lose required registration content', function (): void {
+test('bulk deletion can remove registered contents when an active plan keeps the presentation publishable', function (): void {
     [$course] = managedCourse();
     setAdminPanel();
     $draft = Content::factory()->for($course)->create(['type' => 'video']);
@@ -115,11 +115,11 @@ test('bulk deletion rolls back previous deletions when the course would lose req
     Livewire::test(VideosRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
         ->selectTableRecords([$draft->id, $registered->id])
         ->callAction(TestAction::make('delete')->table()->bulk())
-        ->assertNotified('Confira os dados antes de continuar');
+        ->assertHasNoActionErrors();
 
-    $this->assertModelExists($draft);
-    $this->assertModelExists($registered);
-    $this->assertDatabaseHas('content_plan', ['content_id' => $draft->id, 'plan_id' => $plan->id]);
+    $this->assertModelMissing($draft);
+    $this->assertModelMissing($registered);
+    $this->assertDatabaseMissing('content_plan', ['content_id' => $draft->id, 'plan_id' => $plan->id]);
 });
 
 test('publication bulk actions remain available in the shared menu', function (): void {

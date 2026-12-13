@@ -222,7 +222,7 @@ class PublicAssetController extends Controller
         }
         if ($kind === 'testimonial') {
             $testimonial = $course->presentation_testimonials[$id] ?? [];
-            abort_unless($preview || ($course->presentation_enabled && ($testimonial['authorized'] ?? false)), 404, '', self::RESPONSE_HEADERS);
+            abort_unless($preview || ($testimonial['authorized'] ?? false), 404, '', self::RESPONSE_HEADERS);
             $path = $testimonial['photo'] ?? null;
         }
         $prefix = $kind === 'logo' ? $this->files->prefix($course->school) : $this->files->prefix($course);

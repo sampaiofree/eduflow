@@ -148,12 +148,12 @@ class Course extends Model
 
     public function acceptsRegistration(): bool
     {
-        return $this->capture_enabled || $this->presentation_enabled;
+        return $this->capture_enabled;
     }
 
     public function presentationConfiguration(): string
     {
-        return $this->presentation_enabled ? 'vitrine.shared' : 'off';
+        return 'vitrine.shared';
     }
 
     /** @return array{title: string, description: string} */

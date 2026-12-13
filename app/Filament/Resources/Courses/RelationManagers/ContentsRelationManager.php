@@ -24,6 +24,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\View as SchemaView;
 use Filament\Schemas\Components\Wizard\Step;
@@ -62,15 +63,21 @@ abstract class ContentsRelationManager extends RelationManager
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('title')->label('Título')->required()->maxLength(255),
-            Select::make('module_id')->label('Módulo')->placeholder('Sem módulo')->options(fn (): array => $this->getOwnerRecord()->modules()->where('type', $this->contentType)->orderBy('sort_order')->pluck('title', 'id')->all())->searchable(),
-            Select::make('access_level')->label('Nível de acesso')->options(Content::LEVELS)->default('paid')->required()->live(),
-            Select::make('plan_ids')->label('Planos que liberam este conteúdo')->multiple()->searchable()
-                ->options(fn (): array => $this->getOwnerRecord()->plans()->orderBy('name')->pluck('name', 'id')->all())
-                ->visible(fn (Get $get): bool => $get('access_level') === 'paid'),
-            Select::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
-            TextInput::make('video_url')->label('URL do YouTube ou Vimeo')->rules(['nullable', 'url:https'])->visible(fn (): bool => $this->contentType === 'video')->required(fn (Get $get): bool => $this->contentType === 'video' && $get('access_level') !== 'paid' && $get('status') === 'published'),
-            Textarea::make('description')->label('Descrição (opcional)')->maxLength(10000)->columnSpanFull(),
+            Section::make('Identificação')->schema([
+                TextInput::make('title')->label('Título')->required()->maxLength(255),
+                Select::make('module_id')->label('Módulo')->placeholder('Sem módulo')->options(fn (): array => $this->getOwnerRecord()->modules()->where('type', $this->contentType)->orderBy('sort_order')->pluck('title', 'id')->all())->searchable(),
+            ])->columns(2)->columnSpanFull(),
+            Section::make('Acesso e publicação')->schema([
+                Select::make('access_level')->label('Nível de acesso')->options(Content::LEVELS)->default('paid')->required()->live(),
+                Select::make('plan_ids')->label('Planos que liberam este conteúdo')->multiple()->searchable()
+                    ->options(fn (): array => $this->getOwnerRecord()->plans()->orderBy('name')->pluck('name', 'id')->all())
+                    ->visible(fn (Get $get): bool => $get('access_level') === 'paid'),
+                Select::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
+            ])->columns(2)->columnSpanFull(),
+            Section::make('Conteúdo')->schema([
+                TextInput::make('video_url')->label('URL do YouTube ou Vimeo')->rules(['nullable', 'url:https'])->visible(fn (): bool => $this->contentType === 'video')->required(fn (Get $get): bool => $this->contentType === 'video' && $get('access_level') !== 'paid' && $get('status') === 'published'),
+                Textarea::make('description')->label('Descrição (opcional)')->maxLength(10000)->columnSpanFull(),
+            ])->columns(2)->columnSpanFull(),
         ]);
     }
 

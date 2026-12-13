@@ -46,7 +46,7 @@ test('the showcase ignores legacy registration displays while rendering publishe
         ->assertSee('data-presentation="vitrine"', false)
         ->assertSeeText('Apresentação específica da formação.')
         ->assertDontSee('courseDescription(true)', false)
-        ->assertSee('data-inline="no"', false)
+        ->assertDontSee('data-inline="no"', false)
         ->assertDontSee('Continuar sem cadastro')->assertSee('Organize documentos profissionais')
         ->assertDontSee($video->title)->assertDontSee($certificate->title)->assertDontSee('Aula rascunho')->assertDontSee('bottom-navigation')
         ->assertSee('aria-label="Oferta do curso"', false)
@@ -154,7 +154,7 @@ test('legacy mandatory registration leaves public lessons and checkout accessibl
     $this->get(showcaseUrl($course))->assertOk();
 
     $other = Course::factory()->for($course->school)->create([
-        'status' => 'published', 'presentation_enabled' => true, 'registration_required' => true,
+        'status' => 'published', 'presentation_enabled' => true, 'registration_required' => true, 'capture_enabled' => true,
     ]);
     $otherLesson = Content::factory()->for($other)->freeVideo()->create(['access_level' => 'registered']);
     $this->withCookie(app(CourseAccess::class)->cookieName($other), $token->getValue())
@@ -164,7 +164,7 @@ test('legacy mandatory registration leaves public lessons and checkout accessibl
 });
 
 test('an optional showcase leaves public videos open and requests registration for conditioned lessons', function (): void {
-    $course = Course::factory()->create(['status' => 'published', 'presentation_enabled' => true]);
+    $course = Course::factory()->create(['status' => 'published', 'presentation_enabled' => true, 'capture_enabled' => true]);
     $public = Content::factory()->for($course)->freeVideo()->create();
     $restricted = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
     $this->get(showcaseUrl($course, ['tab' => 'aulas', 'content' => $public->id]))
@@ -186,7 +186,7 @@ test('the editor preserves showcase fields and the preview simulates registratio
         'presentation_video_url' => 'https://youtu.be/dQw4w9WgXcQ',
     ])->call('save')->assertHasNoFormErrors();
     $this->get(route('preview.course', $course))->assertOk()->assertSee('Formação prática')
-        ->assertSee('name="whatsapp"', false)->assertSee('disabled', false)->assertDontSee('data-course-tracking', false)
+        ->assertDontSee('name="whatsapp"', false)->assertDontSee('data-course-tracking', false)
         ->assertDontSee(['id="conteudo"', 'id="certificacoes"', 'id="planos"', 'data-presentation-nav'], false)
         ->assertDontSee('bottom-navigation', false)->assertSee('aria-label="Oferta do curso"', false);
     $course->update(['capture_enabled' => true, 'offers_visibility' => 'after_register']);
@@ -204,7 +204,7 @@ test('the editor preserves showcase fields and the preview simulates registratio
 test('registered materials protect the reader and page endpoint while retaining the public media implementation', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
-    $course->update(['status' => 'published', 'presentation_enabled' => true, 'registration_required' => true]);
+    $course->update(['status' => 'published', 'presentation_enabled' => true, 'capture_enabled' => true, 'registration_required' => true]);
     $course->school->storageSetting()->update(['public_url' => 'https://media.example.test']);
     $booklet = Content::factory()->for($course)->freeVisual()->create(['access_level' => 'registered']);
     $page = $booklet->pages()->sole();

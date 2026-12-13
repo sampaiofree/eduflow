@@ -67,7 +67,7 @@ class PublicCourseController extends Controller
         $access = app(CourseAccess::class);
         $registered = $preview ? $request->query('acesso') === 'registrado' : $registered;
         $memberStudy = $memberPlanIds !== [];
-        $presentation = ! $memberStudy && $course->presentation_enabled && ($tab === null || $tab === 'apresentacao');
+        $presentation = ! $memberStudy && ($tab === null || $tab === 'apresentacao');
         abort_if($tab === 'apresentacao' && ! $presentation, 404);
         abort_if(in_array($tab, ['apresentacao', 'estudar'], true) && $content !== null, 404);
         $offers = $access->offers($course, $registered);
@@ -125,7 +125,7 @@ class PublicCourseController extends Controller
             ? $item->material_format !== 'images' || ! $item->pages_exists
             : ! app(VideoUrl::class)->embed($item->video_url);
         $unavailableItem = false;
-        $registrationBar = $showRegistration && $data['contents']->contains(fn ($content) => $content->access_level === 'registered' && ($content->type !== 'pdf' || $content->material_format === 'images')) && ! $data['barPlan'];
+        $registrationBar = $showRegistration && $data['contents']->contains(fn ($content) => $content->access_level === 'registered' && ($content->type !== 'pdf' || $content->material_format === 'images'));
         $materialAvailable = fn ($content): bool => ($preview && $content->access_level === 'paid' && ! $materialUnavailable($content)) || $access->material($content, $course, $registered, $paidContentIds);
         if ($presentation) {
             $tab = 'apresentacao';

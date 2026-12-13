@@ -20,7 +20,7 @@
 @php
     $trackingConfiguration = $preview ? [] : [
         "school" => $school->id, "allowed" => $trackingAllowed, "tab" => $tab, "item" => $item?->id,
-        "presentationEnabled" => $course->presentation_enabled, "configurationToken" => app(\App\Services\CourseTracking::class)->configurationToken($course), "media" => $item?->type, "events" => route("public.tracking.store", [$school->slug, $course->slug]),
+        "presentationEnabled" => true, "configurationToken" => app(\App\Services\CourseTracking::class)->configurationToken($course), "media" => $item?->type, "events" => route("public.tracking.store", [$school->slug, $course->slug]),
         "challenge" => route("public.tracking.challenge", [$school->slug, $course->slug]),
         "preference" => route("public.tracking.preference", [$school->slug, $course->slug]),
     ];
@@ -42,9 +42,7 @@
                     <a class="preview-option" href="{{ $url($presentation ? 'apresentacao' : (array_key_first($tabs) ?? 'apostilas'), null, ['acesso' => 'visitante']) }}" @if(!$registered) aria-current="true" @endif>Antes do cadastro</a>
                     <a class="preview-option" href="{{ $url($presentation ? 'apresentacao' : (array_key_first($tabs) ?? 'apostilas'), null, ['acesso' => 'registrado']) }}" @if($registered) aria-current="true" @endif>Após cadastro</a>
                 @endif
-                @if($course->presentation_enabled)
-                    <a class="preview-option" href="{{ $url($presentation ? 'estudar' : 'apresentacao') }}">{{ $presentation ? 'Ambiente de estudos' : 'Apresentação' }}</a>
-                @endif
+                <a class="preview-option" href="{{ $url($presentation ? 'estudar' : 'apresentacao') }}">{{ $presentation ? 'Ambiente de estudos' : 'Apresentação' }}</a>
                 <a class="preview-option" href="{{ route('filament.admin.resources.courses.edit', ['record' => $course]) }}">Voltar ao editor</a>
             </div>
         </div>
@@ -188,7 +186,7 @@
     @if($tab === 'planos')
         @include('public.plan-footer')
     @endif
-    @if(!$memberStudy && $course->presentation_enabled && $tab !== 'planos')
+    @if(!$memberStudy && $tab !== 'planos')
         <a href="{{ $url('apresentacao') }}" class="mt-6 inline-block text-sm font-semibold text-brand-ink underline">Ver apresentação do curso</a>
     @endif
     @include('public.course-legal-footer')
@@ -200,7 +198,7 @@
     @if($memberStudy || $tab !== 'certificados')
         @include('public.course-bar')
     @endif
-    @if(!$presentation && !$item && $navigationTabs)
+    @if(!$item && $navigationTabs && (!$presentation || (!$registrationBar && !$barPlan)))
         @php($navigationIcons = ['apostilas' => 'book-open', 'aulas' => 'circle-play', 'certificados' => 'award', 'planos' => 'layers'])
         <nav class="bottom-navigation" aria-label="Seções do curso">
             <div class="page-width grid" style="grid-template-columns: repeat({{ count($navigationTabs) }}, minmax(0,1fr));">

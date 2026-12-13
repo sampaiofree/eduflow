@@ -21,6 +21,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\IconColumn;
@@ -42,34 +43,42 @@ class PlansRelationManager extends RelationManager
     public function form(Schema $schema): Schema
     {
         return $schema->components([
-            Toggle::make('upsell_enabled')->label('Ativar upsell pré-checkout')->default(false)->live(),
-            Select::make('upsell_plan_id')->live()->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Plano sugerido')->nullable()->options(fn (?Plan $record): array => $this->getOwnerRecord()->plans()->where('status', 'active')->when($record, fn ($query) => $query->whereKeyNot($record->id)->where('price_cents', '>', $record->price_cents))->get()->mapWithKeys(fn (Plan $plan): array => [$plan->id => $plan->name.' — '.$plan->formattedPrice()])->all())->helperText('Benefícios e certificados vêm automaticamente do plano sugerido. Confira as condições comerciais.'),
-            TextEntry::make('upsell_difference')->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Diferença de preço')->state(function (Get $get): string {
-                $target = $this->getOwnerRecord()->plans()->find($get('upsell_plan_id'));
-                $parts = explode('.', str_replace(',', '.', (string) $get('price_cents')));
-                $price = (int) ($parts[0] ?? 0) * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
+            Section::make('Identificação e preço')->schema([
+                TextInput::make('name')->label('Nome')->required()->maxLength(255),
+                TextInput::make('subtitle')->label('Descrição curta')->maxLength(255),
+                TextInput::make('price_cents')->live(onBlur: true)->label('Preço em reais')->prefix('R$')->required()->inputMode('decimal')->formatStateUsing(fn ($state): ?string => $state === null ? null : intdiv((int) $state, 100).','.str_pad((string) ((int) $state % 100), 2, '0', STR_PAD_LEFT))->rules(['regex:/^[0-9]+(?:[.,][0-9]{1,2})?$/'])->dehydrateStateUsing(function ($state): int {
+                    $parts = explode('.', str_replace(',', '.', (string) $state));
 
-                return $target ? 'R$ '.number_format(($target->price_cents - $price) / 100, 2, ',', '.') : '—';
-            }),
-            TextInput::make('name')->label('Nome')->required()->maxLength(255),
-            TextInput::make('subtitle')->label('Descrição curta')->maxLength(255),
-            TextInput::make('price_cents')->live(onBlur: true)->label('Preço em reais')->prefix('R$')->required()->inputMode('decimal')->formatStateUsing(fn ($state): ?string => $state === null ? null : intdiv((int) $state, 100).','.str_pad((string) ((int) $state % 100), 2, '0', STR_PAD_LEFT))->rules(['regex:/^[0-9]+(?:[.,][0-9]{1,2})?$/'])->dehydrateStateUsing(function ($state): int {
-                $parts = explode('.', str_replace(',', '.', (string) $state));
-
-                return (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
-            }),
-            Select::make('status')->options(['inactive' => 'Inativo', 'active' => 'Ativo'])->default('inactive')->required(),
-            Repeater::make('benefits')->label('Benefícios')->simple(TextInput::make('benefit')->required()->maxLength(500))->reorderableWithButtons()->defaultItems(0)->columnSpanFull(),
-            Select::make('certificate_ids')->label('Certificados incluídos')->options(fn (): array => $this->getOwnerRecord()->certificates()->orderBy('sort_order')->get()->mapWithKeys(fn ($c): array => [$c->id => $c->title.' — '.$c->hours.'h'])->all())->multiple()->searchable()->default([])->live()
-                ->helperText(function (Get $get): ?string {
-                    $count = $this->getOwnerRecord()->certificates()->where('template_mode', 'school_default')->whereIn('id', $get('certificate_ids') ?? [])->count();
-
-                    return $count > 1 ? 'Os certificados no padrão da escola compartilham a grade integral das videoaulas deste plano. Use personalizados para grades individuais.' : null;
+                    return (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
                 }),
-            TextInput::make('button_text')->label('Texto do botão')->default('Escolher plano')->required()->maxLength(100),
-            TextInput::make('checkout_url')->label('Link HTTPS do checkout')->helperText('Obrigatório para ativar o plano. Confira o preço e a entrega na plataforma externa.')->rules(['nullable', 'url:https'])->maxLength(2048)->columnSpanFull(),
-            Textarea::make('delivery_info')->label('Plataforma de entrega e condições comerciais')->maxLength(10000)->columnSpanFull(),
-            TextInput::make('highlight_text')->label('Texto de destaque quando recomendado')->default('Recomendado')->required()->maxLength(100),
+                Select::make('status')->options(['inactive' => 'Inativo', 'active' => 'Ativo'])->default('inactive')->required(),
+            ])->columns(2)->columnSpanFull(),
+            Section::make('Benefícios e certificados')->schema([
+                Repeater::make('benefits')->label('Benefícios')->simple(TextInput::make('benefit')->required()->maxLength(500))->reorderableWithButtons()->defaultItems(0)->columnSpanFull(),
+                Select::make('certificate_ids')->label('Certificados incluídos')->options(fn (): array => $this->getOwnerRecord()->certificates()->orderBy('sort_order')->get()->mapWithKeys(fn ($c): array => [$c->id => $c->title.' — '.$c->hours.'h'])->all())->multiple()->searchable()->default([])->live()
+                    ->helperText(function (Get $get): ?string {
+                        $count = $this->getOwnerRecord()->certificates()->where('template_mode', 'school_default')->whereIn('id', $get('certificate_ids') ?? [])->count();
+
+                        return $count > 1 ? 'Os certificados no padrão da escola compartilham a grade integral das videoaulas deste plano. Use personalizados para grades individuais.' : null;
+                    }),
+            ])->columns(2)->columnSpanFull(),
+            Section::make('Checkout e entrega')->schema([
+                TextInput::make('button_text')->label('Texto do botão')->default('Escolher plano')->required()->maxLength(100),
+                TextInput::make('checkout_url')->label('Link HTTPS do checkout')->helperText('Obrigatório para ativar o plano. Confira o preço e a entrega na plataforma externa.')->rules(['nullable', 'url:https'])->maxLength(2048)->columnSpanFull(),
+                Textarea::make('delivery_info')->label('Plataforma de entrega e condições comerciais')->maxLength(10000)->columnSpanFull(),
+                TextInput::make('highlight_text')->label('Texto de destaque quando recomendado')->default('Recomendado')->required()->maxLength(100),
+            ])->columns(2)->columnSpanFull(),
+            Section::make('Upsell')->collapsed()->schema([
+                Toggle::make('upsell_enabled')->label('Ativar upsell pré-checkout')->default(false)->live(),
+                Select::make('upsell_plan_id')->live()->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Plano sugerido')->nullable()->options(fn (?Plan $record): array => $this->getOwnerRecord()->plans()->where('status', 'active')->when($record, fn ($query) => $query->whereKeyNot($record->id)->where('price_cents', '>', $record->price_cents))->get()->mapWithKeys(fn (Plan $plan): array => [$plan->id => $plan->name.' — '.$plan->formattedPrice()])->all())->helperText('Benefícios e certificados vêm automaticamente do plano sugerido. Confira as condições comerciais.'),
+                TextEntry::make('upsell_difference')->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Diferença de preço')->state(function (Get $get): string {
+                    $target = $this->getOwnerRecord()->plans()->find($get('upsell_plan_id'));
+                    $parts = explode('.', str_replace(',', '.', (string) $get('price_cents')));
+                    $price = (int) ($parts[0] ?? 0) * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
+
+                    return $target ? 'R$ '.number_format(($target->price_cents - $price) / 100, 2, ',', '.') : '—';
+                }),
+            ])->columns(2)->columnSpanFull(),
         ]);
     }
 

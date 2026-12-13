@@ -95,7 +95,7 @@ test('a published workbook without pages cannot become free through the bulk act
     expect($content->fresh()->access_level)->toBe('paid');
 });
 
-test('the bulk access action respects the registration requirement of a published course', function (): void {
+test('bulk access changes can remove the last registered lesson from a published presentation', function (): void {
     [$course] = managedCourse();
     setAdminPanel();
     $content = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
@@ -103,9 +103,9 @@ test('the bulk access action respects the registration requirement of a publishe
 
     Livewire::test(VideosRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
         ->selectTableRecords([$content->id])->callAction(TestAction::make('changeAccessLevel')->table()->bulk(), ['access_level' => 'public'])
-        ->assertNotified('Confira os dados antes de continuar');
+        ->assertHasNoActionErrors();
 
-    expect($content->fresh()->access_level)->toBe('registered');
+    expect($content->fresh()->access_level)->toBe('public');
 });
 
 test('a published course without a plan cannot turn its free contents into paid contents in bulk', function (): void {
