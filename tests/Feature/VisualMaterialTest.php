@@ -56,7 +56,7 @@ test('a registered reader uses direct public image URLs when a domain is configu
     $url = route('public.course', [$course->school->slug, $course->slug, 'apostilas', $material->id]);
 
     $this->get($url)->assertOk()->assertDontSee($page->image_path, false);
-    $registration = $this->postJson(route('public.registration.store', [$course->school->slug, $course->slug]), ['name' => 'Visitante', 'whatsapp' => '(62) 9577-2922']);
+    $registration = $this->postJson(route('public.registration.store', [$course->school->slug, $course->slug]), ['name' => 'Visitante', 'whatsapp' => '(62) 9577-2922', 'commercial_contact_allowed' => true]);
     $registration->assertOk();
     $cookie = 'eduflow_access_'.$course->school_id;
     $this->withCookie($cookie, $registration->getCookie($cookie)->getValue());
@@ -322,7 +322,7 @@ test('a private page uses school registration and an authorized preview without 
     $this->get($reader.'?fragmento=barra')->assertNotFound();
 
     $this->get(visualPageUrl($otherCourse, $material, $page, ['tamanho' => 'leitura']))->assertNotFound();
-    $registration = $this->postJson(route('public.registration.store', $publicBase), ['name' => 'Visitante', 'whatsapp' => '(62) 9577-2922']);
+    $registration = $this->postJson(route('public.registration.store', $publicBase), ['name' => 'Visitante', 'whatsapp' => '(62) 9577-2922', 'commercial_contact_allowed' => true]);
     $registration->assertOk()->assertJsonPath('unlocked.pdf', 1);
     $name = 'eduflow_access_'.$course->school_id;
     $this->withCookie($name, $registration->getCookie($name)->getValue());

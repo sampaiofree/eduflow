@@ -60,7 +60,7 @@
                             @endforeach
                         </div>
                     @else
-                        <button type="button" class="button-primary min-h-12 w-full" data-register>Cadastre-se para ver os planos</button>
+                        <button type="button" class="button-primary min-h-12 w-full" data-register>Cadastre-se para gerar seu certificado</button>
                     @endif
                     @if(filled($certificate->requirements))
                         <div class="text-sm leading-relaxed"><h3 class="font-bold">Requisitos para obtenção</h3><p class="mt-1 whitespace-pre-line text-slate-600">{{ $certificate->requirements }}</p></div>

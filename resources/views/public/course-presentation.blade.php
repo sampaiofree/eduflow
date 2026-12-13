@@ -58,6 +58,27 @@
             </section>
         @endif
 
+        @if(isset($tabs['aulas']) || isset($tabs['apostilas']))
+            <section class="grid gap-4" aria-labelledby="study-shortcuts-title">
+                <h2 id="study-shortcuts-title" class="text-2xl font-bold">Explore o conteúdo do curso</h2>
+                <div class="grid grid-cols-1 gap-4 sm:auto-cols-fr sm:grid-flow-col">
+                    @foreach(['aulas' => ['video', 'circle-play', 'Aulas', 'aula', 'aulas'], 'apostilas' => ['pdf', 'book-open', 'Apostilas', 'apostila', 'apostilas']] as $studyTab => [$type, $icon, $label, $singular, $plural])
+                        @if(isset($tabs[$studyTab]))
+                            @php($total = $contents->where('type', $type)->count())
+                            <a href="{{ $url($studyTab) }}" class="group flex items-start gap-4 rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-brand focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+                                <span class="grid size-12 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand-ink"><i data-lucide="{{ $icon }}" class="size-6" aria-hidden="true"></i></span>
+                                <div class="grid min-w-0 gap-2">
+                                    <h3 class="text-lg font-bold">{{ $label }}</h3>
+                                    <p class="text-sm text-slate-600">{{ $total }} {{ $total === 1 ? $singular : $plural }} no curso</p>
+                                    <span class="flex items-center gap-2 text-sm font-bold text-brand-ink group-hover:underline">Ver {{ $plural }} <i data-lucide="arrow-right" class="size-4" aria-hidden="true"></i></span>
+                                </div>
+                            </a>
+                        @endif
+                    @endforeach
+                </div>
+            </section>
+        @endif
+
         @if($school->faq)
             <section class="grid gap-3" aria-labelledby="faq-title">
                 <h2 id="faq-title" class="text-2xl font-bold">Perguntas frequentes</h2>

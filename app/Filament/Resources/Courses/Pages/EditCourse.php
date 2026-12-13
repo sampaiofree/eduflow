@@ -4,19 +4,15 @@ namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Courses\CourseResource;
-use App\Models\Course;
 use App\Services\CourseDuplication;
 use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
 use Filament\Actions\Action;
-use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Components\Attributes\Unexposed;
-use Filament\Support\Enums\IconPosition;
-use Filament\Support\Icons\Heroicon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
 
@@ -53,19 +49,6 @@ class EditCourse extends EditRecord
 
     protected function getHeaderActions(): array
     {
-        $publicPageActions = [];
-        foreach (Course::HOME_VARIANTS as $variant => $label) {
-            $publicPageActions[] = Action::make('public-'.$variant)
-                ->label($label)
-                ->url(fn (): string => route('public.course', [
-                    'school' => $this->record->school->slug,
-                    'course' => $this->record->slug,
-                    'tab' => $this->record->presentation_enabled ? 'estudar' : null,
-                    'inicio' => $variant,
-                ]))
-                ->openUrlInNewTab();
-        }
-
         return [
             Action::make('preview')->label('Prévia')->color('gray')->outlined()->url(fn (): string => route('preview.course', $this->record))->openUrlInNewTab(),
             Action::make('copyPublicLink')->label('Copiar link público')
@@ -74,13 +57,7 @@ class EditCourse extends EditRecord
                 ->fillForm(fn (): array => ['url' => route('public.course', [$this->record->school->slug, $this->record->slug])])
                 ->schema([TextInput::make('url')->label('Link público')->readOnly()->copyable()])
                 ->modalSubmitAction(false)->modalCancelActionLabel('Fechar'),
-            ActionGroup::make($publicPageActions)
-                ->label('Abrir página')
-                ->icon(Heroicon::ChevronDown)
-                ->iconPosition(IconPosition::After)
-                ->button()
-                ->color('gray')->outlined()
-                ->visible(fn (): bool => $this->record->status === 'published'),
+            Action::make('public')->label('Abrir página')->color('gray')->outlined()->url(fn (): string => route('public.course', ['school' => $this->record->school->slug, 'course' => $this->record->slug, 'tab' => $this->record->presentation_enabled ? 'estudar' : null]))->openUrlInNewTab()->visible(fn (): bool => $this->record->status === 'published'),
             Action::make('publish')->label('Publicar')->color('primary')->requiresConfirmation()->visible(fn (): bool => $this->record->status !== 'published')->action(function (): void {
                 app(CoursePublishing::class)->publish($this->record);
                 $this->record->refresh();

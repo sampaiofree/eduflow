@@ -45,15 +45,6 @@
                 @if($course->presentation_enabled)
                     <a class="preview-option" href="{{ $url($presentation ? 'estudar' : 'apresentacao') }}">{{ $presentation ? 'Ambiente de estudos' : 'Apresentação' }}</a>
                 @endif
-                @php($previewHomeTab = $item || $isOfferTab ? array_key_first(array_diff_key($tabs, ['planos' => true])) : $tab)
-                @if($previewHomeTab)
-                    @foreach(\App\Models\Course::HOME_VARIANTS as $variant => $label)
-                        <a class="preview-option" href="{{ $url($previewHomeTab, null, ['inicio' => $variant]) }}" @if(!$item && $tab === $previewHomeTab && $homeVariant === $variant) aria-current="true" @endif>Início {{ mb_strtolower($label) }}</a>
-                    @endforeach
-                @endif
-                @foreach(\App\Models\Course::PLAN_VARIANTS as $variant => $label)
-                    <a class="preview-option" href="{{ $url('planos', null, ['planos' => $variant] + ($selectedCertificate ? ['certificado' => $selectedCertificate->id] : [])) }}" @if($tab === 'planos' && $planVariant === $variant) aria-current="true" @endif>Planos {{ mb_strtolower($label) }}</a>
-                @endforeach
                 <a class="preview-option" href="{{ route('filament.admin.resources.courses.edit', ['record' => $course]) }}">Voltar ao editor</a>
             </div>
         </div>

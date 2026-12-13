@@ -49,14 +49,14 @@ test('capture hides offers and protected pages until registration and remembers 
         ->assertSee($checkout)->assertDontSee('data-course-tab="planos"', false);
     $this->get($checkout)->assertRedirect($plan->checkout_url);
     $registration = captureRoute($course, 'registration.store');
-    $this->postJson($registration, ['name' => 'Visitante', 'whatsapp' => '0000'])->assertUnprocessable()->assertJsonValidationErrors('whatsapp');
-    $this->postJson($registration, ['name' => 'Visitante', 'whatsapp' => '(62) 999577-2922'])->assertUnprocessable()->assertJsonValidationErrors('whatsapp');
-    $response = $this->postJson($registration, ['name' => 'Primeira pessoa', 'whatsapp' => '(62) 9577-2922'])
+    $this->postJson($registration, ['name' => 'Visitante', 'whatsapp' => '0000', 'commercial_contact_allowed' => true])->assertUnprocessable()->assertJsonValidationErrors('whatsapp');
+    $this->postJson($registration, ['name' => 'Visitante', 'whatsapp' => '(62) 999577-2922', 'commercial_contact_allowed' => true])->assertUnprocessable()->assertJsonValidationErrors('whatsapp');
+    $response = $this->postJson($registration, ['name' => 'Primeira pessoa', 'whatsapp' => '(62) 9577-2922', 'commercial_contact_allowed' => true])
         ->assertOk()->assertJsonPath('unlocked.pdf', 2)->assertJsonPath('unlocked.video', 0);
     $duplicate = $this->postJson($registration, ['name' => 'Outro nome', 'whatsapp' => '+55 62 9577-2922', 'commercial_contact_allowed' => true])->assertOk();
     expect($duplicate->json())->toBe($response->json());
     $this->assertDatabaseCount('leads', 1);
-    $this->assertDatabaseHas('leads', ['name' => 'Primeira pessoa', 'whatsapp_normalized' => '556295772922', 'commercial_contact_allowed' => false]);
+    $this->assertDatabaseHas('leads', ['name' => 'Primeira pessoa', 'whatsapp_normalized' => '556295772922', 'commercial_contact_allowed' => true]);
 
     $cookieName = 'eduflow_access_'.$course->school_id;
     $cookie = $response->getCookie($cookieName);
@@ -152,7 +152,7 @@ test('tracking waits for the configured choice and Meta receives only new lead j
     $this->postJson(captureRoute($course, 'tracking.store'), $event)->assertNoContent();
     $this->postJson(captureRoute($course, 'tracking.store'), $event)->assertNoContent();
     $this->assertDatabaseCount('analytics_events', 1);
-    $request = ['name' => 'Visitante', 'whatsapp' => '11999999999', 'session' => $event['session']];
+    $request = ['name' => 'Visitante', 'whatsapp' => '11999999999', 'commercial_contact_allowed' => true, 'session' => $event['session']];
     $this->postJson(captureRoute($course, 'registration.store'), $request)->assertOk();
     $this->postJson(captureRoute($course, 'registration.store'), $request)->assertOk();
     Queue::assertPushed(SendMetaLead::class, 1);
@@ -193,7 +193,7 @@ test('campaign links survive the pending tracking choice and attribution respect
         'session' => $session, 'event_id' => (string) Str::uuid(), 'event_type' => 'page_view',
     ])->assertNoContent();
     $registration = $this->postJson(captureRoute($course, 'registration.store'), $campaign + [
-        'name' => 'Visitante de teste', 'whatsapp' => '+1 202 555 0114', 'session' => $session,
+        'name' => 'Visitante de teste', 'whatsapp' => '+1 202 555 0114', 'commercial_contact_allowed' => true, 'session' => $session,
     ])->assertOk()->assertJsonPath('unlocked.pdf', 0)->assertJsonPath('unlocked.video', 1);
     expect(Lead::sole()->attribution)->toBe($trackingAllowed ? $campaign : []);
     $this->assertDatabaseCount('analytics_events', $trackingAllowed ? 2 : 0);
@@ -309,3 +309,19 @@ test('an optional registration bar headline is saved, escaped and removable', fu
         $this->get($url)->assertOk()->assertSee('Liberar materiais')->assertDontSee(e($headline), false);
     }
 });
+
+test('registration rejects missing or declined WhatsApp authorization', function (array $authorization): void {
+    $course = Course::factory()->create(['status' => 'published', 'capture_enabled' => true]);
+
+    $this->postJson(captureRoute($course, 'registration.store'), [
+        'name' => 'Visitante', 'whatsapp' => '11999999999',
+    ] + $authorization)->assertUnprocessable()
+        ->assertJsonPath('errors.commercial_contact_allowed.0', 'Autorize a escola a enviar ofertas pelo WhatsApp para se inscrever.');
+
+    $this->assertDatabaseCount('leads', 0);
+    $this->assertDatabaseCount('lead_access_tokens', 0);
+    $this->assertDatabaseCount('analytics_events', 0);
+})->with([
+    'missing' => [[]],
+    'declined' => [['commercial_contact_allowed' => false]],
+]);

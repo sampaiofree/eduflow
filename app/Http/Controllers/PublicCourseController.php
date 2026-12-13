@@ -76,21 +76,11 @@ class PublicCourseController extends Controller
         $trackingAllowed = ! $memberStudy && ! $preview && $tracking->allowed($request, $course);
         $trackingNotice = ! $memberStudy && ! $preview && $tracking->noticeVisible($request, $course);
         $registrationTarget = null;
-        $requestedHomeVariant = $request->query('inicio');
-        $explicitHomeVariant = in_array($requestedHomeVariant, array_keys(Course::HOME_VARIANTS), true) ? $requestedHomeVariant : null;
-        $homeVariant = $explicitHomeVariant ?? $course->default_home_variant ?? $course->school->default_home_variant;
-        $planVariant = $course->default_plan_variant ?? $course->school->default_plan_variant;
-
-        $variants = $explicitHomeVariant === null ? [] : ['inicio' => $explicitHomeVariant];
-        if ($preview) {
-            $requestedPlanVariant = $request->query('planos');
-            if (in_array($requestedPlanVariant, array_keys(Course::PLAN_VARIANTS), true)) {
-                $planVariant = $requestedPlanVariant;
-            }
-            $variants = ['inicio' => $homeVariant, 'planos' => $planVariant];
-            if ($course->acceptsRegistration()) {
-                $variants['acesso'] = $registered ? 'registrado' : 'visitante';
-            }
+        $homeVariant = Course::DEFAULT_HOME_VARIANT;
+        $planVariant = 'completos';
+        $variants = [];
+        if ($preview && $course->acceptsRegistration()) {
+            $variants['acesso'] = $registered ? 'registrado' : 'visitante';
         }
 
         $attribution = $preview ? [] : $tracking->attribution($request, $course);

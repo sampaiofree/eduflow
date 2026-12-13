@@ -21,7 +21,7 @@ class PublicRegistrationController extends Controller
     {
         $record = $access->resolve($school, $course);
         abort_unless($record->acceptsRegistration(), 404);
-        $data = $request->validate(['name' => 'required|string|max:255', 'whatsapp' => 'required|string|max:40', 'commercial_contact_allowed' => 'sometimes|boolean']);
+        $data = $request->validate(['name' => 'required|string|max:255', 'whatsapp' => 'required|string|max:40', 'commercial_contact_allowed' => 'accepted'], ['commercial_contact_allowed.accepted' => 'Autorize a escola a enviar ofertas pelo WhatsApp para se inscrever.']);
         $result = null;
         if (! $access->leadId($request, $record)) {
             $result = $access->register($record, $data, $tracking->attribution($request, $record));

@@ -10,7 +10,6 @@ use App\Filament\Resources\Schools\Pages\ManageCertificateTemplate;
 use App\Filament\Resources\Schools\Pages\ManageEnrollmentWebhooks;
 use App\Filament\Resources\Schools\Pages\ManageIntegrations;
 use App\Filament\Resources\Schools\Pages\ManageStorage;
-use App\Models\Course;
 use App\Models\School;
 use App\Services\CourseFiles;
 use App\Services\SchoolContext;
@@ -171,10 +170,6 @@ class SchoolResource extends Resource
                     Textarea::make('answer')->label('Resposta em Markdown')->required()->maxLength(10000)->rows(4),
                 ])->reorderableWithButtons()->defaultItems(0)->maxItems(100)->columnSpanFull(),
             ])->columnSpanFull()->visibleOn('edit'),
-            Section::make('Padrões de apresentação')->schema([
-                Select::make('default_home_variant')->label('Modelo padrão da página pública')->options(Course::HOME_VARIANTS)->default(School::DEFAULT_LAYOUTS['default_home_variant'])->required(),
-                Select::make('default_plan_variant')->label('Modelo de planos')->options(Course::PLAN_VARIANTS)->default(School::DEFAULT_LAYOUTS['default_plan_variant'])->required(),
-            ])->columns(2)->columnSpanFull(),
         ]);
     }
 

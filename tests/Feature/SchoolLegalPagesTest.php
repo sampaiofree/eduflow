@@ -160,16 +160,16 @@ test('registration accepts internal privacy and preserves the notice version rec
     app(CoursePublishing::class)->publish($course);
     $url = route('public.registration.store', ['school' => $course->school->slug, 'course' => $course->slug]);
 
-    $this->postJson($url, ['name' => 'Primeiro aluno', 'whatsapp' => '11999990001'])->assertOk();
+    $this->postJson($url, ['name' => 'Primeiro aluno', 'whatsapp' => '11999990001', 'commercial_contact_allowed' => true])->assertOk();
 
     $firstLead = Lead::where('name', 'Primeiro aluno')->sole();
     $firstVersion = $firstLead->notice_version;
     expect($firstVersion)->toStartWith('v2:');
-    $this->assertDatabaseHas('leads', ['id' => $firstLead->id, 'commercial_contact_allowed' => false]);
+    $this->assertDatabaseHas('leads', ['id' => $firstLead->id, 'commercial_contact_allowed' => true]);
     $this->get(route('public.school.privacy', ['school' => $course->school->slug]))->assertOk()->assertSee(SchoolLegalDocuments::PRIVACY_TEXT);
 
     $course->school->update(['privacy_text' => 'Política de privacidade atualizada.']);
-    $this->postJson($url, ['name' => 'Segundo aluno', 'whatsapp' => '11999990002'])->assertOk();
+    $this->postJson($url, ['name' => 'Segundo aluno', 'whatsapp' => '11999990002', 'commercial_contact_allowed' => true])->assertOk();
 
     $secondVersion = Lead::where('name', 'Segundo aluno')->sole()->notice_version;
     expect($secondVersion)->toStartWith('v2:')->not->toBe($firstVersion);
@@ -186,7 +186,7 @@ test('clearing an external privacy link on a published capture course uses inter
     app(CoursePublishing::class)->publish($course);
     $url = route('public.registration.store', ['school' => $school->slug, 'course' => $course->slug]);
 
-    $this->postJson($url, ['name' => 'Aluno externo', 'whatsapp' => '11999990003'])->assertOk();
+    $this->postJson($url, ['name' => 'Aluno externo', 'whatsapp' => '11999990003', 'commercial_contact_allowed' => true])->assertOk();
 
     $externalVersion = 'v1:'.hash('sha256', 'https://example.test/privacidade');
     $this->assertDatabaseHas('leads', ['name' => 'Aluno externo', 'notice_version' => $externalVersion]);
@@ -194,7 +194,7 @@ test('clearing an external privacy link on a published capture course uses inter
     setAdminPanel();
     Livewire::test(EditSchool::class, ['record' => $school->id])->fillForm(['privacy_url' => null])
         ->call('save')->assertHasNoFormErrors();
-    $this->postJson($url, ['name' => 'Aluno interno', 'whatsapp' => '11999990004'])->assertOk();
+    $this->postJson($url, ['name' => 'Aluno interno', 'whatsapp' => '11999990004', 'commercial_contact_allowed' => true])->assertOk();
 
     expect(Lead::where('name', 'Aluno interno')->sole()->notice_version)->toStartWith('v2:');
     $this->assertDatabaseHas('leads', ['name' => 'Aluno externo', 'notice_version' => $externalVersion]);

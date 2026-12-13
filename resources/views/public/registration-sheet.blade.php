@@ -26,7 +26,8 @@
                 <p id="registration-phone-error" data-error="whatsapp" class="text-sm text-red-700" hidden></p>
             </div>
             <p class="text-sm text-slate-600">Usamos seu nome e WhatsApp para cadastrar seu acesso aos materiais. <a href="{{ $school->effectivePrivacyUrl() }}" class="font-semibold underline" target="_blank" rel="noopener noreferrer">Política de privacidade</a></p>
-            <label class="flex items-start gap-2 text-sm"><input name="commercial_contact_allowed" type="checkbox" class="mt-0.5 size-5 shrink-0"> Autorizo a escola a enviar ofertas pelo WhatsApp.</label>
+            <label class="flex items-start gap-2 text-sm"><input name="commercial_contact_allowed" type="checkbox" required aria-describedby="registration-contact-error" class="mt-0.5 size-5 shrink-0"> Autorizo a escola a enviar ofertas pelo WhatsApp.</label>
+            <p id="registration-contact-error" data-error="commercial_contact_allowed" class="text-sm text-red-700" hidden></p>
             <p role="alert" data-registration-error class="text-sm text-red-700" hidden></p>
             <button class="button-primary w-full disabled:opacity-60" type="submit">{{ $course->conversionText('submit') }}</button>
         </fieldset></form>

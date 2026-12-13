@@ -113,7 +113,7 @@ test('the showcase uses the same registration and commercial bars as study pages
     $checkout = showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout');
     $this->get($checkout)->assertRedirect($plan->checkout_url);
     $registration = $this->postJson(showcaseUrl($course, route: 'public.registration.store'), [
-        'name' => 'Visitante', 'whatsapp' => '11999999999',
+        'name' => 'Visitante', 'whatsapp' => '11999999999', 'commercial_contact_allowed' => true,
     ])->assertOk();
     $cookie = app(CourseAccess::class)->cookieName($course);
     $this->withCookie($cookie, $registration->getCookie($cookie)->getValue());
@@ -139,13 +139,13 @@ test('legacy mandatory registration leaves public lessons and checkout accessibl
     $this->get(showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout'))->assertRedirect($plan->checkout_url);
 
     $registration = showcaseUrl($course, route: 'public.registration.store');
-    $form = ['name' => 'Visitante', 'whatsapp' => '11999999999', 'session' => (string) Str::uuid()];
+    $form = ['name' => 'Visitante', 'whatsapp' => '11999999999', 'commercial_contact_allowed' => true, 'session' => (string) Str::uuid()];
     $response = $this->postJson($registration, $form)->assertOk();
     $this->postJson($registration, $form + ['commercial_contact_allowed' => true])->assertOk();
     $this->assertDatabaseCount('leads', 1);
     $this->assertDatabaseHas('analytics_events', ['event_type' => 'registration_success', 'presentation_configuration' => 'vitrine.shared']);
     $this->assertDatabaseHas('analytics_events', ['event_type' => 'registration_reused']);
-    expect(Lead::sole()->commercial_contact_allowed)->toBeFalse();
+    expect(Lead::sole()->commercial_contact_allowed)->toBeTrue();
 
     $cookie = app(CourseAccess::class)->cookieName($course);
     $token = $response->getCookie($cookie);
@@ -215,7 +215,7 @@ test('registered materials protect the reader and page endpoint while retaining 
     $this->get($pageUrl)->assertNotFound();
     $this->get(showcaseUrl($course))->assertOk()->assertDontSee($page->image_path, false);
     $registration = $this->postJson(showcaseUrl($course, route: 'public.registration.store'), [
-        'name' => 'Visitante', 'whatsapp' => '11999999999',
+        'name' => 'Visitante', 'whatsapp' => '11999999999', 'commercial_contact_allowed' => true,
     ])->assertOk();
     $cookie = app(CourseAccess::class)->cookieName($course);
     $this->withCookie($cookie, $registration->getCookie($cookie)->getValue());

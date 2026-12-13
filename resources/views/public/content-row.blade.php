@@ -38,7 +38,6 @@
                 {{ $course->conversionText($available ? 'available' : ($opensRegistration ? 'locked' : 'paid')) }}
             @endif
         </span>
-        @if(!$readOnly && $paid && $opensRegistration)<span class="text-xs text-slate-500">Conteúdo pago</span>@endif
     </span>
     @unless($readOnly)<i data-lucide="chevron-right" class="size-4 shrink-0 text-slate-400"></i>@endunless
 @if($unavailable || $readOnly)</div>@elseif($opensRegistration)</button>@else</a>@endif
