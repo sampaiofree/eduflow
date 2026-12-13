@@ -40,7 +40,7 @@ test('capture prioritizes registration while keeping plans public and remembers 
     $asset = visualPageUrl($course, $pdf, $pdf->pages()->sole());
     $checkout = captureRoute($course, 'checkout', ['plan' => $plan->id]);
     $this->get($list)->assertOk()->assertSee('Apostila reservada')->assertDontSee('Oferta reservada')
-        ->assertDontSee('Liberado pelo cadastro')->assertSee('data-course-tab="planos"', false);
+        ->assertDontSee('Liberado pelo cadastro')->assertDontSee('data-course-tab="planos"', false);
     $this->get($reader)->assertOk()->assertDontSee('imageReader', false);
     $this->getJson($asset)->assertNotFound();
     $this->get($asset.'&download=1', ['Range' => 'bytes=0-7'])->assertNotFound();

@@ -93,30 +93,32 @@ class CourseResource extends Resource
                 Textarea::make('learning_description')->label('Descrição da seção de benefícios')->maxLength(3000)->columnSpanFull(),
                 Repeater::make('presentation_benefits')->label('Benefícios profissionais')->simple(TextInput::make('benefit')->required()->maxLength(500))
                     ->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull(),
-                Repeater::make('presentation_testimonials')->label('Depoimentos')->collapsible()->collapsed()->schema([
-                    TextInput::make('name')->label('Nome de exibição')->required()->maxLength(120),
-                    Textarea::make('text')->label('Depoimento')->required()->maxLength(1000),
-                    TextInput::make('rating')->label('Nota de 1 a 5')->integer()->minValue(1)->maxValue(5),
-                    FileUpload::make('photo')->label('Foto')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)->storeFiles(false)->fetchFileInformation(false)->previewable(false)
-                        ->preventFilePathTampering(
-                            allowFilePathUsing: fn (string $file, ?Course $record): bool => in_array(
-                                $file,
-                                array_column($record?->getOriginal('presentation_testimonials') ?? [], 'photo'),
-                                strict: true,
-                            ),
-                        )
-                        ->maxSize(config('eduflow.image_max_kb'))
-                        ->getUploadedFileUsing(function (string $file, ?Course $record): ?array {
-                            foreach ($record?->presentation_testimonials ?? [] as $index => $testimonial) {
-                                if (($testimonial['photo'] ?? null) === $file) {
-                                    return app(CourseFiles::class)->previewFile($file, route('preview.asset', [$record, 'testimonial', $index]));
+                Repeater::make('presentation_testimonials')->label('Depoimentos')->collapsible()->collapsed()
+                    ->itemLabel(fn (array $state): string => filled($state['name'] ?? null) ? $state['name'] : 'Novo depoimento')
+                    ->schema([
+                        TextInput::make('name')->label('Nome de exibição')->required()->maxLength(120)->live(onBlur: true),
+                        Textarea::make('text')->label('Depoimento')->required()->maxLength(1000),
+                        TextInput::make('rating')->label('Nota de 1 a 5')->integer()->minValue(1)->maxValue(5),
+                        FileUpload::make('photo')->label('Foto')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)->storeFiles(false)->fetchFileInformation(false)->previewable(false)
+                            ->preventFilePathTampering(
+                                allowFilePathUsing: fn (string $file, ?Course $record): bool => in_array(
+                                    $file,
+                                    array_column($record?->getOriginal('presentation_testimonials') ?? [], 'photo'),
+                                    strict: true,
+                                ),
+                            )
+                            ->maxSize(config('eduflow.image_max_kb'))
+                            ->getUploadedFileUsing(function (string $file, ?Course $record): ?array {
+                                foreach ($record?->presentation_testimonials ?? [] as $index => $testimonial) {
+                                    if (($testimonial['photo'] ?? null) === $file) {
+                                        return app(CourseFiles::class)->previewFile($file, route('preview.asset', [$record, 'testimonial', $index]));
+                                    }
                                 }
-                            }
 
-                            return null;
-                        }),
-                    Toggle::make('authorized')->label('Publicação autorizada')->default(false),
-                ])->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull(),
+                                return null;
+                            }),
+                        Toggle::make('authorized')->label('Publicação autorizada')->default(false),
+                    ])->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull(),
             ])->columns(2)->columnSpanFull()->visibleOn('edit'),
             Section::make('Captação')->description('Quando ativa, exige cadastro para liberar materiais após cadastro e prioriza a inscrição no rodapé. Os planos continuam públicos.')->schema([
                 Toggle::make('capture_enabled')->label('Ativar captação')->default(false)->live(),

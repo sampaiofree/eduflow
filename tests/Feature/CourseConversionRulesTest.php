@@ -5,6 +5,7 @@ use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Plan;
+use App\Models\User;
 use App\Services\CourseAccess;
 use App\Services\CourseFiles;
 use Illuminate\Http\UploadedFile;
@@ -119,5 +120,48 @@ test('presentation footer uses navigation only when no conversion bar is visible
 
 test('presentation without available sections does not render an empty navigation', function (): void {
     $course = Course::factory()->create(['status' => 'published', 'commercial_bar_enabled' => false]);
+    $this->get(conversionUrl($course))->assertOk()->assertDontSee('aria-label="Seções do curso"', false);
+});
+
+test('footer plans link follows capture and registration without restricting public plans', function (bool $capture, bool $registered, bool $preview): void {
+    fakeSchoolStorage();
+    $course = Course::factory()->create(['status' => 'published', 'capture_enabled' => $capture, 'commercial_bar_enabled' => false]);
+    Content::factory()->for($course)->freeVideo()->create();
+    Content::factory()->for($course)->create(['type' => 'pdf', 'status' => 'published']);
+    $plan = Plan::factory()->for($course)->active()->create();
+    $image = app(CourseFiles::class)->store(UploadedFile::fake()->image('certificado.png'), $course, 'certificates');
+    $certificate = Certificate::factory()->for($course)->create(['status' => 'published', 'model_image_path' => $image, 'requirements' => 'Concluir.']);
+    $plan->certificates()->attach($certificate, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    if ($preview) {
+        $this->actingAs(User::factory()->create(['is_superadmin' => true]));
+    } elseif ($registered) {
+        $response = $this->postJson(route('public.registration.store', [$course->school->slug, $course->slug]), [
+            'name' => 'Visitante', 'whatsapp' => '11999999999', 'commercial_contact_allowed' => true,
+        ])->assertOk();
+        $cookie = app(CourseAccess::class)->cookieName($course);
+        $this->withCookie($cookie, $response->getCookie($cookie)->getValue());
+    }
+    foreach (['apresentacao', 'aulas', 'apostilas', 'certificados'] as $tab) {
+        $url = $preview ? route('preview.course', ['course' => $course, 'tab' => $tab, 'acesso' => $registered ? 'registrado' : 'visitante']) : conversionUrl($course, $tab);
+        $response = $this->get($url)->assertOk()->assertSee('aria-label="Seções do curso"', false);
+        if ($capture && ! $registered) {
+            $response->assertDontSee('data-course-tab="planos"', false)->assertSee('repeat(3, minmax(0,1fr))', false);
+        } else {
+            $response->assertSee('data-course-tab="planos"', false)->assertSee('repeat(4, minmax(0,1fr))', false);
+        }
+    }
+    $this->get(conversionUrl($course, 'planos'))->assertOk()->assertSeeText($plan->name)->assertSeeText($plan->formattedPrice());
+    $this->get(route('public.checkout', [$course->school->slug, $course->slug, $plan->id]))->assertRedirect($plan->checkout_url);
+})->with([
+    'visitor with capture' => [true, false, false],
+    'registered with capture' => [true, true, false],
+    'capture disabled' => [false, false, false],
+    'preview before registration' => [true, false, true],
+    'preview after registration' => [true, true, true],
+]);
+
+test('presentation does not render an empty menu when plans is the only hidden section', function (): void {
+    $course = Course::factory()->create(['status' => 'published', 'capture_enabled' => true, 'commercial_bar_enabled' => false]);
+    Plan::factory()->for($course)->active()->create();
     $this->get(conversionUrl($course))->assertOk()->assertDontSee('aria-label="Seções do curso"', false);
 });

@@ -193,7 +193,7 @@
 </main>
 @endif
 @unless(!$presentation && $tab === 'planos')
-@php($navigationTabs = $tabs)
+@php($navigationTabs = !$memberStudy && $showRegistration ? array_diff_key($tabs, ['planos' => true]) : $tabs)
 <div id="course-bar" class="site-footer">
     @if($memberStudy || $tab !== 'certificados')
         @include('public.course-bar')

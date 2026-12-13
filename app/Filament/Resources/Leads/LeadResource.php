@@ -12,6 +12,7 @@ use App\Models\Plan;
 use App\Models\School;
 use App\Services\CourseTracking;
 use App\Services\EnrollmentWriter;
+use App\Services\LeadDeletion;
 use App\Services\SchoolContext;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -101,6 +102,25 @@ class LeadResource extends Resource
                     ->when($data['campaign'] ?? null, fn (Builder $leads, string $campaign) => $leads->where('attribution->utm_campaign', $campaign))),
                 TernaryFilter::make('commercial_contact_allowed')->label('Contato autorizado'),
             ])->recordActions([
+                Action::make('delete')->label('Excluir cadastro')->icon('heroicon-o-trash')->color('danger')
+                    ->authorize('delete')->requiresConfirmation()
+                    ->modalHeading('Excluir cadastro definitivamente')
+                    ->modalDescription(fn (Lead $record): string => 'Excluir '.$record->name.' (+'.$record->whatsapp_normalized.')? Esta ação remove o cadastro de todos os cursos desta escola, mesmo com filtro aplicado: '.$record->enrollments()->count().' matrícula(s), '.$record->issuedCertificates()->count().' certificado(s), interesses e acessos. O aluno perderá o acesso e seus certificados deixarão de ter validação pública. Não é possível desfazer. Os arquivos serão removidos em segundo plano.')
+                    ->modalSubmitActionLabel('Excluir definitivamente')->modalCancelActionLabel('Cancelar')
+                    ->schema([TextInput::make('confirmation')->label('Digite EXCLUIR para confirmar')->required()->rules(['in:EXCLUIR'])->validationMessages(['in' => 'Digite exatamente EXCLUIR.'])])
+                    ->action(function (Lead $record, Action $action): void {
+                        try {
+                            app(LeadDeletion::class)->delete($record);
+                        } catch (ValidationException $exception) {
+                            Notification::make()->title('Não foi possível excluir')->body($exception->validator->errors()->first())->danger()->send();
+                            $action->halt();
+                        } catch (\Throwable $exception) {
+                            report($exception);
+                            Notification::make()->title('Não foi possível concluir a exclusão')->body('Atualize a listagem e tente novamente.')->danger()->send();
+                            $action->halt();
+                        }
+                        Notification::make()->title('Cadastro excluído')->success()->send();
+                    }),
                 self::resendAccessAction($school),
                 Action::make('enrollments')->label('Matrículas')->url(fn (Lead $record): string => self::getUrl('view', ['record' => $record])),
                 Action::make('whatsapp')->label('Abrir WhatsApp')->openUrlInNewTab()
