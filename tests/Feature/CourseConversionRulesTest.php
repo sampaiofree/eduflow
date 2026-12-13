@@ -144,6 +144,16 @@ test('footer plans link follows capture and registration without restricting pub
     foreach (['apresentacao', 'aulas', 'apostilas', 'certificados'] as $tab) {
         $url = $preview ? route('preview.course', ['course' => $course, 'tab' => $tab, 'acesso' => $registered ? 'registrado' : 'visitante']) : conversionUrl($course, $tab);
         $response = $this->get($url)->assertOk()->assertSee('aria-label="Seções do curso"', false);
+        if ($tab === 'certificados') {
+            $response->assertSeeText($certificate->requirements);
+            if ($capture && ! $registered) {
+                $response->assertDontSeeText($plan->name)->assertDontSeeText($plan->formattedPrice())
+                    ->assertSeeText('Cadastre-se para ver os planos com este certificado')->assertSee('data-register', false);
+            } else {
+                $response->assertSeeText($plan->name)->assertSeeText($plan->formattedPrice())
+                    ->assertDontSeeText('Cadastre-se para ver os planos com este certificado');
+            }
+        }
         if ($capture && ! $registered) {
             $response->assertDontSee('data-course-tab="planos"', false)->assertSee('repeat(3, minmax(0,1fr))', false);
         } else {

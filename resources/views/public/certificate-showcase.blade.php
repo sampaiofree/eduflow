@@ -42,7 +42,7 @@
             @foreach($certificateOptions as $option)
                 @php($certificate = $option['certificate'])
                 <div x-show="selected === {{ $certificate->id }}" @if(!$loop->first) x-cloak @endif class="grid min-w-0 gap-3" data-certificate-option="{{ $certificate->id }}">
-                    @if($offers)
+                    @if(!$showRegistration)
                         <div class="grid gap-2 border-t border-slate-200 pt-3">
                             <h3 class="text-base font-extrabold tracking-tight text-slate-950 sm:text-xl">Planos com certificado de {{ $certificate->hours }} horas</h3>
                             @foreach($option['plans'] as $plan)
@@ -60,7 +60,7 @@
                             @endforeach
                         </div>
                     @else
-                        <button type="button" class="button-primary min-h-12 w-full" data-register>Cadastre-se para gerar seu certificado</button>
+                        <button type="button" class="button-primary min-h-12 w-full" data-register>Cadastre-se para ver os planos com este certificado</button>
                     @endif
                     @if(filled($certificate->requirements))
                         <div class="text-sm leading-relaxed"><h3 class="font-bold">Requisitos para obtenção</h3><p class="mt-1 whitespace-pre-line text-slate-600">{{ $certificate->requirements }}</p></div>
