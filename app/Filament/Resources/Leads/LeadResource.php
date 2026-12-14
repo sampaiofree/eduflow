@@ -16,6 +16,7 @@ use App\Services\LeadDeletion;
 use App\Services\SchoolContext;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Actions\ActionGroup;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\DatePicker;
@@ -102,31 +103,36 @@ class LeadResource extends Resource
                     ->when($data['campaign'] ?? null, fn (Builder $leads, string $campaign) => $leads->where('attribution->utm_campaign', $campaign))),
                 TernaryFilter::make('commercial_contact_allowed')->label('Contato autorizado'),
             ])->recordActions([
-                Action::make('delete')->label('Excluir cadastro')->icon('heroicon-o-trash')->color('danger')
-                    ->authorize('delete')->requiresConfirmation()
-                    ->modalHeading('Excluir cadastro definitivamente')
-                    ->modalDescription(fn (Lead $record): string => 'Excluir '.$record->name.' (+'.$record->whatsapp_normalized.')? Esta ação remove o cadastro de todos os cursos desta escola, mesmo com filtro aplicado: '.$record->enrollments()->count().' matrícula(s), '.$record->issuedCertificates()->count().' certificado(s), interesses e acessos. O aluno perderá o acesso e seus certificados deixarão de ter validação pública. Não é possível desfazer. Os arquivos serão removidos em segundo plano.')
-                    ->modalSubmitActionLabel('Excluir definitivamente')->modalCancelActionLabel('Cancelar')
-                    ->schema([TextInput::make('confirmation')->label('Digite EXCLUIR para confirmar')->required()->rules(['in:EXCLUIR'])->validationMessages(['in' => 'Digite exatamente EXCLUIR.'])])
-                    ->action(function (Lead $record, Action $action): void {
-                        try {
-                            app(LeadDeletion::class)->delete($record);
-                        } catch (ValidationException $exception) {
-                            Notification::make()->title('Não foi possível excluir')->body($exception->validator->errors()->first())->danger()->send();
-                            $action->halt();
-                        } catch (\Throwable $exception) {
-                            report($exception);
-                            Notification::make()->title('Não foi possível concluir a exclusão')->body('Atualize a listagem e tente novamente.')->danger()->send();
-                            $action->halt();
-                        }
-                        Notification::make()->title('Cadastro excluído')->success()->send();
-                    }),
-                self::resendAccessAction($school),
-                Action::make('enrollments')->label('Matrículas')->url(fn (Lead $record): string => self::getUrl('view', ['record' => $record])),
-                Action::make('whatsapp')->label('Abrir WhatsApp')->openUrlInNewTab()
-                    ->visible(fn (Lead $record): bool => $record->commercial_contact_allowed && Gate::allows('view', $record))
-                    ->url(fn (Lead $record): ?string => $record->commercial_contact_allowed && Gate::allows('view', $record)
-                        ? 'https://wa.me/'.$record->whatsapp_normalized : null),
+                Action::make('enrollments')->label('Matrículas')->icon('heroicon-o-academic-cap')->button()->outlined()->size('sm')->color('gray')
+                    ->url(fn (Lead $record): string => self::getUrl('view', ['record' => $record])),
+                ActionGroup::make([
+                    Action::make('whatsapp')->label('Abrir WhatsApp')->icon('heroicon-o-chat-bubble-left-right')->color('gray')->openUrlInNewTab()
+                        ->visible(fn (Lead $record): bool => $record->commercial_contact_allowed && Gate::allows('view', $record))
+                        ->url(fn (Lead $record): ?string => $record->commercial_contact_allowed && Gate::allows('view', $record)
+                            ? 'https://wa.me/'.$record->whatsapp_normalized : null),
+                    self::resendAccessAction($school),
+                    ActionGroup::make([
+                        Action::make('delete')->label('Excluir cadastro')->icon('heroicon-o-trash')->color('danger')
+                            ->authorize('delete')->requiresConfirmation()
+                            ->modalHeading('Excluir cadastro definitivamente')
+                            ->modalDescription(fn (Lead $record): string => 'Excluir '.$record->name.' (+'.$record->whatsapp_normalized.')? Esta ação remove o cadastro de todos os cursos desta escola, mesmo com filtro aplicado: '.$record->enrollments()->count().' matrícula(s), '.$record->issuedCertificates()->count().' certificado(s), interesses e acessos. O aluno perderá o acesso e seus certificados deixarão de ter validação pública. Não é possível desfazer. Os arquivos serão removidos em segundo plano.')
+                            ->modalSubmitActionLabel('Excluir definitivamente')->modalCancelActionLabel('Cancelar')
+                            ->schema([TextInput::make('confirmation')->label('Digite EXCLUIR para confirmar')->required()->rules(['in:EXCLUIR'])->validationMessages(['in' => 'Digite exatamente EXCLUIR.'])])
+                            ->action(function (Lead $record, Action $action): void {
+                                try {
+                                    app(LeadDeletion::class)->delete($record);
+                                } catch (ValidationException $exception) {
+                                    Notification::make()->title('Não foi possível excluir')->body($exception->validator->errors()->first())->danger()->send();
+                                    $action->halt();
+                                } catch (\Throwable $exception) {
+                                    report($exception);
+                                    Notification::make()->title('Não foi possível concluir a exclusão')->body('Atualize a listagem e tente novamente.')->danger()->send();
+                                    $action->halt();
+                                }
+                                Notification::make()->title('Cadastro excluído')->success()->send();
+                            }),
+                    ])->dropdown(false),
+                ])->label('Mais ações')->icon('heroicon-m-ellipsis-horizontal')->button()->hiddenLabel()->outlined()->size('sm')->color('gray'),
             ])->headerActions([
                 self::enrollAction(),
                 Action::make('csv')->label('Exportar CSV')->visible(fn (): bool => app(SchoolContext::class)->current() !== null)
@@ -143,7 +149,7 @@ class LeadResource extends Resource
 
     private static function resendAccessAction(?School $school): Action
     {
-        return Action::make('resendAccess')->label('Reenviar acesso')->button()->outlined()->color('gray')
+        return Action::make('resendAccess')->label('Reenviar acesso')->icon('heroicon-o-paper-airplane')->color('gray')
             ->visible(fn (Lead $record): bool => $school?->status === 'active'
                 && (bool) $record->has_active_enrollment)
             ->modalHeading('Reenviar acesso')->modalSubmitActionLabel('Reenviar acesso')->modalCancelActionLabel('Cancelar')
