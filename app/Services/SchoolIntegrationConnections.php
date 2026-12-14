@@ -21,6 +21,13 @@ class SchoolIntegrationConnections
     public const array CHAIT_TEST_PAYLOAD = [
         'event' => 'student.password_reset',
         'event_id' => 'simulacao',
+        'lead_id' => 123,
+        'course_url' => 'https://example.com/escola/curso',
+        'courses' => [
+            ['enrollment_id' => 123, 'course' => 'Curso de exemplo', 'plan' => 'Plano de exemplo'],
+            ['enrollment_id' => 124, 'course' => 'Outro curso', 'plan' => 'Outro plano'],
+        ],
+
         'whatsapp' => 'telefone-ficticio',
         'code' => '000000',
         'expires_in_minutes' => 10,

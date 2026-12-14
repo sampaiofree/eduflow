@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Lead;
+use App\Models\LeadCourseInterest;
 use App\Models\School;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -108,25 +109,31 @@ class CourseAccess
     }
 
     /** @return array{token: string, new: bool} */
-    public function register(Course $course, array $data, array $attribution): array
+    public function register(Course $course, array $data, array $attribution, ?int $existingLeadId = null): array
     {
         $phone = $this->whatsapp($data['whatsapp']);
 
-        return DB::transaction(function () use ($course, $data, $phone, $attribution): array {
+        return DB::transaction(function () use ($course, $data, $phone, $attribution, $existingLeadId): array {
             $course = Course::whereKey($course->id)->publiclyVisible()->sharedLock()->firstOrFail();
             abort_unless($course->acceptsRegistration() && $course->school->status === 'active', 404);
 
-            $lead = Lead::query()->createOrFirst(
-                ['school_id' => $course->school_id, 'whatsapp_normalized' => $phone],
-                ['name' => $data['name'], 'first_course_id' => $course->id, 'attribution' => $attribution,
-                    'commercial_contact_allowed' => $data['commercial_contact_allowed'] ?? false,
-                    'consent_recorded_at' => now(), 'notice_version' => $course->school->privacyNoticeVersion(),
-                    'last_seen_at' => now()],
-            );
+            $lead = $existingLeadId !== null
+                ? Lead::whereKey($existingLeadId)->where('school_id', $course->school_id)->firstOrFail()
+                : Lead::query()->createOrFirst(
+                    ['school_id' => $course->school_id, 'whatsapp_normalized' => $phone],
+                    ['name' => $data['name'], 'first_course_id' => $course->id, 'attribution' => $attribution,
+                        'commercial_contact_allowed' => $data['commercial_contact_allowed'] ?? false,
+                        'consent_recorded_at' => now(), 'notice_version' => $course->school->privacyNoticeVersion(),
+                        'last_seen_at' => now()],
+                );
             $this->recordInterest($course, $lead->id, $attribution);
             $firstRegistration = DB::table('lead_course_interests')->where('lead_id', $lead->id)
                 ->where('course_id', $course->id)->whereNull('registered_at')
                 ->update(['registered_at' => now(), 'attribution' => json_encode($attribution, JSON_THROW_ON_ERROR)]);
+            if ($firstRegistration === 1 && $course->school->chait_enabled && $lead->commercial_contact_allowed && ! empty($data['commercial_contact_allowed'])) {
+                $interest = LeadCourseInterest::where('school_id', $course->school_id)->where('lead_id', $lead->id)->where('course_id', $course->id)->firstOrFail();
+                app(LeadRegistrationChaitDelivery::class)->prepare($interest, $course->school);
+            }
             $token = Str::random(64);
             DB::table('lead_access_tokens')->insert([
                 'school_id' => $course->school_id, 'lead_id' => $lead->id,

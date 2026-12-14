@@ -268,11 +268,12 @@ test('the Chait reference opens without a saved webhook and explains all fields 
         ->assertActionMounted('chaitReference')
         ->assertMountedActionModalSee([
             'Como mapear os campos',
-            'Legenda dos 15 campos',
+            'Legenda dos 18 campos',
             'Eventos reais',
             'student.password_reset',
             'student.enrolled',
             'student.enrollment_added',
+            'lead.registered', 'lead_id', 'course_url', 'courses', 'Ver campos disponíveis',
             'event', 'event_id', 'whatsapp', 'code', 'expires_in_minutes', 'school', 'student_id', 'name', 'email', 'course', 'plan', 'login_url', 'temporary_password',
             'string ou null',
             'number',
@@ -290,7 +291,7 @@ test('the Chait reference opens without a saved webhook and explains all fields 
     expect($school->fresh()->chait_webhook_url)->toBeNull();
 });
 
-test('the Chait test posts all fifteen mapping fields to the saved webhook without environment authorization while disabled', function (): void {
+test('the Chait test posts all eighteen mapping fields to the saved webhook without environment authorization while disabled', function (): void {
     resolveIntegrationDestination('chait.example.test');
     $url = chaitIntegrationUrl();
     $school = School::factory()->create();
@@ -314,6 +315,13 @@ test('the Chait test posts all fifteen mapping fields to the saved webhook witho
         && $request->data() === [
             'event' => 'student.password_reset',
             'event_id' => 'simulacao',
+            'lead_id' => 123,
+            'course_url' => 'https://example.com/escola/curso',
+            'courses' => [
+                ['enrollment_id' => 123, 'course' => 'Curso de exemplo', 'plan' => 'Plano de exemplo'],
+                ['enrollment_id' => 124, 'course' => 'Outro curso', 'plan' => 'Outro plano'],
+            ],
+
             'whatsapp' => 'telefone-ficticio',
             'code' => '000000',
             'expires_in_minutes' => 10,

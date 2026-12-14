@@ -11,3 +11,5 @@ Artisan::command('inspire', function () {
 Schedule::command('eduflow:prune-files')->daily()->withoutOverlapping();
 
 Schedule::command('eduflow:reconcile-enrollment-notices')->everyMinute()->withoutOverlapping();
+
+Schedule::command('eduflow:reconcile-lead-registration-notices')->everyMinute()->withoutOverlapping();
