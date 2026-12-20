@@ -11,6 +11,7 @@ use App\Services\LicenseActivation;
 use App\Services\LicensingContext;
 use App\Services\LicensingPaymentEvents;
 use App\Services\LicensingSettings;
+use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
@@ -44,7 +45,21 @@ class Licensees extends Page
     {
         $school = app(SchoolContext::class)->current();
 
-        return $school && app(LicensingSettings::class)->producerEnabled($school);
+        return $school && app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $school)
+            && (app(SchoolCapabilities::class)->exclusive() || app(LicensingSettings::class)->producerEnabled($school));
+    }
+
+    #[Locked]
+    public ?int $schoolId = null;
+
+    public function mount(): void
+    {
+        $this->schoolId = app(SchoolContext::class)->requireCurrent()->id;
+    }
+
+    public function hydrate(): void
+    {
+        abort_unless($this->schoolId === app(SchoolContext::class)->current()?->id, 403, 'O contexto mudou. Recarregue a página.');
     }
 
     private function license(int $id): SchoolLicense
@@ -69,7 +84,7 @@ class Licensees extends Page
 
     protected function getViewData(): array
     {
-        $school = app(LicensingContext::class)->producer();
+        $school = app(LicensingContext::class)->creditProducer();
         $licenses = app(LicensingContext::class)->sold()->with(['offer', 'licensee'])->when($this->search !== '', fn ($query) => $query->whereHas('licensee', fn ($partner) => $partner->where('name', 'like', '%'.$this->search.'%')))->when($this->offerFilter !== null, fn ($query) => $query->where('offer_id', $this->offerFilter))->when(in_array($this->state, ['active', 'suspended'], true), fn ($query) => $query->where('state', $this->state))->addSelect([
             'unit_balance' => DB::table('license_credit_units')->selectRaw('COUNT(*)')->whereColumn('license_id', 'school_licenses.id')->where('state', 'available')->where(fn ($query) => $query->where('school_licenses.state', 'suspended')->orWhereNull('expires_at')->orWhere('expires_at', '>', now())),
             'debt_count' => DB::table('license_credit_debts')->selectRaw('COUNT(*)')->whereColumn('license_id', 'school_licenses.id')->where('resolution', 'open'),
@@ -120,7 +135,7 @@ class Licensees extends Page
 
     public function resend(int $id): void
     {
-        $school = app(LicensingContext::class)->producer();
+        $school = app(LicensingContext::class)->creditProducer();
         abort_unless(DB::table('licensing_orders')->where('producer_school_id', $school->id)->whereNull('verified_at')->where('id', $id)->exists(), 404);
         if (RateLimiter::attempt('licensing-producer-resend:'.$id, 3, fn () => true, 900)) {
             SendLicensingClaim::dispatch($id, true);
@@ -130,7 +145,7 @@ class Licensees extends Page
 
     public function retryEvent(int $id): void
     {
-        app(LicensingPaymentEvents::class)->retry($id, app(LicensingContext::class)->producer());
+        app(LicensingPaymentEvents::class)->retry($id, app(LicensingContext::class)->creditProducer());
         Notification::make()->title('Evento reprocessado')->success()->send();
     }
 }

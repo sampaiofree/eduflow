@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\SchoolCapabilities;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -46,7 +47,15 @@ class User extends Authenticatable implements FilamentUser
 
     public function canManageSchool(int $schoolId): bool
     {
-        return $this->status === 'active' && ($this->is_superadmin || $this->schools()->whereKey($schoolId)->exists());
+        if ($this->status !== 'active') {
+            return false;
+        }
+        if ($this->is_superadmin) {
+            return true;
+        }
+        $capabilities = app(SchoolCapabilities::class);
+
+        return (! $capabilities->exclusive() || $capabilities->officialSchoolId() !== $schoolId) && $this->schools()->whereKey($schoolId)->exists();
     }
 
     public function canAccessPanel(Panel $panel): bool

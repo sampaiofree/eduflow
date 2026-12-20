@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Courses\Pages;
 
+use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\Content;
@@ -21,10 +22,12 @@ use Filament\Resources\Pages\Page;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
 
 class ManageLicensing extends Page
 {
     use InteractsWithRecord;
+    use ReportsDomainErrors;
 
     protected static string $resource = CourseResource::class;
 
@@ -106,7 +109,7 @@ class ManageLicensing extends Page
 
     public function packageAction(): Action
     {
-        return Action::make('package')->label('Adicionar pacote')->fillForm(function (array $arguments): array {
+        return Action::make('package')->label('Adicionar pacote')->modalSubmitActionLabel('Salvar pacote')->fillForm(function (array $arguments): array {
             $offer = $this->offer();
 
             return isset($arguments['id']) ? $offer->packages()->findOrFail($arguments['id'])->only(['label', 'quantity', 'is_free', 'price_cents', 'validity_days', 'checkout_url', 'enabled']) : ['is_free' => true, 'quantity' => 5, 'price_cents' => 0, 'enabled' => true];
@@ -119,14 +122,22 @@ class ManageLicensing extends Page
 
                 return (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
             })->visible(fn ($get): bool => ! $get('is_free')),
-            TextInput::make('checkout_url')->label('Link de checkout')->url()->maxLength(2048)->visible(fn ($get): bool => ! $get('is_free')),
+            TextInput::make('checkout_url')->label('Link de checkout')->url()->rule('url:https')->maxLength(2048)
+                ->required(fn ($get): bool => ! $get('is_free'))->visible(fn ($get): bool => ! $get('is_free'))
+                ->validationMessages(['required' => 'Informe o link de checkout HTTPS para o pacote pago.', 'url' => 'Informe um link de checkout HTTPS válido.']),
             TextInput::make('validity_days')->label('Validade em dias')->integer()->minValue(1)->maxValue(3650)->helperText('Deixe em branco para sem vencimento.'),
             Toggle::make('enabled')->label('Disponível'),
-        ])->action(function (array $data, array $arguments): void {
+        ])->action(function (array $data, array $arguments, Schema $schema): void {
             $offer = $this->offer();
             abort_unless($offer, 404);
             $data['price_cents'] = $data['is_free'] ? 0 : (int) $data['price_cents'];
-            app(LicensingOfferWriter::class)->savePackage($offer, $data, isset($arguments['id']) ? (int) $arguments['id'] : null);
+            try {
+                app(LicensingOfferWriter::class)->savePackage($offer, $data, isset($arguments['id']) ? (int) $arguments['id'] : null);
+            } catch (ValidationException $exception) {
+                throw ValidationException::withMessages(collect($exception->errors())
+                    ->mapWithKeys(fn (array $messages, string $field): array => [$schema->getStatePath().'.'.$field => $messages])
+                    ->all());
+            }
             Notification::make()->title('Pacote salvo')->success()->send();
         });
     }

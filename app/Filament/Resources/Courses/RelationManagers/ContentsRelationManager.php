@@ -11,6 +11,7 @@ use App\Models\Plan;
 use App\Services\ContentMarkdownEditor;
 use App\Services\CourseOrdering;
 use App\Services\CourseRecordWriter;
+use App\Services\SchoolCapabilities;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
@@ -111,7 +112,7 @@ abstract class ContentsRelationManager extends RelationManager
             ->deselectAllRecordsWhenFiltered()
             ->columns([TextColumn::make('title')->label('Título')->searchable()->wrap()
                 ->icon($this->contentType === 'video' ? 'heroicon-o-play-circle' : 'heroicon-o-document-text')->iconColor('gray')
-                ->extraCellAttributes(['class' => 'course-content-title']), TextColumn::make('access_level')->label('Nível de acesso')->formatStateUsing(fn (string $state): string => Content::LEVELS[$state])->badge(), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'published' ? 'Publicado' : 'Rascunho')->badge(),
+                ->extraCellAttributes(['class' => 'course-content-title']), TextColumn::make('origin')->label('Origem')->state(fn (Content $record): string => $record->isLicensed() ? 'EduFlow' : 'Da escola')->badge()->visible(fn (): bool => app(SchoolCapabilities::class)->exclusive() && $this->getOwnerRecord()->isLicensed()), TextColumn::make('access_level')->label('Nível de acesso')->formatStateUsing(fn (string $state): string => Content::LEVELS[$state])->badge(), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'published' ? 'Publicado' : 'Rascunho')->badge(),
                 TextColumn::make('plans.name')->label('Planos vinculados')
                     ->state(fn (Content $record): array => $record->access_level === 'paid' ? $record->plans->pluck('name')->all() : [])
                     ->badge()

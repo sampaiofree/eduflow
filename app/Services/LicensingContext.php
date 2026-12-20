@@ -30,7 +30,18 @@ class LicensingContext
     public function producer(): School
     {
         $school = $this->school();
-        abort_unless($this->settings->producerEnabled($school), 403);
+        abort_unless($this->settings->producerEnabled($school) && app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $school), 403);
+
+        return $school;
+    }
+
+    public function creditProducer(): School
+    {
+        if (! app(SchoolCapabilities::class)->exclusive()) {
+            return $this->producer();
+        }
+        $school = $this->context->requireCurrent();
+        abort_unless(app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $school), 403);
 
         return $school;
     }
@@ -42,6 +53,6 @@ class LicensingContext
 
     public function sold(): Builder
     {
-        return SchoolLicense::where('producer_school_id', $this->producer()->id);
+        return SchoolLicense::where('producer_school_id', $this->creditProducer()->id);
     }
 }

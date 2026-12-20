@@ -9,9 +9,9 @@ use App\Models\Course;
 use App\Models\LicensingOffer;
 use App\Models\SchoolLicense;
 use App\Services\LicenseImport;
-use App\Services\LicensingContext;
 use App\Services\LicensingOfferWriter;
 use App\Services\LicensingSettings;
+use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
 use App\Services\SchoolStorage;
 use Filament\Actions\Action;
@@ -22,6 +22,7 @@ use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Filament\Schemas\Components\Utilities\Get;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
@@ -40,22 +41,45 @@ class MyLicenses extends Page
     #[Locked]
     public ?int $selectedLicenseId = null;
 
+    public function getSubheading(): ?string
+    {
+        return app(SchoolCapabilities::class)->exclusive() ? app(SchoolContext::class)->current()?->name : null;
+    }
+
     public static function canAccess(): bool
     {
         $school = app(SchoolContext::class)->current();
 
-        return app(LicensingSettings::class)->enabled() && $school?->status === 'active' && SchoolLicense::where('licensee_school_id', $school->id)->exists();
+        return $school?->status === 'active' && (app(SchoolCapabilities::class)->exclusive()
+            ? (app(SchoolCapabilities::class)->isLicensed($school) || SchoolLicense::where('licensee_school_id', $school->id)->exists())
+            : (app(LicensingSettings::class)->enabled() && SchoolLicense::where('licensee_school_id', $school->id)->exists()));
+    }
+
+    #[Locked]
+    public ?int $schoolId = null;
+
+    public function mount(): void
+    {
+        $this->schoolId = app(SchoolContext::class)->requireCurrent()->id;
+    }
+
+    public function hydrate(): void
+    {
+        abort_unless($this->schoolId === app(SchoolContext::class)->current()?->id, 403, 'O contexto mudou. Recarregue a página.');
     }
 
     private function license(int $id): SchoolLicense
     {
-        return app(LicensingContext::class)->purchased()->with(['offer.sourceCourse', 'producer'])->findOrFail($id);
+        abort_unless(static::canAccess() && $this->schoolId === app(SchoolContext::class)->current()?->id, 403);
+
+        return SchoolLicense::where('licensee_school_id', $this->schoolId)->with(['offer.sourceCourse', 'producer'])->findOrFail($id);
     }
 
     protected function getViewData(): array
     {
-        $school = app(LicensingContext::class)->school();
-        $licenses = app(LicensingContext::class)->purchased()->with(['offer', 'producer', 'courseLicenses.course'])->addSelect([
+        $school = app(SchoolContext::class)->requireCurrent();
+        abort_unless(static::canAccess(), 403);
+        $licenses = SchoolLicense::where('licensee_school_id', $school->id)->with(['offer', 'producer', 'courseLicenses.course'])->addSelect([
             'unit_balance' => DB::table('license_credit_units')->selectRaw('COUNT(*)')->whereColumn('license_id', 'school_licenses.id')->where('state', 'available')->where(fn ($query) => $query->where('school_licenses.state', 'suspended')->orWhereNull('expires_at')->orWhere('expires_at', '>', now())),
             'debt_count' => DB::table('license_credit_debts')->selectRaw('COUNT(*)')->whereColumn('license_id', 'school_licenses.id')->where('resolution', 'open'),
             'next_expiry' => DB::table('license_credit_units')->selectRaw('MIN(expires_at)')->whereColumn('license_id', 'school_licenses.id')->where('state', 'available')->where('expires_at', '>', now()),
@@ -73,7 +97,16 @@ class MyLicenses extends Page
         $storageReady = app(SchoolStorage::class)->settings($school->id) !== null;
         $deliveryReady = ($school->smtp_enabled && $school->smtp_verified_at) || ($school->chait_enabled && $school->chait_verified_at);
 
-        return compact('school', 'licenses', 'counts', 'imports', 'detail', 'entries', 'lots', 'deadlines', 'storageReady', 'deliveryReady');
+        $catalog = null;
+        if (app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->isLicensed($school)) {
+            $offers = LicensingOffer::where('producer_school_id', app(SchoolCapabilities::class)->officialSchoolId())
+                ->where('enabled', true)->with(['producer', 'sourceCourse'])->orderBy('id')->get()
+                ->filter(fn (LicensingOffer $offer): bool => app(LicensingOfferWriter::class)->available($offer))->values();
+            $page = $this->getPage('catalogPage');
+            $catalog = new LengthAwarePaginator($offers->forPage($page, 12), $offers->count(), 12, $page, ['pageName' => 'catalogPage', 'path' => request()->url()]);
+        }
+
+        return compact('school', 'licenses', 'counts', 'imports', 'detail', 'entries', 'lots', 'deadlines', 'storageReady', 'deliveryReady', 'catalog');
     }
 
     public function createFull(int $licenseId): void
@@ -81,6 +114,16 @@ class MyLicenses extends Page
         $license = $this->license($licenseId);
         app(LicenseImport::class)->prepare($license, 'full-'.$license->id);
         Notification::make()->title('Importação registrada')->success()->send();
+    }
+
+    public function fullImportAction(): Action
+    {
+        return Action::make('fullImport')->label('Criar curso completo')->schema([Hidden::make('command_id')->default(fn (): string => (string) Str::ulid())])
+            ->requiresConfirmation()->modalDescription('Criar o curso não gasta créditos. Cada matrícula utiliza um crédito desta licença.')
+            ->action(function (array $data, array $arguments): void {
+                app(LicenseImport::class)->prepare($this->license((int) $arguments['id']), $data['command_id']);
+                Notification::make()->title('Importação registrada')->success()->send();
+            });
     }
 
     public function retryImport(int $importId): void
@@ -103,7 +146,7 @@ class MyLicenses extends Page
             Select::make('target_id')->label('Destino')->placeholder('Novo curso')->options(function () use ($arguments): array {
                 $license = $this->license((int) $arguments['id']);
 
-                return Course::where('school_id', $license->licensee_school_id)->where('licensing_import_pending', false)->whereNotIn('id', LicensingOffer::select('source_course_id'))->where(fn ($query) => $query->whereNull('first_enrolled_at')->orWhereHas('courseLicenses', fn ($link) => $link->where('school_license_id', $license->id)))->orderBy('title')->pluck('title', 'id')->all();
+                return Course::where('school_id', $license->licensee_school_id)->where('licensing_import_pending', false)->whereNotIn('id', LicensingOffer::select('source_course_id'))->when(app(SchoolCapabilities::class)->exclusive(), fn ($query) => $query->whereHas('courseLicenses'))->where(fn ($query) => $query->whereNull('first_enrolled_at')->orWhereHas('courseLicenses', fn ($link) => $link->where('school_license_id', $license->id)))->orderBy('title')->pluck('title', 'id')->all();
             })->live(),
             Toggle::make('update')->label('Atualizar versões já copiadas')->default((bool) ($arguments['updates'] ?? false))->live(),
             Select::make('item_ids')->label('Aulas e apostilas')->multiple()->searchable()->required()->options(function () use ($arguments): array {

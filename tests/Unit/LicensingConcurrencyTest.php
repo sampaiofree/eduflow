@@ -25,6 +25,7 @@ use App\Services\LicenseActivation;
 use App\Services\LicenseBalance;
 use App\Services\LicenseImport;
 use App\Services\LicensingPaymentEvents;
+use App\Services\SchoolCapabilities;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
@@ -109,13 +110,46 @@ function raceLicensingOperations(array $operations, ?int $lockSchool = null, int
     return $results;
 }
 
-test('two concurrent API enrollments compete for the last credit under real row locks', function (): void {
+function pilotConcurrentLicense(Course $course, Plan $plan, School $producer): SchoolLicense
+{
+    $source = Course::factory()->for($producer)->create();
+    $original = Content::factory()->for($source)->freeVideo()->create(['access_level' => 'paid']);
+    $offer = LicensingOffer::factory()->for($source, 'sourceCourse')->create();
+    $license = SchoolLicense::factory()->create(['offer_id' => $offer->id, 'producer_school_id' => $producer->id, 'licensee_school_id' => $course->school_id]);
+    $link = CourseLicense::factory()->create(['school_license_id' => $license->id, 'licensee_school_id' => $course->school_id, 'course_id' => $course->id]);
+    $copy = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'paid']);
+    $copy->plans()->attach($plan->id, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    DB::table('licensed_contents')->insert(['course_license_id' => $link->id, 'course_id' => $course->id, 'content_id' => $copy->id, 'source_key' => 'content-'.$original->id, 'source_revision' => hash('sha256', 'original'), 'free_ceiling' => 'paid', 'imported_at' => now()]);
+
+    return $license;
+}
+
+test('concurrent official registrations preserve the first school identity', function (): void {
+    config(['eduflow.licensing.legacy_test_mode' => false]);
+    $schools = School::factory()->count(2)->create();
+    $results = raceLicensingOperations($schools->map(fn (School $school): Closure => function () use ($school): int {
+        app(SchoolCapabilities::class)->registerOfficial($school, true);
+
+        return $school->id;
+    })->all());
+    expect(collect($results)->where('ok', true)->count())->toBe(1)
+        ->and(app(SchoolCapabilities::class)->officialSchoolId())->toBe(collect($results)->firstWhere('ok', true)['value']);
+});
+
+test('two concurrent API enrollments compete for the last credit under real row locks', function (bool $exclusive): void {
+    config(['eduflow.licensing.legacy_test_mode' => ! $exclusive]);
     $tokenHash = hash('sha256', 'synthetic-api-token');
     $school = School::factory()->create(['enrollment_api_token_hash' => $tokenHash]);
     $course = Course::factory()->for($school)->create(['status' => 'published']);
     $plan = Plan::factory()->for($course)->active()->create();
-    $license = SchoolLicense::factory()->create(['licensee_school_id' => $school->id]);
-    CourseLicense::factory()->create(['school_license_id' => $license->id, 'licensee_school_id' => $school->id, 'course_id' => $course->id]);
+    if ($exclusive) {
+        $producer = School::factory()->create(['licensing_producer_enabled' => true]);
+        app(SchoolCapabilities::class)->registerOfficial($producer, true);
+        $license = pilotConcurrentLicense($course, $plan, $producer);
+    } else {
+        $license = SchoolLicense::factory()->create(['licensee_school_id' => $school->id]);
+        CourseLicense::factory()->create(['school_license_id' => $license->id, 'licensee_school_id' => $school->id, 'course_id' => $course->id]);
+    }
     grantTestCredits($license, 1);
     $inputs = array_map(fn ($index): array => ['name' => 'Aluno '.$index, 'email' => 'student'.$index.'@example.test', 'whatsapp' => '2799999000'.$index, 'course_id' => $course->id, 'plan_id' => $plan->id, 'source' => 'synthetic-api', 'external_reference' => 'purchase-'.$index], [1, 2]);
     $results = raceLicensingOperations(array_map(fn (array $input): Closure => fn (): int => app(EnrollmentWriter::class)->createFromApi(School::findOrFail($school->id), $tokenHash, $input)[0]->id, $inputs));
@@ -123,11 +157,16 @@ test('two concurrent API enrollments compete for the last credit under real row 
     $winner = Enrollment::sole();
     [$same, $created] = app(EnrollmentWriter::class)->createFromApi($school, $tokenHash, $winner->external_reference === 'purchase-1' ? $inputs[0] : $inputs[1]);
     expect($same->id)->toBe($winner->id)->and($created)->toBeFalse();
-});
+})->with(['legacy' => false, 'exclusive pilot' => true]);
 
-test('concurrent redemptions of the same document grant only one free benefit', function (): void {
+test('concurrent redemptions of the same document grant only one free benefit', function (bool $exclusive): void {
+    config(['eduflow.licensing.legacy_test_mode' => ! $exclusive]);
     $producer = School::factory()->create(['licensing_producer_enabled' => true, 'smtp_enabled' => true, 'smtp_verified_at' => now()]);
     $course = Course::factory()->for($producer)->create();
+    if ($exclusive) {
+        app(SchoolCapabilities::class)->registerOfficial($producer, true);
+        Content::factory()->for($course)->freeVideo()->create();
+    }
     $offer = LicensingOffer::factory()->create(['source_course_id' => $course->id, 'producer_school_id' => $producer->id, 'enabled' => true]);
     $package = LicensingPackage::factory()->free()->create(['offer_id' => $offer->id, 'enabled' => true, 'published_at' => now()]);
     $activation = app(LicenseActivation::class);
@@ -137,17 +176,25 @@ test('concurrent redemptions of the same document grant only one free benefit', 
     $tokens = DB::table('licensing_orders')->orderBy('id')->pluck('id')->map(fn (int $id): string => $activation->issue($id))->all();
     $results = raceLicensingOperations(array_map(fn (string $token): Closure => fn (): int => app(LicenseActivation::class)->activate($token, null, ['password' => 'SyntheticPassword123', 'password_confirmation' => 'SyntheticPassword123'])[0]->id, $tokens));
     expect(collect($results)->where('ok', true)->count())->toBe(1)->and(DB::table('licensing_free_redemptions')->count())->toBe(1)->and(DB::table('license_credit_lots')->count())->toBe(1)->and(User::count())->toBe(1);
-});
+})->with(['legacy' => false, 'exclusive pilot' => true]);
 
-test('concurrent addition of an origin and the first enrollment cannot create a retroactive license', function (): void {
+test('concurrent addition of an origin and the first enrollment cannot create a retroactive license', function (bool $exclusive): void {
+    config(['eduflow.licensing.legacy_test_mode' => ! $exclusive]);
     $producer = School::factory()->create(['licensing_producer_enabled' => true]);
+    if ($exclusive) {
+        app(SchoolCapabilities::class)->registerOfficial($producer, true);
+    }
     $school = School::factory()->create(['enrollment_api_token_hash' => hash('sha256', 'api-test')]);
     $admin = User::factory()->hasAttached($school)->create();
     $this->actingAs($admin);
     $course = Course::factory()->for($school)->create(['status' => 'published']);
     $plan = Plan::factory()->for($course)->active()->create();
-    $first = SchoolLicense::factory()->create(['licensee_school_id' => $school->id]);
-    CourseLicense::factory()->create(['school_license_id' => $first->id, 'course_id' => $course->id, 'licensee_school_id' => $school->id]);
+    if ($exclusive) {
+        $first = pilotConcurrentLicense($course, $plan, $producer);
+    } else {
+        $first = SchoolLicense::factory()->create(['licensee_school_id' => $school->id]);
+        CourseLicense::factory()->create(['school_license_id' => $first->id, 'course_id' => $course->id, 'licensee_school_id' => $school->id]);
+    }
     grantTestCredits($first, 1);
     $source = Course::factory()->for($producer)->create();
     Content::factory()->for($source)->freeVideo()->create();
@@ -166,7 +213,7 @@ test('concurrent addition of an origin and the first enrollment cannot create a 
     expect($results[1]['ok'])->toBeTrue()->and(Enrollment::count())->toBe(1);
     $links = $course->courseLicenses()->count();
     expect(DB::table('license_credit_uses')->count())->toBe($links)->and($links)->toBe($results[0]['value'] === 'complete' ? 2 : 1);
-});
+})->with(['legacy' => false, 'exclusive pilot' => true]);
 
 test('certificate finalization and cancellation serialize on the same school in both arrival orders', function (int $firstWorker): void {
     fakeSchoolStorage();
@@ -206,12 +253,19 @@ test('certificate finalization and cancellation serialize on the same school in 
     }
 })->with([0, 1]);
 
-test('concurrent authenticated payment delivery and activation each produce one effect', function (): void {
+test('concurrent authenticated payment delivery and activation each produce one effect', function (bool $exclusive): void {
+    config(['eduflow.licensing.legacy_test_mode' => ! $exclusive]);
     config(['eduflow.licensing.paid_provider_verified' => true]);
     $secret = str_repeat('synthetic-secret-', 3);
-    $producer = School::factory()->create(['licensing_producer_enabled' => true, 'licensing_payment_secret' => $secret, 'licensing_payment_account' => 'concurrent-account']);
+    $producer = School::factory()->create(['licensing_producer_enabled' => true, 'licensing_payment_secret' => $secret, 'licensing_payment_account' => 'concurrent-account', 'smtp_enabled' => true, 'smtp_verified_at' => now()]);
+    if ($exclusive) {
+        app(SchoolCapabilities::class)->registerOfficial($producer, true);
+    }
     $course = Course::factory()->for($producer)->create();
-    $offer = LicensingOffer::factory()->create(['source_course_id' => $course->id, 'producer_school_id' => $producer->id]);
+    if ($exclusive) {
+        Content::factory()->for($course)->freeVideo()->create();
+    }
+    $offer = LicensingOffer::factory()->create(['source_course_id' => $course->id, 'producer_school_id' => $producer->id, 'enabled' => true]);
     $package = LicensingPackage::factory()->create(['offer_id' => $offer->id, 'enabled' => true, 'published_at' => now()]);
     PaymentOfferMapping::factory()->create(['school_id' => $producer->id, 'purpose' => 'licensing', 'plan_id' => null, 'licensing_package_id' => $package->id, 'external_offer_id' => 'PAC20']);
     $webhook = EnrollmentWebhook::factory()->create(['school_id' => $producer->id, 'enabled' => true]);
@@ -223,4 +277,4 @@ test('concurrent authenticated payment delivery and activation each produce one 
     $claim = fn (): int => app(LicenseActivation::class)->activate($token, null, ['password' => 'SyntheticPassword123', 'password_confirmation' => 'SyntheticPassword123'])[0]->id;
     $results = raceLicensingOperations([$claim, $claim]);
     expect(collect($results)->where('ok', true)->count())->toBe(1)->and(User::count())->toBe(1)->and(SchoolLicense::count())->toBe(1)->and(DB::table('license_credit_lots')->count())->toBe(1)->and(app(LicenseBalance::class)->balance(SchoolLicense::sole()))->toBe(20);
-});
+})->with(['legacy' => false, 'exclusive pilot' => true]);

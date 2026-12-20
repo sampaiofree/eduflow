@@ -90,7 +90,7 @@ class LicenseImport
 
     private function assertAvailable(SchoolLicense $license): void
     {
-        if (! $this->settings->allowsImports($license->producer) || $license->licensee->status !== 'active' || $license->state !== 'active' || $this->balance->debt($license) > 0) {
+        if (! $this->settings->allowsImports($license->producer) || ! app(SchoolCapabilities::class)->importLicensed($license->licensee) || $license->state !== 'active' || $this->balance->debt($license) > 0) {
             throw ValidationException::withMessages(['license' => 'A licença está indisponível para importação.']);
         }
     }
@@ -98,6 +98,9 @@ class LicenseImport
     private function assertDestination(Course $target, SchoolLicense $license, bool $confirm): array
     {
         abort_unless($target->school_id === $license->licensee_school_id, 403);
+        if (app(SchoolCapabilities::class)->exclusive() && ! $target->licensing_import_pending && ! app(LicensedCourseComposition::class)->hasOfficialOrigins($target)) {
+            throw ValidationException::withMessages(['course' => 'Escolha um curso licenciado da própria escola.']);
+        }
         if (LicensingOffer::where('source_course_id', $target->id)->exists()) {
             throw ValidationException::withMessages(['course' => 'Um produto de origem de licenças não pode receber conteúdos licenciados.']);
         }
@@ -203,6 +206,12 @@ class LicenseImport
                     foreach ($copied as $copy) {
                         $this->materialize($target, $link, $copy, $manifest['new']);
                     }
+                }
+                if ($target->status === 'published') {
+                    app(LicensedCourseComposition::class)->assertPublishable($target);
+                }
+                if (app(SchoolCapabilities::class)->exclusive() && ! app(LicensedCourseComposition::class)->hasOfficialOrigins($target)) {
+                    throw ValidationException::withMessages(['course' => 'O curso precisa de um vínculo oficial.']);
                 }
                 $target->forceFill(['licensing_import_pending' => false])->save();
                 DB::table('licensing_imports')->where('id', $id)->update(['state' => 'complete', 'completed_at' => now(), 'updated_at' => now()]);

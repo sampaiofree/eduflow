@@ -68,13 +68,13 @@ class Course extends Model
     {
         return ['requires_commercial_review' => 'boolean', 'cover_variants' => 'array', 'capture_enabled' => 'boolean', 'conversion_texts' => 'array', 'meta_access_token' => 'encrypted',
             'presentation_enabled' => 'boolean', 'registration_required' => 'boolean', 'presentation_show_plans' => 'boolean',
-            'presentation_benefits' => 'array', 'presentation_testimonials' => 'array', 'commercial_bar_enabled' => 'boolean', 'first_enrolled_at' => 'immutable_datetime', 'licensing_import_pending' => 'boolean'];
+            'presentation_benefits' => 'array', 'presentation_testimonials' => 'array', 'commercial_bar_enabled' => 'boolean', 'first_enrolled_at' => 'immutable_datetime', 'first_published_at' => 'immutable_datetime', 'licensing_import_pending' => 'boolean'];
     }
 
     #[Scope]
     protected function publiclyVisible(Builder $query): void
     {
-        $query->where('status', 'published');
+        $query->where('status', 'published')->where('licensing_import_pending', false);
     }
 
     protected static function booted(): void

@@ -44,7 +44,7 @@ class AdminPanelProvider extends PanelProvider
                 NavigationGroup::make(SchoolResource::SETTINGS_NAVIGATION_GROUP)
                     ->collapsible()
                     ->extraSidebarAttributes([
-                        'x-init' => 'if ($el.classList.contains("fi-active") && $store.sidebar.groupIsCollapsed(label)) { $store.sidebar.toggleCollapsedGroup(label) }',
+                        'x-init' => '$el.classList.contains(\'fi-active\') && $store.sidebar.groupIsCollapsed(label) && $store.sidebar.toggleCollapsedGroup(label)',
                     ]),
             ])
             ->databaseTransactions()

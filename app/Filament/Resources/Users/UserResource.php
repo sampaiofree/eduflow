@@ -5,7 +5,9 @@ namespace App\Filament\Resources\Users;
 use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Filament\Resources\Users\Pages\ListUsers;
+use App\Models\School;
 use App\Models\User;
+use App\Services\SchoolCapabilities;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -17,6 +19,7 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Validation\Rules\Password;
 
 class UserResource extends Resource
@@ -38,14 +41,33 @@ class UserResource extends Resource
             TextInput::make('email')->label('E-mail')->email()->required()->maxLength(255)->unique(ignoreRecord: true),
             TextInput::make('password')->label('Senha')->password()->revealable()->rule(Password::min(12)->letters()->numbers())->dehydrated(fn ($state): bool => filled($state))->required(fn (string $operation): bool => $operation === 'create'),
             Toggle::make('is_superadmin')->label('Superadministrador')->default(false),
-            Select::make('schools')->label('Escolas autorizadas')->relationship('schools', 'name')->multiple()->preload()->searchable(),
+            Select::make('schools')->label('Escolas autorizadas')->relationship('schools', 'name', modifyQueryUsing: fn ($query) => $query->when(app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->officialSchoolId() !== null, fn ($schools) => $schools->where('schools.id', '!=', app(SchoolCapabilities::class)->officialSchoolId())))->multiple()->preload()->searchable(),
             Select::make('status')->options(['active' => 'Ativo', 'inactive' => 'Inativo'])->default('active')->required(),
         ]);
     }
 
     public static function table(Table $table): Table
     {
-        return $table->columns([TextColumn::make('name')->label('Nome')->searchable(), TextColumn::make('email')->label('E-mail')->searchable(), IconColumn::make('is_superadmin')->label('Superadmin')->boolean(), TextColumn::make('schools.name')->label('Escolas')->badge(), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativo' : 'Inativo')])->recordActions([EditAction::make()]);
+        $capabilities = app(SchoolCapabilities::class);
+        $exclusive = $capabilities->exclusive();
+        $officialId = $exclusive ? $capabilities->officialSchoolId() : null;
+        $officialName = $officialId === null ? null : School::whereKey($officialId)->value('name');
+
+        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with('schools'))
+            ->columns([
+                TextColumn::make('name')->label('Nome')->searchable(),
+                TextColumn::make('email')->label('E-mail')->searchable(),
+                IconColumn::make('is_superadmin')->label('Superadmin')->boolean(),
+                TextColumn::make('schools.name')->label('Escolas')->badge()
+                    ->state(function (User $record) use ($exclusive, $officialId, $officialName): array {
+                        if ($exclusive && $record->is_superadmin && $record->status === 'active') {
+                            return $officialName === null ? ['Todas as escolas'] : [$officialName.' · Oficial', 'Todas as escolas'];
+                        }
+
+                        return $record->schools->where('id', '!=', $officialId)->pluck('name')->all();
+                    }),
+                TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativo' : 'Inativo'),
+            ])->recordActions([EditAction::make()]);
     }
 
     public static function getPages(): array

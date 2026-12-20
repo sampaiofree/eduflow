@@ -41,6 +41,9 @@ class LicenseBalance
 
     public function admitsNewEnrollments(Course $course): bool
     {
+        if (app(LicensedCourseComposition::class)->required($course) && ! app(LicensedCourseComposition::class)->hasOfficialOrigins($course)) {
+            return false;
+        }
         $capacity = $this->capacity($course);
 
         return $capacity === null || (app(LicensingSettings::class)->allowsNewLicensedEnrollments() && $capacity > 0);

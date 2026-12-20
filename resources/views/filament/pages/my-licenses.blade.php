@@ -1,5 +1,18 @@
 <x-filament-panels::page>
     <div class="grid gap-4" wire:poll.10s>
+        @if($catalog)
+            <x-filament::section :heading="$licenses->isEmpty() ? 'Escolha um curso do EduFlow para começar' : 'Cursos disponíveis'">
+                @forelse($catalog as $offer)
+                    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 py-3">
+                        <p class="font-medium">{{ $offer->headline }}</p>
+                        <x-filament::button tag="a" :href="route('licensing.show', $offer->public_key)">Ver oferta</x-filament::button>
+                    </div>
+                @empty
+                    <p class="text-sm text-gray-600" role="status">Nenhuma oferta de licenciamento está disponível no momento.</p>
+                @endforelse
+                {{ $catalog->links() }}
+            </x-filament::section>
+        @endif
         @foreach($licenses as $license)
             @php($saldo = (int) $license->unit_balance - (int) $license->debt_count)
             @php($processes = $imports->get($license->id, collect()))
@@ -8,13 +21,13 @@
                 <div class="grid gap-3 sm:grid-cols-2">
                     <div><p class="text-2xl font-bold">{{ $saldo }} créditos</p><p class="text-sm text-gray-600">{{ $contentCounts->get('video', 0) }} {{ (int) $contentCounts->get('video', 0) === 1 ? 'aula' : 'aulas' }} · {{ $contentCounts->get('pdf', 0) }} {{ (int) $contentCounts->get('pdf', 0) === 1 ? 'apostila' : 'apostilas' }}</p><p class="text-sm text-gray-600">{{ $license->producer->name }} · {{ $license->state === 'suspended' ? 'Saldo congelado' : ($saldo < 0 ? 'Saldo a compensar' : 'Saldo compartilhado') }}</p>@if($license->next_expiry && $license->state === 'active')<p class="text-sm">Próximo vencimento: {{ \Illuminate\Support\Carbon::parse($license->next_expiry, 'UTC')->setTimezone('America/Sao_Paulo')->subSecond()->format('d/m/Y') }}</p>@endif</div>
                     <div class="flex flex-wrap items-start gap-2">
-                        @if($license->state === 'active' && $saldo >= 0 && app(\App\Services\LicensingSettings::class)->allowsImports($license->producer))
-                            @if($license->courseLicenses->isEmpty() && $processes->isEmpty())<p class="w-full text-sm text-gray-600">Criar o curso não gasta créditos. Cada matrícula utiliza um crédito desta licença e o vínculo é permanente.</p><x-filament::button wire:click="createFull({{ $license->id }})" wire:loading.attr="disabled">Criar curso completo</x-filament::button>@endif
+                        @if($license->state === 'active' && $saldo >= 0 && app(\App\Services\SchoolCapabilities::class)->importLicensed($school) && app(\App\Services\LicensingSettings::class)->allowsImports($license->producer))
+                            @if(app(\App\Services\SchoolCapabilities::class)->exclusive()) {{ ($this->fullImportAction)(['id' => $license->id]) }} @elseif($license->courseLicenses->isEmpty() && $processes->isEmpty())<p class="w-full text-sm text-gray-600">Criar o curso não gasta créditos. Cada matrícula utiliza um crédito desta licença e o vínculo é permanente.</p><x-filament::button wire:click="createFull({{ $license->id }})" wire:loading.attr="disabled">Criar curso completo</x-filament::button>@endif
                             {{ ($this->importAction)(['id' => $license->id]) }}
                             @if($license->courseLicenses->isNotEmpty())<x-filament::button color="gray" wire:click="mountAction('import', {id: {{ $license->id }}, updates: true})">Ver atualizações</x-filament::button>@endif
                         @endif
                         <x-filament::button color="gray" wire:click="viewEntries({{ $license->id }})">Extrato</x-filament::button>
-                        @if($license->state === 'active' && $license->offer->enabled && app(\App\Services\LicensingSettings::class)->allowsNewSales($license->producer) && config('eduflow.licensing.paid_provider_verified') && app(\App\Services\LicensingOfferWriter::class)->packages($license->offer, true)->contains(fn ($package) => ! $package->is_free))<x-filament::button color="gray" tag="a" :href="route('licensing.show', $license->offer->public_key)">Comprar créditos</x-filament::button>@endif
+                        @if($license->state === 'active' && app(\App\Services\SchoolCapabilities::class)->importLicensed($school) && app(\App\Services\LicensingOfferWriter::class)->available($license->offer) && config('eduflow.licensing.paid_provider_verified') && app(\App\Services\LicensingOfferWriter::class)->packages($license->offer, true)->contains(fn ($package) => ! $package->is_free))<x-filament::button color="gray" tag="a" :href="route('licensing.show', $license->offer->public_key)">Comprar créditos</x-filament::button>@endif
                     </div>
                 </div>
                 @if($license->state === 'suspended')<p role="status" class="mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Licença suspensa em {{ $license->suspended_at?->format('d/m/Y') }}. {{ $license->suspension_reason }}. Os acessos já concedidos permanecem ativos.</p>@endif

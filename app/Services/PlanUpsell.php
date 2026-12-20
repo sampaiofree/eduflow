@@ -18,7 +18,7 @@ class PlanUpsell
             return null;
         }
 
-        if (! app(LicenseBalance::class)->admitsNewEnrollments($source->course)) {
+        if (! app(LicenseBalance::class)->admitsNewEnrollments($source->course) || ! app(LicensedCourseComposition::class)->planEligible($source, true) || ! app(LicensedCourseComposition::class)->planEligible($target, true)) {
             return null;
         }
         $source->load('certificates');

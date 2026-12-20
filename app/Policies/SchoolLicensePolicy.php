@@ -6,6 +6,7 @@ use App\Models\SchoolLicense;
 use App\Models\User;
 use App\Services\LicensingContext;
 use App\Services\LicensingSettings;
+use App\Services\SchoolCapabilities;
 
 class SchoolLicensePolicy
 {
@@ -16,6 +17,10 @@ class SchoolLicensePolicy
 
     public function supervise(User $user, SchoolLicense $license): bool
     {
-        return app(LicensingContext::class)->allows($user, $license->producer_school_id) && app(LicensingSettings::class)->producerEnabled($license->producer);
+        if (app(SchoolCapabilities::class)->exclusive()) {
+            return app(SchoolCapabilities::class)->manageLicensing($user, $license->producer);
+        }
+
+        return app(LicensingContext::class)->allows($user, $license->producer_school_id) && app(LicensingSettings::class)->producerEnabled($license->producer) && app(SchoolCapabilities::class)->manageLicensing($user, $license->producer);
     }
 }

@@ -19,20 +19,27 @@ use App\Services\LicenseActivation;
 use App\Services\LicenseBalance;
 use App\Services\LicenseImport;
 use App\Services\LicensingOfferWriter;
+use App\Services\SchoolCapabilities;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 
-test('a new school claims five credits imports a private workbook publishes manually and recovers one cancelled enrollment', function (): void {
+test('a new school claims five credits imports a private workbook publishes manually and recovers one cancelled enrollment', function (bool $exclusive): void {
+    config(['eduflow.licensing.legacy_test_mode' => ! $exclusive]);
     fakeSchoolStorage(false);
     Http::preventStrayRequests();
     Queue::fake([CopyLicensedCourse::class, SendLicensingClaim::class, SendEnrollmentNotice::class]);
     config(['eduflow.licensing.enabled' => true, 'eduflow.licensing.sales_enabled' => true, 'eduflow.licensing.imports_enabled' => true, 'eduflow.licensing.enrollments_enabled' => true]);
     $producer = School::factory()->create(['name' => 'Produtora Fictícia', 'licensing_producer_enabled' => true, 'smtp_enabled' => true, 'smtp_verified_at' => now()]);
     SchoolStorageSetting::factory()->for($producer)->create();
-    $this->actingAs(User::factory()->hasAttached($producer)->create());
+    if ($exclusive) {
+        app(SchoolCapabilities::class)->registerOfficial($producer, true);
+        $this->actingAs(User::factory()->create(['is_superadmin' => true]));
+    } else {
+        $this->actingAs(User::factory()->hasAttached($producer)->create());
+    }
     $source = Course::factory()->for($producer)->create(['title' => 'Administração']);
     $pdf = Content::factory()->for($source)->create(['title' => 'Apostila licenciada', 'access_level' => 'paid', 'material_format' => 'images']);
     ContentPage::factory()->for($pdf)->create();
@@ -84,4 +91,4 @@ test('a new school claims five credits imports a private workbook publishes manu
     Queue::assertPushed(SendLicensingClaim::class);
     Queue::assertPushed(SendEnrollmentNotice::class, 2);
     Http::assertNothingSent();
-});
+})->with(['legacy' => false, 'exclusive pilot' => true]);

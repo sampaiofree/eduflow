@@ -23,6 +23,9 @@ class PaymentOfferWriter
         return DB::transaction(function () use ($school, $input, $id): PaymentOfferMapping {
             School::whereKey($school->id)->lockForUpdate()->firstOrFail();
             $mapping = $id === null ? new PaymentOfferMapping : PaymentOfferMapping::where('school_id', $school->id)->lockForUpdate()->findOrFail($id);
+            if ($mapping->purpose === 'licensing' && app(SchoolCapabilities::class)->exclusive()) {
+                abort_unless(app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $school), 403);
+            }
             $input['purpose'] ??= 'enrollment';
             $input['external_product_id'] = ($input['external_product_id'] ?? null) === '' ? null : ($input['external_product_id'] ?? null);
             if (($input['identification_strategy'] ?? null) === 'offer_only') {
@@ -44,7 +47,7 @@ class PaymentOfferWriter
                 throw ValidationException::withMessages(['external_offer_id' => 'Informe o código exato, sem espaços nas extremidades.']);
             }
             if ($data['purpose'] === 'licensing') {
-                abort_unless(app(LicensingSettings::class)->producerEnabled($school), 403);
+                abort_unless(app(LicensingSettings::class)->producerEnabled($school) && app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $school), 403);
                 $package = LicensingPackage::whereHas('offer', fn ($query) => $query->where('producer_school_id', $school->id))->where('is_free', false)->findOrFail($data['licensing_package_id']);
                 if (Enrollment::where('school_id', $school->id)->where('external_product_id', $data['external_product_id'])->where('external_offer_id', $data['external_offer_id'])->exists()) {
                     throw ValidationException::withMessages(['external_offer_id' => 'Este código já concedeu matrículas. Preserve sua finalidade.']);
@@ -78,6 +81,9 @@ class PaymentOfferWriter
         DB::transaction(function () use ($school, $id): void {
             School::whereKey($school->id)->lockForUpdate()->firstOrFail();
             $mapping = PaymentOfferMapping::where('school_id', $school->id)->findOrFail($id);
+            if ($mapping->purpose === 'licensing' && app(SchoolCapabilities::class)->exclusive()) {
+                abort_unless(app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $school), 403);
+            }
             if ($mapping->purpose === 'licensing' && ($mapping->licensingPackage?->published_at || DB::table('licensing_order_items')->where('package_id', $mapping->licensing_package_id)->exists())) {
                 throw ValidationException::withMessages(['offer' => 'Preserve o vínculo histórico do pacote.']);
             }

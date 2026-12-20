@@ -9,7 +9,7 @@
         <x-filament::input.select id="school-context" name="school_id" onchange="this.form.submit()" aria-label="Escola em operação">
             <option value="">Selecione uma escola</option>
             @foreach($schools as $contextSchool)
-                <option value="{{ $contextSchool->id }}" @selected($currentSchool?->id === $contextSchool->id)>{{ $contextSchool->name }}</option>
+                <option value="{{ $contextSchool->id }}" @selected($currentSchool?->id === $contextSchool->id)>{{ app(\App\Services\SchoolCapabilities::class)->exclusive() && app(\App\Services\SchoolCapabilities::class)->isOfficial($contextSchool) ? $contextSchool->name.' · Oficial' : $contextSchool->name }}</option>
             @endforeach
         </x-filament::input.select>
     </x-filament::input.wrapper>

@@ -17,6 +17,7 @@ class CourseDuplication
     public function duplicate(Course $source): Course
     {
         Gate::authorize('update', $source);
+        abort_unless(app(SchoolCapabilities::class)->duplicateCourse(auth()->user(), $source), 403);
         $created = [];
         $settings = null;
         $storage = app(SchoolStorage::class);
@@ -24,8 +25,10 @@ class CourseDuplication
         try {
             return $storage->serialized($source->school_id, function () use ($source, $storage, $files, &$settings, &$created): Course {
                 $source = Course::lockForUpdate()->findOrFail($source->id);
+                Gate::authorize('update', $source);
+                abort_unless(app(SchoolCapabilities::class)->duplicateCourse(auth()->user(), $source), 403);
                 $source->load(['modules', 'contents.pages', 'contents.plans', 'certificates', 'plans.certificates']);
-                $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token', 'presentation_testimonials', 'first_enrolled_at', 'licensing_import_pending']);
+                $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token', 'presentation_testimonials', 'first_enrolled_at', 'first_published_at', 'licensing_import_pending']);
                 $copy->title = $source->title.' (cópia)';
                 $copy->title = Str::limit($copy->title, 255, '');
                 $copy->slug = Str::limit($source->slug, 125, '').'-copia-'.Str::lower(Str::random(8));

@@ -14,16 +14,21 @@ use App\Services\CourseRecordWriter;
 use App\Services\LicensedMaterialMedia;
 use App\Services\LicenseImport;
 use App\Services\LicensingOfferWriter;
+use App\Services\SchoolCapabilities;
 use App\Services\SchoolStorage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 
-test('a course import copies protected media into the licensee storage and preserves permanent links on duplication', function (): void {
+test('a course import copies protected media into the licensee storage and preserves permanent links on duplication', function (bool $exclusive): void {
+    config(['eduflow.licensing.legacy_test_mode' => ! $exclusive]);
     Queue::fake([CopyLicensedCourse::class]);
     fakeSchoolStorage();
     config(['eduflow.licensing.enabled' => true, 'eduflow.licensing.imports_enabled' => true]);
     $producer = School::factory()->create(['licensing_producer_enabled' => true]);
+    if ($exclusive) {
+        app(SchoolCapabilities::class)->registerOfficial($producer, true);
+    }
     $licensee = School::factory()->create();
     $this->actingAs(User::factory()->hasAttached($licensee)->create());
     $source = Course::factory()->for($producer)->create();
@@ -49,13 +54,17 @@ test('a course import copies protected media into the licensee storage and prese
     expect($duplicate->courseLicenses()->pluck('school_license_id')->all())->toBe([$license->id])->and($duplicate->contents()->count())->toBe(2);
     $copy->contents()->delete();
     expect($copy->isLicensed())->toBeTrue();
-});
+})->with(['legacy' => false, 'exclusive pilot' => true]);
 
-test('a failed second workbook page leaves no partial link and the same import can be retried', function (): void {
+test('a failed second workbook page leaves no partial link and the same import can be retried', function (bool $exclusive): void {
+    config(['eduflow.licensing.legacy_test_mode' => ! $exclusive]);
     Queue::fake([CopyLicensedCourse::class]);
     fakeSchoolStorage();
     config(['eduflow.licensing.enabled' => true, 'eduflow.licensing.imports_enabled' => true]);
     $producer = School::factory()->create(['licensing_producer_enabled' => true]);
+    if ($exclusive) {
+        app(SchoolCapabilities::class)->registerOfficial($producer, true);
+    }
     $licensee = School::factory()->create();
     $this->actingAs(User::factory()->hasAttached($licensee)->create());
     $source = Course::factory()->for($producer)->create();
@@ -76,12 +85,16 @@ test('a failed second workbook page leaves no partial link and the same import c
     $sourceDisk->put($second->image_path, $bytes);
     $importer->run($id);
     expect(DB::table('licensing_imports')->find($id)->state)->toBe('complete')->and($target->courseLicenses()->count())->toBe(1)->and($target->contents()->sole()->pages()->count())->toBe(2);
-});
+})->with(['legacy' => false, 'exclusive pilot' => true]);
 
-test('an explicit update preserves the local content identity and plans and removal at the source keeps the copy', function (): void {
+test('an explicit update preserves the local content identity and plans and removal at the source keeps the copy', function (bool $exclusive): void {
+    config(['eduflow.licensing.legacy_test_mode' => ! $exclusive]);
     Queue::fake([CopyLicensedCourse::class]);
     config(['eduflow.licensing.enabled' => true, 'eduflow.licensing.imports_enabled' => true]);
     $producer = School::factory()->create(['licensing_producer_enabled' => true]);
+    if ($exclusive) {
+        app(SchoolCapabilities::class)->registerOfficial($producer, true);
+    }
     $licensee = School::factory()->create();
     $this->actingAs(User::factory()->hasAttached($licensee)->create());
     $source = Course::factory()->for($producer)->create();
@@ -107,4 +120,4 @@ test('an explicit update preserves the local content identity and plans and remo
     $video->delete();
     expect($copy->fresh()->video_url)->toBe('https://www.youtube.com/watch?v=abcdefghijk')->and($target->isLicensed())->toBeTrue();
     expect(app(LicensingOfferWriter::class)->items($offer))->toBeEmpty();
-});
+})->with(['legacy' => false, 'exclusive pilot' => true]);

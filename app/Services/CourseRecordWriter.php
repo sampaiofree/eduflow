@@ -161,6 +161,9 @@ class CourseRecordWriter
 
         return app(CourseFiles::class)->withUploads($course, function (callable $store, callable $optimize, callable $storeCertificateTemplate) use ($course, $class, $data, $record): CourseRecord {
             $locked = Course::lockForUpdate()->findOrFail($course->id);
+            Gate::authorize('update', $locked);
+            $composition = app(LicensedCourseComposition::class);
+            $acquired = $composition->acquiredContent($locked);
             if ($record) {
                 abort_unless($record instanceof $class && (int) $record->course_id === (int) $locked->id && (int) $record->school_id === (int) $locked->school_id, 404);
                 $record = $record->fresh() ?? abort(404);
@@ -249,6 +252,7 @@ class CourseRecordWriter
             if ($locked->status === 'published') {
                 app(CoursePublishing::class)->assertPublishable($locked);
             }
+            $composition->assertAcquiredContent($locked, $acquired);
             Log::info('Registro do curso salvo', ['school_id' => $locked->school_id, 'course_id' => $locked->id, 'record_type' => $class, 'record_id' => $record->id, 'changed_fields' => array_keys($record->getChanges()), 'user_id' => auth()->id()]);
 
             return $record;
@@ -275,6 +279,8 @@ class CourseRecordWriter
         return DB::transaction(function () use ($course, $contentIds, $planIds, $detach): array {
             $locked = Course::lockForUpdate()->findOrFail($course->id);
             Gate::authorize('update', $locked);
+            $composition = app(LicensedCourseComposition::class);
+            $acquired = $composition->acquiredContent($locked);
             $contents = $locked->contents()->where('school_id', $locked->school_id)->whereKey($contentIds)->lockForUpdate()->get();
             if ($contents->count() !== count($contentIds)) {
                 throw ValidationException::withMessages(['content_ids' => 'Selecione somente conteúdos deste curso.']);
@@ -308,6 +314,7 @@ class CourseRecordWriter
             if ($locked->status === 'published') {
                 app(CoursePublishing::class)->assertPublishable($locked);
             }
+            $composition->assertAcquiredContent($locked, $acquired);
             Log::info('Vínculos de conteúdos com planos atualizados', [
                 'school_id' => $locked->school_id, 'course_id' => $locked->id,
                 'content_ids' => $contentIds, 'plan_ids' => $planIds,
@@ -526,6 +533,9 @@ class CourseRecordWriter
         abort_unless((int) $record->course_id === (int) $course->id && (int) $record->school_id === (int) $course->school_id, 404);
         app(SchoolStorage::class)->serialized($course->school_id, function () use ($course, $record): void {
             $locked = Course::lockForUpdate()->findOrFail($course->id);
+            Gate::authorize('update', $locked);
+            $composition = app(LicensedCourseComposition::class);
+            $acquired = $composition->acquiredContent($locked);
             if ($record instanceof Module) {
                 $order = (int) $locked->contents()->where('type', $record->type)->whereNull('module_id')->max('sort_order');
                 foreach ($record->contents()->orderBy('sort_order')->orderBy('id')->get() as $item) {
@@ -542,6 +552,7 @@ class CourseRecordWriter
                 throw ValidationException::withMessages(['plan' => 'Remova os vínculos de ofertas antes de excluir este plano.']);
             }
             $record->delete();
+            $composition->assertAcquiredContent($locked, $acquired);
             if ($locked->status === 'published') {
                 app(CoursePublishing::class)->assertPublishable($locked);
             }

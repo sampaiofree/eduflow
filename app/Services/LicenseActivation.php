@@ -72,6 +72,7 @@ class LicenseActivation
     public function requestFree(LicensingOffer $offer, int $packageId, #[SensitiveParameter] array $input): void
     {
         $contact = $this->contact($input, true);
+        abort_unless(app(LicensingSettings::class)->allowsBuyer($contact['email']), 403, 'O resgate está reservado aos participantes do piloto.');
         DB::transaction(function () use ($offer, $packageId, $contact): void {
             $school = School::lockForUpdate()->findOrFail($offer->producer_school_id);
             $current = $this->offers->publicOffer($school->slug, $offer->sourceCourse->slug);
@@ -83,6 +84,11 @@ class LicenseActivation
             $this->addItem($order, 'free', $package);
             SendLicensingClaim::dispatch($order)->afterCommit();
         }, 3);
+    }
+
+    public function paidPackageAvailable(LicensingPackage $package): bool
+    {
+        return $package->enabled && $package->published_at && $this->offers->paidReady($package) && $this->offers->available($package->offer);
     }
 
     public function snapshot(LicensingPackage $package): array
@@ -135,7 +141,11 @@ class LicenseActivation
 
     public function eligibleSchools(User $user, int $producer): Collection
     {
-        return $user->schools()->where('schools.status', 'active')->where('schools.id', '!=', $producer)->orderBy('schools.name')->get(['schools.id', 'schools.name', 'schools.slug']);
+        $capabilities = app(SchoolCapabilities::class);
+
+        return $user->schools()->where('schools.status', 'active')->where('schools.id', '!=', $producer)
+            ->when($capabilities->exclusive(), fn ($query) => $query->where('schools.operating_mode', 'licensed')->where('schools.id', '!=', $capabilities->officialSchoolId() ?? 0))
+            ->orderBy('schools.name')->get(['schools.id', 'schools.name', 'schools.slug']);
     }
 
     public function activate(#[SensitiveParameter] string $token, ?User $authenticated, #[SensitiveParameter] array $input): array
@@ -171,10 +181,17 @@ class LicenseActivation
                 }
             }
             School::whereIn('id', [$pending->producer_school_id, $school->id])->orderBy('id')->lockForUpdate()->get();
-            abort_unless($school->fresh()->status === 'active' && $user->schools()->whereKey($school->id)->exists(), 403);
+            abort_unless(app(SchoolCapabilities::class)->importLicensed($school->fresh()) && $user->schools()->whereKey($school->id)->exists(), 403);
             $order = DB::table('licensing_orders')->lockForUpdate()->find($pending->id);
             $claim = DB::table('licensing_claims')->where('order_id', $order->id)->where('token_digest', hash('sha256', $token))->whereNull('used_at')->whereNull('invalidated_at')->where('expires_at', '>', now())->lockForUpdate()->first();
             abort_unless($claim && ! $order->verified_at && DB::table('licensing_order_items')->where('order_id', $order->id)->where('state', 'approved')->exists(), 409);
+            if (app(SchoolCapabilities::class)->exclusive()) {
+                $availableItems = DB::table('licensing_order_items')->where('order_id', $order->id)->where('state', 'approved')
+                    ->whereNotIn('offer_id', SchoolLicense::where('licensee_school_id', $school->id)->where('state', 'suspended')->select('offer_id'))->exists();
+                if (! $availableItems) {
+                    throw ValidationException::withMessages(['school_id' => 'A licença está suspensa. Entre em contato com o EduFlow antes de ativar.']);
+                }
+            }
             DB::table('licensing_orders')->where('id', $order->id)->update(['target_school_id' => $school->id, 'buyer_user_id' => $user->id, 'verified_at' => now(), 'claim_state' => 'verified', 'updated_at' => now()]);
             DB::table('licensing_claims')->where('id', $claim->id)->update(['verified_at' => now(), 'used_at' => now()]);
             $this->grantVerified($order->id);
@@ -192,7 +209,9 @@ class LicenseActivation
             }
             School::whereIn('id', [$order->producer_school_id, $order->target_school_id])->orderBy('id')->lockForUpdate()->get();
             $order = DB::table('licensing_orders')->lockForUpdate()->find($orderId);
-            abort_unless($order->producer_school_id !== $order->target_school_id && School::whereKey($order->target_school_id)->where('status', 'active')->exists(), 403);
+            $target = School::findOrFail($order->target_school_id);
+            abort_unless($order->producer_school_id !== $order->target_school_id && $target->status === 'active'
+                && (app(SchoolCapabilities::class)->importLicensed($target) || ($target->operating_mode === null && ! app(SchoolCapabilities::class)->isOfficial($target))), 403);
             $buyer = $this->buyer($order);
             foreach (DB::table('licensing_order_items')->where('order_id', $orderId)->where('state', 'approved')->orderBy('offer_id')->lockForUpdate()->get() as $item) {
                 $offer = LicensingOffer::where('producer_school_id', $order->producer_school_id)->findOrFail($item->offer_id);

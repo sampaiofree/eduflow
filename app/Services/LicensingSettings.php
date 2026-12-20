@@ -16,12 +16,25 @@ class LicensingSettings
 
     public function producerEnabled(School $school): bool
     {
-        return $this->enabled() && $school->status === 'active' && $school->licensing_producer_enabled;
+        return $this->enabled() && $school->status === 'active' && $school->licensing_producer_enabled
+            && (! app(SchoolCapabilities::class)->exclusive() || app(SchoolCapabilities::class)->isOfficial($school));
     }
 
     public function allowsNewSales(School $producer): bool
     {
         return $this->producerEnabled($producer) && config('eduflow.licensing.sales_enabled') === true;
+    }
+
+    public function allowsBuyer(string $email): bool
+    {
+        $configured = config('eduflow.licensing.pilot_emails');
+        if ($configured === null) {
+            return true;
+        }
+
+        $emails = array_map(fn (string $address): string => mb_strtolower(trim($address)), explode(',', (string) $configured));
+
+        return in_array(mb_strtolower(trim($email)), $emails, true);
     }
 
     public function allowsImports(School $producer): bool

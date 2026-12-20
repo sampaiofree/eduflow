@@ -8,6 +8,7 @@ use App\Models\EnrollmentWebhook;
 use App\Models\LicensingPackage;
 use App\Models\PaymentOfferMapping;
 use App\Models\School;
+use App\Models\SchoolLicense;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -45,7 +46,8 @@ class LicensingPaymentEvents
 
     public function receive(EnrollmentWebhook $webhook, School $school, #[SensitiveParameter] string $json, #[SensitiveParameter] ?string $signature): array
     {
-        abort_unless(config('eduflow.licensing.paid_provider_verified') === true && filled($school->licensing_payment_secret) && filled($school->licensing_payment_account)
+        $historical = app(SchoolCapabilities::class)->exclusive() && DB::table('licensing_orders')->where('producer_school_id', $school->id)->where('source', 'paid')->where('integration_account_key', $school->licensing_payment_account)->exists();
+        abort_unless((config('eduflow.licensing.paid_provider_verified') === true || $historical) && filled($school->licensing_payment_secret) && filled($school->licensing_payment_account)
             && is_string($signature) && hash_equals(hash_hmac('sha256', $json, $school->licensing_payment_secret), $signature), 401, 'Confirmação financeira indisponível.');
         $decoded = app(EnrollmentWebhookPayload::class)->decode($json);
         try {
@@ -83,7 +85,20 @@ class LicensingPaymentEvents
 
     public function retry(int $eventId, School $school): void
     {
-        abort_unless(app(LicensingContext::class)->producer()->id === $school->id, 403);
+        abort_unless(app(LicensingContext::class)->creditProducer()->id === $school->id, 403);
+        $this->reprocess($eventId, $school);
+    }
+
+    public function reconcileStoredEvent(int $eventId): void
+    {
+        abort_unless(app()->runningInConsole() && auth()->guest(), 403);
+        $event = DB::table('licensing_events')->find($eventId);
+        abort_unless($event, 404);
+        $this->reprocess($eventId, School::findOrFail($event->producer_school_id));
+    }
+
+    private function reprocess(int $eventId, School $school): void
+    {
         DB::transaction(function () use ($eventId, $school): void {
             $school = School::lockForUpdate()->findOrFail($school->id);
             $event = DB::table('licensing_events')->where('producer_school_id', $school->id)->lockForUpdate()->find($eventId);
@@ -93,6 +108,13 @@ class LicensingPaymentEvents
                 $this->process($event, $webhook, $school, json_decode(Crypt::decryptString($event->payload), true, flags: JSON_THROW_ON_ERROR));
             }
         }, 3);
+    }
+
+    private function canAdmit(?LicensingPackage $package, ?int $targetId): bool
+    {
+        return $package && $this->activation->paidPackageAvailable($package)
+            && ($targetId === null || (app(SchoolCapabilities::class)->importLicensed(School::findOrFail($targetId))
+                && ! SchoolLicense::where('offer_id', $package->offer_id)->where('licensee_school_id', $targetId)->where('state', 'suspended')->exists()));
     }
 
     private function process(object $event, EnrollmentWebhook $webhook, School $school, array $data): array
@@ -157,7 +179,9 @@ class LicensingPaymentEvents
 
                     continue;
                 }
-                if ($existing->state === 'approval_pending' && app(LicensingSettings::class)->allowsNewSales($school)) {
+                if ($existing->state === 'approval_pending' && app(LicensingSettings::class)->allowsNewSales($school)
+                    && (! app(SchoolCapabilities::class)->exclusive() || ($this->canAdmit(LicensingPackage::find($existing->package_id), $order?->target_school_id)
+                        && app(LicensingSettings::class)->allowsBuyer($contact['email'] ?? ($order && $order->buyer_contact ? ($this->activation->buyer($order)['email'] ?? '') : ''))))) {
                     DB::table('licensing_order_items')->where('id', $existing->id)->update(['state' => 'approved']);
                     $approved = true;
                     $newItem = true;
@@ -185,7 +209,11 @@ class LicensingPaymentEvents
 
                 continue;
             }
-            $accepting = app(LicensingSettings::class)->allowsNewSales($school) || $order?->verified_at;
+            $accepting = app(LicensingSettings::class)->allowsNewSales($school) || (! app(SchoolCapabilities::class)->exclusive() && $order?->verified_at);
+            if (app(SchoolCapabilities::class)->exclusive()) {
+                $accepting = $accepting && $this->canAdmit($package, $order?->target_school_id)
+                    && app(LicensingSettings::class)->allowsBuyer($contact['email'] ?? ($order && $order->buyer_contact ? ($this->activation->buyer($order)['email'] ?? '') : ''));
+            }
             $itemState = $tombstone ? 'reversed' : ($accepting ? 'approved' : 'approval_pending');
             $itemId = $this->activation->addItem($orderId, $itemKey, $package, $itemState);
             $pending = $pending || $itemState === 'approval_pending';

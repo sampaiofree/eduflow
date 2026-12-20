@@ -5,17 +5,29 @@ namespace App\Console\Commands;
 use App\Jobs\CopyLicensedCourse;
 use App\Jobs\ProcessLicensingOrder;
 use App\Jobs\SendLicensingClaim;
+use App\Services\LicensingPaymentEvents;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
 class ReconcileLicensingOperations extends Command
 {
-    protected $signature = 'eduflow:reconcile-licensing-operations';
+    protected $signature = 'eduflow:reconcile-licensing-operations {--event= : Reprocessar explicitamente um evento financeiro persistido}';
 
     protected $description = 'Retoma importações e efeitos financeiros persistidos que aguardam processamento';
 
-    public function handle(): int
+    public function handle(LicensingPaymentEvents $payments): int
     {
+        if ($this->option('event') !== null) {
+            $eventId = filter_var($this->option('event'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+            if ($eventId === false) {
+                $this->error('Informe o ID do evento financeiro.');
+
+                return self::FAILURE;
+            }
+            $payments->reconcileStoredEvent($eventId);
+
+            return self::SUCCESS;
+        }
         DB::table('licensing_imports')->where(function ($query): void {
             $query->where(fn ($pending) => $pending->where('state', 'pending')->where('updated_at', '<=', now()->subMinutes(2)))
                 ->orWhere(fn ($copying) => $copying->where('state', 'copying')->where('updated_at', '<=', now()->subMinutes(30)));

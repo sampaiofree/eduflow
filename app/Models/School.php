@@ -52,6 +52,9 @@ class School extends Model
 
     protected static function booted(): void
     {
+        static::creating(function (School $school): void {
+            $school->operating_mode = 'licensed';
+        });
         static::saving(function (School $school): void {
             if ($school->exists && $school->isDirty([...SchoolIntegrationSettings::SMTP_FIELDS, 'smtp_password'])) {
                 $school->smtp_verified_at = null;

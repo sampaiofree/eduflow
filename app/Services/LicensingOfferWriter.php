@@ -45,7 +45,7 @@ class LicensingOfferWriter
         return DB::transaction(function () use ($school, $course, $data): LicensingOffer {
             $producer = School::lockForUpdate()->findOrFail($school->id);
             $source = Course::where('school_id', $producer->id)->lockForUpdate()->findOrFail($course->id);
-            abort_unless($this->settings->producerEnabled($producer) && ! $source->isLicensed(), 403);
+            abort_unless($this->settings->producerEnabled($producer) && app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $producer) && ! $source->isLicensed(), 403);
             $offer = LicensingOffer::where('source_course_id', $source->id)->lockForUpdate()->first() ?? new LicensingOffer;
             $policy = array_replace(LicensingOffer::DEFAULT_RECOVERY_POLICY, $data['recovery_policy'] ?? $offer->recovery_policy ?? []);
             $offer->forceFill(['producer_school_id' => $producer->id, 'source_course_id' => $source->id, 'public_key' => $offer->public_key ?? (string) Str::ulid(), 'headline' => $data['headline'], 'summary' => $data['summary'] ?? null, 'selection_mode' => $data['selection_mode'], 'recovery_policy' => $policy, 'revision' => $offer->exists ? $offer->revision + 1 : 1])->save();
@@ -75,6 +75,9 @@ class LicensingOfferWriter
         return DB::transaction(function () use ($offer): Collection {
             $current = LicensingOffer::lockForUpdate()->findOrFail($offer->id);
             $contents = $current->sourceCourse->contents()->where('status', 'published')->with('module')->get();
+            if (app(SchoolCapabilities::class)->exclusive()) {
+                $contents = $contents->filter(fn (Content $content): bool => app(LicensedCourseComposition::class)->usable($content));
+            }
             if ($current->selection_mode === 'selected') {
                 $contents = $contents->whereIn('id', DB::table('licensing_items')->where('offer_id', $current->id)->where('included', true)->pluck('content_id'));
             }
@@ -161,8 +164,12 @@ class LicensingOfferWriter
             $current = LicensingOffer::lockForUpdate()->findOrFail($offer->id);
             Gate::authorize('update', $current);
             if ($enabled) {
+                abort_if($current->sourceCourse->status === 'archived', 422, 'O curso de origem está arquivado.');
                 if (! $current->producer->smtp_enabled || ! $current->producer->smtp_verified_at || $this->items($current)->isEmpty() || $this->packages($current)->isEmpty()) {
                     throw ValidationException::withMessages(['offer' => 'Configure e teste o envio por e-mail, escolha conteúdos e prepare pelo menos um pacote disponível.']);
+                }
+                if (app(SchoolCapabilities::class)->exclusive() && $current->sourceCourse->contents()->whereIn('id', $this->items($current)->pluck('content_id'))->with('pages')->get()->contains(fn (Content $content): bool => ! app(LicensedCourseComposition::class)->usable($content, true))) {
+                    throw ValidationException::withMessages(['offer' => 'Confira os arquivos e vídeos do curso antes de publicar a oferta.']);
                 }
                 $current->packages()->whereIn('id', $this->packages($current)->pluck('id'))->whereNull('published_at')->update(['published_at' => now()]);
             }
@@ -170,10 +177,18 @@ class LicensingOfferWriter
         }, 3);
     }
 
+    public function available(LicensingOffer $offer): bool
+    {
+        return $offer->enabled && $offer->sourceCourse->status !== 'archived'
+            && $this->settings->allowsNewSales($offer->producer) && $offer->producer->smtp_enabled && $offer->producer->smtp_verified_at
+            && ! $offer->sourceCourse->isLicensed() && $this->packages($offer, true)->isNotEmpty()
+            && (! app(SchoolCapabilities::class)->exclusive() || $this->items($offer)->isNotEmpty());
+    }
+
     public function publicOffer(string $school, string $course): LicensingOffer
     {
         $offer = LicensingOffer::where('enabled', true)->whereHas('producer', fn ($query) => $query->where('slug', $school)->where('status', 'active')->where('licensing_producer_enabled', true))->whereHas('sourceCourse', fn ($query) => $query->where('slug', $course)->where('status', '!=', 'archived'))->with(['producer', 'sourceCourse'])->firstOrFail();
-        abort_unless($this->settings->allowsNewSales($offer->producer) && $offer->producer->smtp_enabled && $offer->producer->smtp_verified_at && ! $offer->sourceCourse->isLicensed() && $this->packages($offer, true)->isNotEmpty(), 404);
+        abort_unless($this->available($offer), 404);
 
         return $offer;
     }

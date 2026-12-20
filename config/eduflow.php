@@ -15,6 +15,7 @@ return [
     ],
 
     'licensing' => [
+        'pilot_emails' => env('EDUFLOW_LICENSING_PILOT_EMAILS'),
         'enabled' => env('EDUFLOW_LICENSING_ENABLED', false) === true,
         'sales_enabled' => env('EDUFLOW_LICENSING_SALES_ENABLED', false) === true,
         'imports_enabled' => env('EDUFLOW_LICENSING_IMPORTS_ENABLED', false) === true,

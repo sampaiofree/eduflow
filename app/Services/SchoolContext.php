@@ -14,7 +14,13 @@ class SchoolContext
             return new Collection;
         }
 
-        return $user->is_superadmin ? School::orderBy('name')->get() : $user->schools()->orderBy('name')->get();
+        if ($user->is_superadmin) {
+            return School::orderBy('name')->get();
+        }
+        $capabilities = app(SchoolCapabilities::class);
+        $officialId = $capabilities->exclusive() ? $capabilities->officialSchoolId() : null;
+
+        return $user->schools()->when($officialId !== null, fn ($query) => $query->where('schools.id', '!=', $officialId))->orderBy('name')->get();
     }
 
     public function current(?User $user = null): ?School

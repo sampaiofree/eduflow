@@ -281,11 +281,15 @@ class EnrollmentWriter
                 throw ValidationException::withMessages(['plan_id' => 'Selecione um plano ativo de um curso publicado desta escola.']);
             }
 
+            if (! app(LicensedCourseComposition::class)->planEligible($plan, true)) {
+                throw ValidationException::withMessages(['plan_id' => 'O plano precisa incluir conteúdo pago licenciado do EduFlow.']);
+            }
             $licensed = $course->isLicensed();
             if ($licensed && ! app(LicensingSettings::class)->allowsNewLicensedEnrollments()) {
                 throw ValidationException::withMessages(['plan_id' => 'Novas matrículas licenciadas estão temporariamente bloqueadas.']);
             }
             if ($licensed && $source === 'manual' && ! (($currentSchool->smtp_enabled && $currentSchool->smtp_verified_at) || ($currentSchool->chait_enabled && $currentSchool->chait_verified_at && filled($currentSchool->chait_webhook_url)))) {
+                Log::info('Matrícula licenciada bloqueada por entrega', ['school_id' => $school->id, 'course_id' => $course->id]);
                 throw ValidationException::withMessages(['plan_id' => 'Configure o e-mail ou o Chait da sua escola antes de matricular.']);
             }
 

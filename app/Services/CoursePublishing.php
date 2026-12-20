@@ -11,6 +11,7 @@ class CoursePublishing
 {
     public function assertPublishable(Course $course, bool $publishing = false): void
     {
+        app(LicensedCourseComposition::class)->assertPublishable($course, $publishing);
         $course->load(['contents', 'plans', 'certificates.plans', 'school']);
         $active = $course->plans->where('status', 'active');
         $published = $course->contents->where('status', 'published');
@@ -35,7 +36,8 @@ class CoursePublishing
         if ($published->isEmpty() && $active->isEmpty()) {
             $errors['status'] = 'Cadastre ao menos um conteúdo publicado ou plano ativo.';
         }
-        if ($published->contains('access_level', 'paid') && $active->isEmpty() && ! $course->plans()->whereHas('enrollments', fn ($query) => $query->where('status', 'active'))->exists()) {
+        $preparingLicensedPlan = app(LicensedCourseComposition::class)->required($course) && $published->where('access_level', 'paid')->every(fn ($content): bool => $content->plans()->where('status', 'inactive')->exists());
+        if ($published->contains('access_level', 'paid') && $active->isEmpty() && ! $preparingLicensedPlan && ! $course->plans()->whereHas('enrollments', fn ($query) => $query->where('status', 'active'))->exists()) {
             $errors['plans'] = 'Conteúdo premium publicado exige pelo menos um plano ativo.';
         }
         foreach ($published as $content) {
@@ -62,10 +64,13 @@ class CoursePublishing
     {
         Gate::authorize('update', $course);
         app(SchoolStorage::class)->serialized($course->school_id, function () use ($course): void {
+            if (app(LicensedCourseComposition::class)->required($course) && ! app(SchoolStorage::class)->settings($course->school_id)) {
+                Log::info('Publicação licenciada bloqueada por armazenamento', ['school_id' => $course->school_id, 'course_id' => $course->id]);
+            }
             app(SchoolStorage::class)->requireSettings($course->school_id);
             $locked = Course::lockForUpdate()->findOrFail($course->id);
             $this->assertPublishable($locked, true);
-            $locked->update(['status' => 'published']);
+            $locked->forceFill(['status' => 'published', 'first_published_at' => $locked->first_published_at ?? now()])->save();
             Log::info('Curso publicado', ['course_id' => $locked->id, 'school_id' => $locked->school_id, 'user_id' => auth()->id()]);
         });
     }

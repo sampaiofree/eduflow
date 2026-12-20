@@ -17,6 +17,7 @@ use App\Services\CourseFiles;
 use App\Services\CourseTracking;
 use App\Services\CoverVariants;
 use App\Services\LicenseBalance;
+use App\Services\LicensedCourseComposition;
 use App\Services\PlanUpsell;
 use App\Services\SchoolStorage;
 use App\Services\VideoUrl;
@@ -270,14 +271,16 @@ class PublicCourseController extends Controller
             $data['contents'] = $data['contents']->filter(fn (Content $content): bool => $access->material($content, $course, $registered, $paidContentIds))->values();
         }
 
+        $eligiblePlanIds = app(LicensedCourseComposition::class)->eligiblePlanIds($course);
+        $commercialPlans = $course->plans->whereIn('id', $eligiblePlanIds);
         $data['certificateOptions'] = ! $memberStudy && $tab === 'certificados'
-            ? app(CertificateShowcase::class)->options($course, $data['certificates'], $course->plans) : collect();
+            ? app(CertificateShowcase::class)->options($course, $data['certificates'], $commercialPlans) : collect();
 
         $newEnrollmentsAvailable = app(LicenseBalance::class)->admitsNewEnrollments($course);
-        if (! $newEnrollmentsAvailable) {
+        if (! $newEnrollmentsAvailable || ($data['barPlan'] && ! in_array($data['barPlan']->id, $eligiblePlanIds, true))) {
             $data['barPlan'] = null;
         }
 
-        return view('public.course', $data + compact('newEnrollmentsAvailable', 'previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'disabledCertificateIds', 'canIssueCertificate'));
+        return view('public.course', $data + compact('eligiblePlanIds', 'newEnrollmentsAvailable', 'previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'disabledCertificateIds', 'canIssueCertificate'));
     }
 }

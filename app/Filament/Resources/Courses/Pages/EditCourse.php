@@ -5,12 +5,15 @@ namespace App\Filament\Resources\Courses\Pages;
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Leads\LeadResource;
+use App\Models\LicensingOffer;
 use App\Models\Plan;
 use App\Services\CourseDuplication;
 use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
+use App\Services\LicenseBalance;
 use App\Services\LicensingContext;
 use App\Services\LicensingSettings;
+use App\Services\SchoolCapabilities;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -28,6 +31,28 @@ class EditCourse extends EditRecord
     protected static string $resource = CourseResource::class;
 
     protected ?string $subheading = 'Gerencie os dados, conteúdos e planos deste curso.';
+
+    public function getSubheading(): ?string
+    {
+        if (app(SchoolCapabilities::class)->exclusive()) {
+            if ($this->record->isLicensed()) {
+                $origins = $this->record->courseLicenses()->with('schoolLicense.offer')->get()->map(fn ($link): string => $link->schoolLicense->offer->headline)->join(' + ');
+                $capacity = app(LicenseBalance::class)->capacity($this->record);
+
+                return 'Licenciado · '.$origins.' · '.($capacity > 0 ? $capacity.' matrículas disponíveis' : 'Sem créditos para novas matrículas. Os alunos mantêm seus acessos.');
+            }
+            if (app(SchoolCapabilities::class)->isOfficial($this->record->school)) {
+                $offer = LicensingOffer::where('source_course_id', $this->record->id)->first();
+                $sales = match ($this->record->status) {
+                    'published' => 'Publicado', 'archived' => 'Arquivado', default => 'Rascunho'
+                };
+
+                return 'Venda ao aluno · '.$sales.' | Licenciamento · '.($offer?->enabled ? 'Vitrine habilitada' : 'Vitrine desabilitada');
+            }
+        }
+
+        return $this->subheading;
+    }
 
     #[Unexposed]
     public function hasCombinedRelationManagerTabsWithContent(): bool
@@ -68,15 +93,16 @@ class EditCourse extends EditRecord
                     $price = (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
                     DB::transaction(function () use ($data, $price): void {
                         $writer = app(CourseRecordWriter::class);
-                        $plan = $writer->save($this->record, Plan::class, ['name' => $data['name'], 'price_cents' => $price, 'checkout_mode' => 'manual', 'delivery_info' => $data['delivery_info'], 'status' => 'active']);
+                        $plan = $writer->save($this->record, Plan::class, ['name' => $data['name'], 'price_cents' => $price, 'checkout_mode' => 'manual', 'delivery_info' => $data['delivery_info'], 'status' => 'inactive']);
                         $paid = $this->record->contents()->where('access_level', 'paid')->pluck('id')->all();
                         if ($paid !== []) {
                             $writer->updateContentPlans($this->record, $paid, [$plan->id]);
                         }
+                        $writer->save($this->record, Plan::class, ['status' => 'active'], $plan);
                     });
                     Notification::make()->title('Plano manual criado')->success()->send();
                 }),
-            Action::make('licensing')->label('Licenciamento')->visible(fn (): bool => app(LicensingSettings::class)->producerEnabled($this->record->school) && ! $this->record->isLicensed() && app(LicensingContext::class)->allows(auth()->user(), $this->record->school_id))->url(fn (): string => CourseResource::getUrl('licensing', ['record' => $this->record])),
+            Action::make('licensing')->label('Licenciamento')->visible(fn (): bool => app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $this->record->school) && app(LicensingSettings::class)->producerEnabled($this->record->school) && ! $this->record->isLicensed() && app(LicensingContext::class)->allows(auth()->user(), $this->record->school_id))->url(fn (): string => CourseResource::getUrl('licensing', ['record' => $this->record])),
             Action::make('preview')->label('Prévia')->color('gray')->outlined()->url(fn (): string => route('preview.course', $this->record))->openUrlInNewTab(),
             Action::make('copyPublicLink')->label('Copiar link público')
                 ->color('gray')->outlined()
@@ -98,7 +124,7 @@ class EditCourse extends EditRecord
                 app(CoursePublishing::class)->changeStatus($this->record, 'draft');
                 $this->refreshFormData(['status']);
             }),
-            Action::make('duplicate')->label('Duplicar')->color('gray')->outlined()->requiresConfirmation()->action(function (): void {
+            Action::make('duplicate')->label('Duplicar')->color('gray')->outlined()->visible(fn (): bool => app(SchoolCapabilities::class)->duplicateCourse(auth()->user(), $this->record))->requiresConfirmation()->action(function (): void {
                 $copy = app(CourseDuplication::class)->duplicate($this->record);
                 $this->redirect(CourseResource::getUrl('edit', ['record' => $copy]));
             }),
