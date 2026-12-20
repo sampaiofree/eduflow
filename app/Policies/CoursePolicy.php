@@ -4,6 +4,7 @@ namespace App\Policies;
 
 use App\Models\Course;
 use App\Models\User;
+use App\Services\SchoolContext;
 
 class CoursePolicy
 {
@@ -14,7 +15,8 @@ class CoursePolicy
 
     public function view(User $user, Course $course): bool
     {
-        return $user->canManageSchool((int) $course->school_id);
+        return ! $course->licensing_import_pending && $user->canManageSchool((int) $course->school_id)
+            && (! $course->isLicensed() || app(SchoolContext::class)->current($user)?->id === $course->school_id);
     }
 
     public function create(User $user): bool

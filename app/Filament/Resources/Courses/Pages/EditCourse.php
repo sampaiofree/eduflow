@@ -4,9 +4,13 @@ namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Courses\CourseResource;
+use App\Filament\Resources\Leads\LeadResource;
+use App\Models\Plan;
 use App\Services\CourseDuplication;
 use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
+use App\Services\LicensingContext;
+use App\Services\LicensingSettings;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -14,6 +18,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 class EditCourse extends EditRecord
@@ -50,6 +55,28 @@ class EditCourse extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            LeadResource::enrollAction($this->record)->visible(fn (): bool => $this->record->isLicensed() && $this->record->status === 'published' && app(LicensingSettings::class)->enabled()),
+            Action::make('createManualPlan')->label('Criar plano')->visible(fn (): bool => $this->record->isLicensed() && ! $this->record->plans()->exists())
+                ->fillForm(fn (): array => ['name' => 'Plano completo', 'delivery_info' => 'Matrícula pela escola'])
+                ->schema([
+                    TextInput::make('name')->label('Nome do plano')->required()->maxLength(255),
+                    TextInput::make('price')->label('Preço em reais')->prefix('R$')->required()->rules(['regex:/^[0-9]+(?:[.,][0-9]{1,2})?$/']),
+                    TextInput::make('delivery_info')->label('Condições de entrega')->required()->maxLength(10000),
+                ])->action(function (array $data): void {
+                    abort_unless($this->record->isLicensed(), 403);
+                    $parts = explode('.', str_replace(',', '.', $data['price']));
+                    $price = (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
+                    DB::transaction(function () use ($data, $price): void {
+                        $writer = app(CourseRecordWriter::class);
+                        $plan = $writer->save($this->record, Plan::class, ['name' => $data['name'], 'price_cents' => $price, 'checkout_mode' => 'manual', 'delivery_info' => $data['delivery_info'], 'status' => 'active']);
+                        $paid = $this->record->contents()->where('access_level', 'paid')->pluck('id')->all();
+                        if ($paid !== []) {
+                            $writer->updateContentPlans($this->record, $paid, [$plan->id]);
+                        }
+                    });
+                    Notification::make()->title('Plano manual criado')->success()->send();
+                }),
+            Action::make('licensing')->label('Licenciamento')->visible(fn (): bool => app(LicensingSettings::class)->producerEnabled($this->record->school) && ! $this->record->isLicensed() && app(LicensingContext::class)->allows(auth()->user(), $this->record->school_id))->url(fn (): string => CourseResource::getUrl('licensing', ['record' => $this->record])),
             Action::make('preview')->label('Prévia')->color('gray')->outlined()->url(fn (): string => route('preview.course', $this->record))->openUrlInNewTab(),
             Action::make('copyPublicLink')->label('Copiar link público')
                 ->color('gray')->outlined()

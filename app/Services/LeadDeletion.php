@@ -21,6 +21,9 @@ class LeadDeletion
             $current = Lead::where('school_id', $lead->school_id)->lockForUpdate()->findOrFail($lead->id);
             Gate::authorize('delete', $current);
             $enrollmentIds = $current->enrollments()->lockForUpdate()->pluck('id')->all();
+            if ($current->enrollments()->whereIn('course_id', DB::table('course_licenses')->select('course_id'))->exists()) {
+                throw ValidationException::withMessages(['lead' => 'Este aluno possui histórico de licenciamento. Preserve o histórico e cancele as matrículas.']);
+            }
             $certificates = $current->issuedCertificates()->lockForUpdate()->get();
             $paths = [];
             foreach ($certificates as $certificate) {

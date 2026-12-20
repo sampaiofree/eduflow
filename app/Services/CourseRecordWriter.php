@@ -37,6 +37,14 @@ class CourseRecordWriter
             }
         }
         if ($record instanceof Content) {
+            if ($origin = $record->licensedCopy()) {
+                if (app(LicenseImport::class)->tooFree($record->access_level, $origin->free_ceiling)) {
+                    throw ValidationException::withMessages(['access_level' => 'O produtor não autorizou este nível de acesso.']);
+                }
+                if ($record->isDirty(['video_url', 'pdf_path', 'material_format', 'type'])) {
+                    throw ValidationException::withMessages(['file' => 'O material licenciado só pode ser atualizado pela licença.']);
+                }
+            }
             $rules += ['status' => 'required|in:draft,published', 'access_level' => 'required|in:public,registered,paid', 'description' => 'nullable|string|max:10000'];
             if ($record->module_id && ! $course->modules()->whereKey($record->module_id)->where('type', $record->type)->exists()) {
                 throw ValidationException::withMessages(['module_id' => 'Selecione um módulo deste curso e tipo de conteúdo.']);
@@ -81,6 +89,15 @@ class CourseRecordWriter
             $this->validateCertificateImages($record, $course, $validateStoredMedia);
         }
         if ($record instanceof Plan) {
+            if ($record->checkout_mode === 'manual') {
+                if (! $course->isLicensed()) {
+                    throw ValidationException::withMessages(['checkout_mode' => 'A matrícula manual sem checkout é exclusiva de cursos licenciados.']);
+                }
+                $record->checkout_url = null;
+                $record->upsell_enabled = false;
+                $record->upsell_plan_id = null;
+            }
+            $rules['checkout_mode'] = 'required|in:external,manual';
             if ($record->upsell_enabled && ($record->isDirty(['upsell_enabled', 'upsell_plan_id']) || ! $record->exists)) {
                 $target = Plan::where('school_id', $record->school_id)->where('course_id', $record->course_id)->find($record->upsell_plan_id);
                 if (! $target || $target->id === $record->id || $target->status !== 'active' || $target->price_cents <= $record->price_cents || ! filter_var($target->checkout_url, FILTER_VALIDATE_URL) || parse_url($target->checkout_url, PHP_URL_SCHEME) !== 'https') {
@@ -88,7 +105,7 @@ class CourseRecordWriter
                 }
             }
             $rules += ['name' => 'required|string|max:255', 'subtitle' => 'nullable|string|max:255', 'price_cents' => 'required|integer|min:1|max:999999999', 'benefits' => 'nullable|array|max:50', 'benefits.*' => 'required|string|max:500', 'status' => 'required|in:active,inactive', 'button_text' => 'required|string|max:100', 'highlight_text' => 'required|string|max:100', 'delivery_info' => 'nullable|string|max:10000', 'checkout_url' => ['nullable', 'url:https', 'max:2048']];
-            if ($record->status === 'active' && blank($record->checkout_url)) {
+            if ($record->status === 'active' && $record->checkout_mode === 'external' && blank($record->checkout_url)) {
                 throw ValidationException::withMessages(['checkout_url' => 'Informe o checkout HTTPS para ativar o plano.']);
             }
             if ($record->status === 'active' && ! $record->delivery_info) {
@@ -439,6 +456,9 @@ class CourseRecordWriter
 
     private function saveContent(Course $course, Content $content, array $data, array $material): void
     {
+        if ($content->isLicensed() && (array_key_exists('material_pages', $material) || array_key_exists('pdf_path', $data) || array_key_exists('video_url', $data))) {
+            throw ValidationException::withMessages(['file' => 'O material licenciado só pode ser atualizado pela licença.']);
+        }
         $originalId = $content->id;
         $originalFormat = $content->material_format;
         if ($originalId !== null && array_key_exists('material_revision', $material) && $material['material_revision'] !== $content->file_version) {

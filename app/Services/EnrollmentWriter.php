@@ -30,9 +30,11 @@ class EnrollmentWriter
 
     public function create(User $admin, array $input, ?Lead $contact = null): Enrollment
     {
-        [$enrollment, $password] = $this->store($this->school($admin), $input, $contact);
-        $this->audit($admin, $enrollment, 'created');
-        $this->dispatch($enrollment, $password);
+        [$enrollment, $password, $created] = $this->store($this->school($admin), $input, $contact);
+        if ($created) {
+            $this->audit($admin, $enrollment, 'created');
+            $this->dispatch($enrollment, $password);
+        }
 
         return $enrollment;
     }
@@ -54,7 +56,19 @@ class EnrollmentWriter
     {
         $data = app(EnrollmentWebhookPayload::class)->interpret($json, $webhook->mapping ?? [], $webhook->identification_strategy);
 
+        $items = $webhook->identification_strategy === 'product_offer' ? $data['commercial_items'] : array_map(fn ($code) => ['offer_id' => $code, 'product_id' => null], $data['external_offer_ids']);
+        foreach ($items as $item) {
+            if (PaymentOfferMapping::where('school_id', $webhook->school_id)->where('external_product_id', $item['product_id'])->where('external_offer_id', $item['offer_id'])->where('purpose', 'licensing')->exists()) {
+                throw ValidationException::withMessages(['payment' => 'A confirmação financeira autenticada é necessária para liberar créditos.']);
+            }
+        }
+
         return $this->processWebhookPurchase($webhook, $keyHash, $data);
+    }
+
+    public function createFromFinancialWebhook(EnrollmentWebhook $webhook, array $data): array
+    {
+        return $this->processWebhookPurchase($webhook, $webhook->key_hash, $data);
     }
 
     public function retryWebhookPurchase(EnrollmentWebhook $webhook, int $purchaseId): array
@@ -140,7 +154,7 @@ class EnrollmentWriter
                     $planId = $existing->plan_id;
                     $courseId = $existing->course_id;
                 } else {
-                    $offer = PaymentOfferMapping::where('school_id', $school->id)->where('external_product_id', $product)->where('external_offer_id', $code)->sharedLock()->first();
+                    $offer = PaymentOfferMapping::where('school_id', $school->id)->where('purpose', 'enrollment')->where('external_product_id', $product)->where('external_offer_id', $code)->sharedLock()->first();
                     $plan = $offer ? Plan::where('school_id', $school->id)->where('status', 'active')->whereHas('course', fn ($query) => $query
                         ->where('school_id', $school->id)->publiclyVisible())->find($offer->plan_id) : null;
                     if (! $plan) {
@@ -208,6 +222,7 @@ class EnrollmentWriter
         $data = Validator::make($input, [
             'name' => 'required|string|max:255', 'email' => 'required|email:rfc|max:255',
             'whatsapp' => 'required|string|max:40', 'course_id' => 'required|integer', 'plan_id' => 'required|integer',
+            ...($tokenHash === null && $webhook === null ? ['command_id' => 'nullable|string|max:64'] : []),
             ...($tokenHash !== null || $webhook !== null ? [
                 'source' => ['required', 'string', 'max:64', 'regex:/\A[a-z0-9][a-z0-9_-]*\z/', Rule::notIn(['manual'])],
                 'external_reference' => ['required', 'string', 'max:255', 'not_regex:/[\x00-\x1F\x7F]/'],
@@ -223,13 +238,14 @@ class EnrollmentWriter
 
         $source = $data['source'] ?? 'manual';
         $reference = isset($data['external_reference']) ? Str::lower(trim($data['external_reference'])) : null;
-        $fingerprint = $reference === null ? null : hash_hmac('sha256', json_encode([
-            $source, $reference, $name, $email, $whatsapp, (int) $data['course_id'], (int) $data['plan_id'],
+        $commandId = $source === 'manual' ? ($data['command_id'] ?? null) : null;
+        $fingerprint = $reference === null && $commandId === null ? null : hash_hmac('sha256', json_encode([
+            $source, $reference ?? $commandId, $name, $email, $whatsapp, (int) $data['course_id'], (int) $data['plan_id'],
             ...($webhook !== null ? [$data['external_offer_id']] : []),
             ...($webhook !== null && isset($data['external_product_id']) ? [$data['external_product_id']] : []),
         ], JSON_THROW_ON_ERROR), config('app.key'));
 
-        return DB::transaction(function () use ($school, $data, $name, $email, $whatsapp, $contact, $tokenHash, $source, $reference, $fingerprint, $webhook): array {
+        return DB::transaction(function () use ($school, $data, $name, $email, $whatsapp, $contact, $tokenHash, $source, $reference, $fingerprint, $webhook, $commandId): array {
             $schoolQuery = School::whereKey($school->id)->where('status', 'active');
             if (DB::getDriverName() === 'sqlite') {
                 // SQLite ignores row locks, so obtain the write lock before reading the reference.
@@ -249,12 +265,28 @@ class EnrollmentWriter
                 }
             }
             abort_unless($currentSchool, 404);
-            $course = Course::where('school_id', $school->id)->publiclyVisible()->whereKey($data['course_id'])->sharedLock()->first();
+            if ($commandId !== null) {
+                $existing = Enrollment::where('school_id', $school->id)->where('command_id', $commandId)->lockForUpdate()->first();
+                if ($existing) {
+                    abort_unless(hash_equals((string) $existing->external_payload_hash, $fingerprint), 409, 'Comando já utilizado com dados diferentes.');
+
+                    return [$existing, null, false];
+                }
+            }
+            $course = Course::where('school_id', $school->id)->publiclyVisible()->whereKey($data['course_id'])->lockForUpdate()->first();
             $plan = $course ? Plan::where('school_id', $school->id)->where('course_id', $course->id)
                 ->where('status', 'active')->whereKey($data['plan_id'])->sharedLock()->first() : null;
             if (! $plan) {
                 abort_if($tokenHash !== null, 404, 'Curso ou plano indisponível.');
                 throw ValidationException::withMessages(['plan_id' => 'Selecione um plano ativo de um curso publicado desta escola.']);
+            }
+
+            $licensed = $course->isLicensed();
+            if ($licensed && ! app(LicensingSettings::class)->allowsNewLicensedEnrollments()) {
+                throw ValidationException::withMessages(['plan_id' => 'Novas matrículas licenciadas estão temporariamente bloqueadas.']);
+            }
+            if ($licensed && $source === 'manual' && ! (($currentSchool->smtp_enabled && $currentSchool->smtp_verified_at) || ($currentSchool->chait_enabled && $currentSchool->chait_verified_at && filled($currentSchool->chait_webhook_url)))) {
+                throw ValidationException::withMessages(['plan_id' => 'Configure o e-mail ou o Chait da sua escola antes de matricular.']);
             }
 
             $leads = Lead::where('school_id', $school->id)->where(fn ($query) => $query
@@ -276,6 +308,9 @@ class EnrollmentWriter
                 throw ValidationException::withMessages(['email' => 'O e-mail e o WhatsApp estão vinculados a dados diferentes. Revise o contato.']);
             }
 
+            if ($licensed && Enrollment::where('school_id', $school->id)->where('lead_id', $lead->id)->where('plan_id', $plan->id)->whereIn('status', ['active', 'revoked'])->exists()) {
+                throw ValidationException::withMessages(['plan_id' => 'Já existe uma matrícula para este aluno e plano. Confira a concessão anterior.']);
+            }
             if ($reference === null) {
                 $this->ensureAvailable($school, $lead->id, $plan->id);
             }
@@ -286,11 +321,15 @@ class EnrollmentWriter
             $enrollment = new Enrollment;
             $enrollment->forceFill([
                 'school_id' => $school->id, 'lead_id' => $lead->id, 'course_id' => $course->id, 'plan_id' => $plan->id,
-                'source' => $source, 'external_reference' => $reference, 'external_payload_hash' => $fingerprint,
+                'source' => $source, 'external_reference' => $reference, 'external_payload_hash' => $licensed || $reference !== null ? $fingerprint : null,
                 'delivery' => $this->pendingDelivery(),
+                ...($licensed && $source === 'manual' ? ['command_id' => $commandId ?? (string) Str::ulid()] : []),
                 ...($webhook !== null ? ['enrollment_webhook_id' => $webhook->id, 'external_product_id' => $data['external_product_id'] ?? null, 'external_offer_id' => $data['external_offer_id']] : []),
             ])->save();
 
+            if ($licensed) {
+                app(CreditLedger::class)->consume($enrollment);
+            }
             if ($webhook === null) {
                 $this->chaitDelivery->prepare($enrollment, $currentSchool, $password);
             }
@@ -304,6 +343,9 @@ class EnrollmentWriter
         $school = $this->school($admin);
         DB::transaction(function () use ($school, $enrollment): void {
             $current = $this->locked($school, $enrollment);
+            if ($current->course->isLicensed()) {
+                throw ValidationException::withMessages(['enrollment' => 'Cancele a matrícula para preservar seu histórico.']);
+            }
             IssuedCertificate::where('enrollment_id', $current->id)->delete();
             EnrollmentWebhookPurchase::where('notice_enrollment_id', $current->id)->delete();
             $current->delete();
@@ -311,11 +353,32 @@ class EnrollmentWriter
         $this->audit($admin, $enrollment, 'deleted');
     }
 
+    public function cancel(User $admin, Enrollment $enrollment, string $reason, ?string $previewHash = null): array
+    {
+        $school = $this->school($admin);
+        Validator::make(['reason' => $reason], ['reason' => 'required|string|max:500'])->validate();
+
+        return DB::transaction(function () use ($admin, $school, $enrollment, $reason, $previewHash): array {
+            $current = $this->locked($school, $enrollment);
+            abort_unless($current->course->isLicensed(), 422);
+            if ($current->status !== 'cancelled') {
+                if ($previewHash !== null && ! hash_equals($previewHash, hash('sha256', json_encode(app(CreditLedger::class)->recoveryPreview($current), JSON_THROW_ON_ERROR)))) {
+                    throw ValidationException::withMessages(['enrollment' => 'O efeito da recuperação mudou. Confira novamente antes de cancelar.']);
+                }
+                $current->forceFill(['status' => 'cancelled', 'cancelled_at' => now(), 'cancelled_by' => $admin->id, 'cancellation_reason' => $reason, 'delivery' => $this->cancelPending($current->delivery ?? [])])->save();
+            }
+            $results = app(CreditLedger::class)->recover($current);
+
+            return $results;
+        }, 3);
+    }
+
     public function changeStatus(User $admin, Enrollment $enrollment, bool $active): void
     {
         $school = $this->school($admin);
         $changed = DB::transaction(function () use ($school, $enrollment, $active): bool {
             $current = $this->locked($school, $enrollment);
+            abort_if($current->status === 'cancelled', 422, 'Uma matrícula cancelada é definitiva.');
             $status = $active ? 'active' : 'revoked';
             if ($current->status === $status) {
                 return false;

@@ -5,17 +5,21 @@ namespace App\Http\Controllers;
 use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
+use App\Models\LicensingOffer;
 use App\Models\School;
 use App\Models\SchoolStorageSetting;
 use App\Services\CourseAccess;
 use App\Services\CourseFiles;
 use App\Services\CoverVariants;
+use App\Services\LicensedMaterialMedia;
+use App\Services\LicensingOfferWriter;
 use App\Services\MaterialPages;
 use App\Services\MediaUnavailable;
 use App\Services\SchoolStorage;
 use Aws\S3\Exception\S3Exception;
 use Illuminate\Filesystem\AwsS3V3Adapter;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpFoundation\Response;
@@ -40,6 +44,24 @@ class PublicAssetController extends Controller
         abort_unless($record, 404, '', self::RESPONSE_HEADERS);
 
         return $this->fileResponse($request, $record->setRelation('school', $schoolModel), $kind, (int) $id, false);
+    }
+
+    public function licensingCover(Request $request, string $publicKey): Response
+    {
+        $offer = LicensingOffer::where('public_key', $publicKey)->with(['producer', 'sourceCourse'])->firstOrFail();
+        $offer = app(LicensingOfferWriter::class)->publicOffer($offer->producer->slug, $offer->sourceCourse->slug);
+        $course = $offer->sourceCourse;
+
+        return $this->deliver($request, $course->school_id, $offer->cover_path ?? $course->cover_path, $this->files->prefix($course));
+    }
+
+    public function previewLicensingCover(Request $request, string $publicKey): Response
+    {
+        $offer = LicensingOffer::where('public_key', $publicKey)->with('sourceCourse')->firstOrFail();
+        Gate::authorize('view', $offer);
+        $course = $offer->sourceCourse;
+
+        return $this->deliver($request, $course->school_id, $offer->cover_path ?? $course->cover_path, $this->files->prefix($course));
     }
 
     public function studentSchoolLogo(Request $request, School $studentSchool): Response
@@ -159,6 +181,11 @@ class PublicAssetController extends Controller
         $headers = self::RESPONSE_HEADERS + ['Content-Type' => 'image/webp'];
 
         try {
+            if (app(LicensedMaterialMedia::class)->protectedPath($path)) {
+                $bytes = app(LicensedMaterialMedia::class)->read($course, $path, $settings);
+
+                return response($request->isMethod('HEAD') ? '' : $bytes, 200, $headers + ['Cache-Control' => 'private, no-store']);
+            }
             $disk = $this->storage->disk($settings);
             if ($request->isMethod('HEAD')) {
                 abort_unless($this->storage->perform(fn () => $disk->fileExists($path)), 404, '', self::RESPONSE_HEADERS);

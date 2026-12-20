@@ -3,12 +3,16 @@
 namespace App\Filament\Resources\Leads\RelationManagers;
 
 use App\Models\Enrollment;
+use App\Models\SchoolLicense;
+use App\Services\CreditLedger;
 use App\Services\EnrollmentWriter;
 use App\Services\SchoolContext;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\CheckboxList;
+use Filament\Forms\Components\Hidden;
+use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Tables\Columns\TextColumn;
@@ -38,7 +42,9 @@ class EnrollmentsRelationManager extends RelationManager
             ->columns([
                 TextColumn::make('course.title')->label('Curso'),
                 TextColumn::make('plan.name')->label('Plano'),
-                TextColumn::make('status')->label('Status')->badge()->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativa' : 'Revogada'),
+                TextColumn::make('status')->label('Status')->badge()->formatStateUsing(fn (string $state): string => match ($state) {
+                    'active' => 'Ativa', 'cancelled' => 'Cancelada', default => 'Revogada'
+                }),
                 TextColumn::make('source')->label('Origem')->formatStateUsing(fn (string $state): string => $state === 'manual' ? 'Manual' : $state),
                 TextColumn::make('created_at')->label('Matrícula')->dateTime('d/m/Y H:i'),
                 TextColumn::make('delivery.email.status')->label('E-mail')->placeholder('—')->formatStateUsing(fn (string $state): string => $deliveryLabels[$state] ?? $state),
@@ -62,13 +68,21 @@ class EnrollmentsRelationManager extends RelationManager
                     ->requiresConfirmation()->modalHeading('Excluir matrícula definitivamente?')
                     ->modalDescription('Esta ação não pode ser desfeita. A matrícula, seus certificados e os registros de compra vinculados serão excluídos em cascata. O acesso concedido por esta matrícula será removido. O cadastro do aluno e as demais matrículas serão mantidos.')
                     ->modalSubmitActionLabel('Excluir definitivamente')
-                    ->visible(fn (): bool => app(SchoolContext::class)->current()?->status === 'active')
+                    ->visible(fn (Enrollment $record): bool => app(SchoolContext::class)->current()?->status === 'active' && ! $record->course->isLicensed())
                     ->action(function (Enrollment $record) use ($service): void {
                         $service->delete(auth()->user(), $record);
                         Notification::make()->title('Matrícula excluída')->success()->send();
                     }),
+                Action::make('cancel')->label('Cancelar matrícula')->color('danger')->requiresConfirmation()
+                    ->visible(fn (Enrollment $record): bool => $record->course->isLicensed() && $record->status !== 'cancelled' && app(SchoolContext::class)->current()?->status === 'active')
+                    ->modalDescription(fn (Enrollment $record): string => collect(app(CreditLedger::class)->recoveryPreview($record))->map(fn ($row) => SchoolLicense::findOrFail($row['license_id'])->offer->headline.': '.$row['reason'])->join(' · '))
+                    ->fillForm(fn (Enrollment $record): array => ['preview_hash' => hash('sha256', json_encode(app(CreditLedger::class)->recoveryPreview($record), JSON_THROW_ON_ERROR))])->schema([Hidden::make('preview_hash')->required(), Textarea::make('reason')->label('Motivo')->required()->maxLength(500)])
+                    ->action(function (Enrollment $record, array $data) use ($service): void {
+                        $service->cancel(auth()->user(), $record, $data['reason'], $data['preview_hash']);
+                        Notification::make()->title('Matrícula cancelada')->success()->send();
+                    }),
                 $this->operation('revoke', 'Revogar acesso', fn (Enrollment $record): bool => $record->status === 'active',
-                    fn (Enrollment $record) => $service->changeStatus(auth()->user(), $record, false)),
+                    fn (Enrollment $record) => $service->changeStatus(auth()->user(), $record, false))->label(fn (Enrollment $record): string => $record->course->isLicensed() ? 'Suspender acesso' : 'Revogar acesso'),
                 $this->operation('reactivate', 'Reativar matrícula', fn (Enrollment $record): bool => $record->status === 'revoked' && $record->source === 'manual',
                     fn (Enrollment $record) => $service->changeStatus(auth()->user(), $record, true)),
                 $this->operation('resend', 'Reenviar acesso', fn (Enrollment $record): bool => $record->status === 'active' && ! $record->lead->must_change_password,

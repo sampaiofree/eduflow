@@ -7,12 +7,15 @@ use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\Pages\EditMaterial;
 use App\Filament\Resources\Courses\Pages\ImportContents;
 use App\Filament\Resources\Courses\Pages\ListCourses;
+use App\Filament\Resources\Courses\Pages\ManageLicensing;
 use App\Filament\Resources\Courses\RelationManagers\CertificatesRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\PdfsRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\VideosRelationManager;
 use App\Models\Course;
 use App\Services\CourseFiles;
+use App\Services\LicenseBalance;
+use App\Services\LicensingSettings;
 use App\Services\SchoolContext;
 use App\Services\SchoolStorage;
 use BackedEnum;
@@ -54,7 +57,7 @@ class CourseResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        return parent::getEloquentQuery()->where('school_id', app(SchoolContext::class)->current()?->id ?? 0);
+        return parent::getEloquentQuery()->where('school_id', app(SchoolContext::class)->current()?->id ?? 0)->where('licensing_import_pending', false)->withExists('courseLicenses');
     }
 
     public static function form(Schema $schema): Schema
@@ -171,7 +174,7 @@ class CourseResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->columns([TextColumn::make('title')->label('Curso')->searchable(), TextColumn::make('slug'), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => ['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado'][$state])->badge(), TextColumn::make('updated_at')->label('Atualizado em')->dateTime('d/m/Y H:i')])->filters([SelectFilter::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado'])])->recordActions([EditAction::make(), Action::make('preview')->label('Prévia')->icon('heroicon-o-eye')->url(fn (Course $record): string => route('preview.course', $record))->openUrlInNewTab()])->emptyStateHeading('Nenhum curso nesta escola')->emptyStateDescription('Selecione uma escola no topo do painel ou crie seu primeiro curso.');
+        return $table->columns([TextColumn::make('title')->label('Curso')->searchable(), TextColumn::make('slug'), TextColumn::make('licensing')->label('Licenciamento')->state(fn (Course $record): ?string => $record->course_licenses_exists ? 'Licenciado · '.app(LicenseBalance::class)->capacity($record).' matrículas' : null)->visible(fn (): bool => app(LicensingSettings::class)->enabled())->badge(), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => ['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado'][$state])->badge(), TextColumn::make('updated_at')->label('Atualizado em')->dateTime('d/m/Y H:i')])->filters([SelectFilter::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado'])])->recordActions([EditAction::make(), Action::make('preview')->label('Prévia')->icon('heroicon-o-eye')->url(fn (Course $record): string => route('preview.course', $record))->openUrlInNewTab()])->emptyStateHeading('Nenhum curso nesta escola')->emptyStateDescription('Selecione uma escola no topo do painel ou crie seu primeiro curso.');
     }
 
     public static function getRelations(): array
@@ -181,6 +184,6 @@ class CourseResource extends Resource
 
     public static function getPages(): array
     {
-        return ['index' => ListCourses::route('/'), 'create' => CreateCourse::route('/create'), 'edit' => EditCourse::route('/{record}/edit'), 'import' => ImportContents::route('/{record}/import'), 'material' => EditMaterial::route('/{record}/apostilas/{material?}')];
+        return ['index' => ListCourses::route('/'), 'create' => CreateCourse::route('/create'), 'edit' => EditCourse::route('/{record}/edit'), 'licensing' => ManageLicensing::route('/{record}/licensing'), 'import' => ImportContents::route('/{record}/import'), 'material' => EditMaterial::route('/{record}/apostilas/{material?}')];
     }
 }

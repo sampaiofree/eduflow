@@ -12,7 +12,7 @@ A revisão foi documental/estática. Não executou suítes, não verificou produ
 | P04 | Experimentos A/B automáticos | Layouts manuais existem; não há sorteio, grupo persistente ou relatório de vencedor/receita por variante. |
 | P05 | Detalhamento de métricas por tipo e filtro específico de robôs conhecidos | Dashboard agrega PDFs/vídeos e interesses; não foram localizados filtros específicos de bots na coleta. |
 | P08 | Progresso sincronizado de apostilas e videoaulas | Nota atual em anot.md. Há última página local no leitor; não há conclusão/progresso pedagógico persistido no servidor ou retomada de vídeo sincronizada. |
-| P09 | Confirmação financeira, reembolso/chargeback automático e atribuição de receita | API/webhooks concedem matrículas com dados mapeados. Não há processamento financeiro, adaptador de status/assinatura por provedor, Purchase ou receita atribuída. |
+| P09 | Confirmação financeira, reembolso/chargeback automático e atribuição de receita | API/webhooks concedem matrículas com dados mapeados. O fluxo legado do aluno não registra liquidação/receita. O licenciamento tem adaptador financeiro normalizado, com homologação de provedor real pendente. |
 | P11 | Atualização dos textos legais padrão embutidos | SchoolLegalDocuments ainda contém a descrição de acesso pago externo e dados de captação, sem descrever integralmente conta, matrícula e emissão atuais. A revisão preservou esses textos por estarem em código. |
 | P10 | Correção/segunda emissão excepcional e motivo de revogação | Emissão é única. O painel desativa/reativa, sem editar documento finalizado, cobrar correção ou exigir motivo. A proposta original previa revoked com motivo; o modelo atual usa disabled. |
 
@@ -36,7 +36,7 @@ P03–P05 são pendências anteriores ainda aplicáveis. P08 vem das anotações
 
 ### P09 — Pagamento e receita
 
-[API](../app/Http/Controllers/ApiEnrollmentController.php), [webhook](../app/Http/Controllers/EnrollmentWebhookController.php) e [mapeamento](../app/Services/EnrollmentWebhookPayload.php). O webhook confia no evento destinado à matrícula e nos dados mapeados. Campos de plataforma não constituem integração financeira específica. Compra/refund/chargeback e Purchase exigem evolução própria se desejados.
+[API](../app/Http/Controllers/ApiEnrollmentController.php), [webhook](../app/Http/Controllers/EnrollmentWebhookController.php) e [mapeamento](../app/Services/EnrollmentWebhookPayload.php). O webhook confia no evento destinado à matrícula e nos dados mapeados. Campos de plataforma não constituem integração financeira específica. Para a aquisição de créditos, a entrega local inclui pedidos, eventos autenticados, estornos e compensações. A integração real e a receita de venda ao aluno permanecem pendentes.
 
 ### P10 — Ciclo de vida do certificado
 
@@ -99,3 +99,8 @@ Esses itens têm implementação ou procedimento relacionado; ausência de homol
 Continuam fora do escopo atual: gateway/carrinho/pedidos, hospedagem própria de vídeo, prova e aprovação pedagógica, certificado PDF/assinatura digital, emissão em lote, envio automático do certificado final, marketplace/afiliados, assinatura SaaS, permissões granulares, editor livre de páginas/scripts, importação Excel/IA/scraping e duplicação entre escolas.
 
 Área de membros, matrículas, mídia paga, comunicação de acesso, upsell e emissão de certificados já não pertencem à lista de exclusões.
+
+
+## Pendências do licenciamento (19/12/2026)
+
+A implementação local está fechada por flags. A regressão de referência em SQLite isolado apresenta 24 casos preexistentes com falha ou erro, relacionados a variantes/apresentação, certificados e gestão de envio; consulte as evidências na [seção 08 do MVP](EduFlow_Licenciamento_MVP_v1.0.txt). O fluxo gratuito fictício e os cenários transacionais foram validados localmente. O adaptador financeiro implementa o formato normalizado do apêndice, mas a publicação dos pacotes pagos continua bloqueada até validação autêntica do provedor. A homologação dos serviços próprios das escolas, as combinações remanescentes da matriz e os ensaios em dispositivos reais permanecem pendentes antes da liberação piloto.

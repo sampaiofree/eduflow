@@ -7,12 +7,12 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['upsell_enabled', 'upsell_plan_id', 'school_id', 'course_id', 'name', 'subtitle', 'price_cents', 'benefits', 'checkout_url', 'button_text', 'delivery_info', 'highlight_text', 'status', 'sort_order'])]
+#[Fillable(['upsell_enabled', 'upsell_plan_id', 'school_id', 'course_id', 'name', 'subtitle', 'price_cents', 'benefits', 'checkout_url', 'checkout_mode', 'button_text', 'delivery_info', 'highlight_text', 'status', 'sort_order'])]
 class Plan extends CourseRecord
 {
     use HasFactory;
 
-    protected $attributes = ['status' => 'inactive', 'sort_order' => 0, 'button_text' => 'Escolher plano', 'highlight_text' => 'Recomendado', 'benefits' => '[]'];
+    protected $attributes = ['checkout_mode' => 'external', 'status' => 'inactive', 'sort_order' => 0, 'button_text' => 'Escolher plano', 'highlight_text' => 'Recomendado', 'benefits' => '[]'];
 
     protected function casts(): array
     {

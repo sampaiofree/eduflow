@@ -32,6 +32,7 @@ Os guias principais descrevem o estado atual. Os anexos abaixo preservam decisõ
 | [Apresentação v4.0](apresentacao/EduFlow_v4.0.md) | Histórico funcional/visual; área de membros e emissão superam suas exclusões antigas |
 | [Área de membros v4.0](EduFlow_Area_de_Membros_MVP_v4.0.md) | Planejamento e quadro de implementação atual |
 | [Certificados v4.1](EduFlow_Certificados_MVP_v4.1.md) | Planejamento e divergências atuais de emissão/status |
+| [Licenciamento de cursos — MVP 1.0](EduFlow_Licenciamento_MVP_v1.0.txt) | Planejamento, implementação local e evidências de validação do licenciamento entre escolas |
 | [Design administrativo v1.0](EduFlow_Design_System_Administrativo_v1.0.md) | Direção visual e indicação do tema já implementado |
 
 Ao mudar um comportamento, atualize o guia correspondente e revise suas pendências. O código e os testes atuais são a referência para implementação; divergências com decisões de produto devem ser registradas, não apagadas por suposição.

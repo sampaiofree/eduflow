@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Services\CourseFiles;
+use App\Services\SchoolIntegrationSettings;
 use App\Services\SchoolLegalDocuments;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -15,7 +16,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
 #[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token', 'faq'])]
-#[Hidden(['meta_access_token', 'faq', 'certificate_template_front_path', 'certificate_template_back_path', 'certificate_layout_map', 'smtp_password', 'chait_webhook_url', 'enrollment_api_token_hash'])]
+#[Hidden(['meta_access_token', 'faq', 'certificate_template_front_path', 'certificate_template_back_path', 'certificate_layout_map', 'smtp_password', 'chait_webhook_url', 'enrollment_api_token_hash', 'licensing_producer_enabled', 'licensing_payment_secret', 'licensing_payment_account'])]
 class School extends Model
 {
     use HasFactory;
@@ -27,7 +28,7 @@ class School extends Model
         'default_plan_variant' => 'completos',
     ];
 
-    protected $attributes = ['primary_color' => '#06498F', 'cta_color' => '#087E30', 'status' => 'active'] + self::DEFAULT_LAYOUTS;
+    protected $attributes = ['primary_color' => '#06498F', 'cta_color' => '#087E30', 'status' => 'active', 'licensing_producer_enabled' => false] + self::DEFAULT_LAYOUTS;
 
     protected function casts(): array
     {
@@ -41,13 +42,23 @@ class School extends Model
             'smtp_port' => 'integer',
             'smtp_password' => 'encrypted',
             'chait_enabled' => 'boolean',
+            'chait_verified_at' => 'immutable_datetime',
             'chait_webhook_url' => 'encrypted',
+            'licensing_producer_enabled' => 'boolean',
+            'smtp_verified_at' => 'immutable_datetime',
+            'licensing_payment_secret' => 'encrypted',
         ];
     }
 
     protected static function booted(): void
     {
         static::saving(function (School $school): void {
+            if ($school->exists && $school->isDirty([...SchoolIntegrationSettings::SMTP_FIELDS, 'smtp_password'])) {
+                $school->smtp_verified_at = null;
+            }
+            if ($school->exists && $school->isDirty(['chait_enabled', 'chait_webhook_url'])) {
+                $school->chait_verified_at = null;
+            }
             if (is_string($school->meta_pixel_id)) {
                 $pixelId = trim($school->meta_pixel_id);
                 $school->meta_pixel_id = $pixelId === '' ? null : $pixelId;

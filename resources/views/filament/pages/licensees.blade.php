@@ -1,0 +1,21 @@
+<x-filament-panels::page>
+    <x-filament::section>
+        <div class="flex flex-wrap gap-3"><label class="grid gap-1 text-sm">Parceiro <input wire:model.live.debounce.300ms="search" class="rounded-lg border border-gray-300 p-2" placeholder="Buscar escola"></label><label class="grid gap-1 text-sm">Produto <select wire:model.live="offerFilter" class="rounded-lg border border-gray-300 p-2"><option value="">Todos</option>@foreach($offers as $id => $offer)<option value="{{ $id }}">{{ $offer }}</option>@endforeach</select></label><label class="grid gap-1 text-sm">Situação <select wire:model.live="state" class="rounded-lg border border-gray-300 p-2"><option value="">Todas</option><option value="active">Ativas</option><option value="suspended">Suspensas</option></select></label></div>
+    </x-filament::section>
+    @forelse($licenses as $license)
+        <x-filament::section :heading="$license->licensee->name">
+            <div class="flex flex-wrap items-start justify-between gap-3"><div><p class="font-semibold">{{ $license->offer->headline }}</p><p class="text-sm">{{ (int) $license->unit_balance - (int) $license->debt_count }} créditos · {{ $license->uses_count }} consumos · {{ $license->state === 'active' ? 'Ativa' : 'Suspensa' }}</p>@if($license->licensee->whatsapp)<p class="text-sm">Contato: +{{ $license->licensee->whatsapp }}</p>@endif</div><div class="flex flex-wrap gap-2"><x-filament::button color="gray" wire:click="viewEntries({{ $license->id }})">Detalhes</x-filament::button>@if($license->state === 'active'){{ ($this->suspendAction)(['id' => $license->id]) }}@else{{ ($this->reactivateAction)(['id' => $license->id]) }}@endif</div></div>
+        </x-filament::section>
+    @empty <p>Nenhum licenciado encontrado.</p> @endforelse
+    {{ $licenses->links() }}
+    @if($detail)
+        <x-filament::section :heading="$detail->licensee->name.' · '.$detail->offer->headline">
+            <h3 class="font-semibold">Cursos vinculados</h3>@foreach($courses as $course)<p class="py-2 text-sm">{{ $course->title }} · {{ $course->consumption }} consumos desta licença</p>@endforeach
+            <h3 class="mt-4 font-semibold">Extrato</h3>@foreach($entries as $entry)<div class="flex flex-wrap justify-between gap-2 border-b border-gray-200 py-2 text-sm"><span>{{ match($entry->kind) {'grant'=>'Concessão','consume'=>'Consumo','recover'=>'Recuperação','expire'=>'Expiração','reverse'=>'Estorno','offset'=>'Compensação',default=>$entry->kind} }} · Lote {{ $entry->lot_id }}</span><span>{{ \Illuminate\Support\Carbon::parse($entry->occurred_at)->format('d/m/Y H:i') }} · {{ $entry->delta }}</span></div>@endforeach{{ $entries->links() }}
+            <h3 class="mt-4 font-semibold">Lotes adquiridos</h3>@foreach($lots as $lot)<p class="py-1 text-sm">Lote {{ $lot->id }} · {{ $lot->initial_quantity }} créditos {{ $lot->is_free ? 'gratuitos' : 'pagos' }} · {{ $lot->reversed_at ? 'Estornado' : 'Concedido' }}</p>@endforeach{{ $lots->links() }}
+            <h3 class="mt-4 font-semibold">Histórico</h3>@foreach($audits as $audit)<p class="py-1 text-sm">{{ $audit->moment }} · {{ $audit->action === 'suspended' ? 'Suspensão' : ($audit->action === 'reactivated' ? 'Reativação' : $audit->action) }} {{ $audit->reason }}</p>@endforeach
+        </x-filament::section>
+    @endif
+    @if($orders->isNotEmpty())<x-filament::section heading="Pedidos aguardando ativação">@foreach($orders as $order)<div class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span>{{ $order['name'] }} · {{ $order['email'] }} · {{ $order['state'] === 'invite_failed' ? 'Falha de envio' : 'Aguardando identificação' }}</span><x-filament::button color="gray" wire:click="resend({{ $order['id'] }})">Reenviar convite</x-filament::button></div>@endforeach</x-filament::section>@endif
+    @if($events->isNotEmpty())<x-filament::section heading="Pendências de pagamento">@foreach($events as $event)<div class="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span>Evento {{ $event->id }} · {{ $event->reason }} · {{ $event->received_at }}</span><x-filament::button color="gray" wire:click="retryEvent({{ $event->id }})">Reprocessar</x-filament::button></div>@endforeach</x-filament::section>@endif
+</x-filament-panels::page>

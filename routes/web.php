@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\CertificateVerificationController;
+use App\Http\Controllers\LicensingClaimController;
+use App\Http\Controllers\LicensingOfferController;
 use App\Http\Controllers\MaterialFailureController;
 use App\Http\Controllers\PreviewCourseController;
 use App\Http\Controllers\PublicAssetController;
@@ -35,6 +37,16 @@ Route::middleware(['auth', EnsureAdministratorIsActive::class])->group(function 
     Route::get('/admin/preview/{course}/apostilas/{content}/paginas/{page}', [PublicAssetController::class, 'previewMaterialPage'])->whereNumber(['content', 'page'])->name('preview.material.page');
     Route::get('/admin/preview/{course}/{tab?}/{content?}', PreviewCourseController::class)->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos', 'apresentacao', 'estudar'])->whereNumber('content')->name('preview.course');
 });
+Route::get('/licenciamento/ativar/{token}', [LicensingClaimController::class, 'claim'])->name('licensing.claim.show');
+Route::post('/licenciamento/ativar/{token}', [LicensingClaimController::class, 'activate'])->middleware('throttle:10,1')->name('licensing.claim.activate');
+Route::post('/licenciamento/ativar/{token}/reenviar', [LicensingClaimController::class, 'resend'])->middleware('throttle:3,1')->name('licensing.claim.resend');
+Route::get('/licenciamento/{publicKey}/gratuito/{package}', [LicensingClaimController::class, 'freeForm'])->whereNumber('package')->name('licensing.free.form');
+Route::post('/licenciamento/{publicKey}/gratuito/{package}', [LicensingClaimController::class, 'requestFree'])->whereNumber('package')->middleware('throttle:5,1')->name('licensing.free.request');
+Route::get('/licenciamento/oferta/{publicKey}/capa', [PublicAssetController::class, 'licensingCover'])->name('licensing.cover');
+Route::get('/admin/licenciamento/previa/{publicKey}/capa', [PublicAssetController::class, 'previewLicensingCover'])->middleware(['auth', EnsureAdministratorIsActive::class])->name('licensing.preview.cover');
+Route::get('/licenciamento/oferta/{publicKey}', [LicensingOfferController::class, 'show'])->name('licensing.show');
+Route::get('/{school}/{course}/licenciamento', [LicensingOfferController::class, 'course'])->name('licensing.course');
+Route::get('/admin/licenciamento/previa/{publicKey}', [LicensingOfferController::class, 'preview'])->middleware(['auth', EnsureAdministratorIsActive::class])->name('licensing.preview');
 Route::get('/{school}/{course}/planos/{plan}/upsell', [PublicUpsellController::class, 'show'])->whereNumber('plan')->name('public.upsell');
 Route::post('/{school}/{course}/planos/{plan}/upsell', [PublicUpsellController::class, 'confirm'])->whereNumber('plan')->name('public.upsell.confirm');
 Route::get('/{school}/{course}/cadastro/validacao', [PublicRegistrationController::class, 'challenge'])->middleware('throttle:public-challenge')->name('public.registration.challenge');

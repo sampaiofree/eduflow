@@ -32,5 +32,10 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <env name="EDUFLOW_LICENSING_ENABLED" value="false" force="true"/>
+        <env name="EDUFLOW_LICENSING_SALES_ENABLED" value="false" force="true"/>
+        <env name="EDUFLOW_LICENSING_IMPORTS_ENABLED" value="false" force="true"/>
+        <env name="EDUFLOW_LICENSING_ENROLLMENTS_ENABLED" value="false" force="true"/>
+        <env name="EDUFLOW_LICENSING_PAID_PROVIDER_VERIFIED" value="false" force="true"/>
     </php>
 </phpunit>

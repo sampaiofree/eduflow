@@ -71,6 +71,20 @@ class SchoolTransactionalEmail
         ]);
     }
 
+    public function licensingClaim(SchoolIntegrationConnections $connections, School $school, string $recipient, #[SensitiveParameter] string $url): void
+    {
+        $this->send($connections, $school, $recipient, [
+            'subject' => 'Ative sua licença — '.$school->name,
+            'preheader' => 'Seus créditos aguardam a confirmação da sua conta.',
+            'title' => 'Ative sua licença',
+            'intro' => 'Confirme sua conta e escolha a escola em que deseja usar seus créditos.',
+            'action' => 'ATIVAR MINHA LICENÇA',
+            'url' => $url,
+            'warning' => 'Este convite vale por 30 minutos.',
+            'note' => 'Se não solicitou o benefício, ignore este e-mail.',
+        ]);
+    }
+
     public function smtpTest(SchoolIntegrationConnections $connections, School $school, string $recipient): void
     {
         $this->send($connections, $school, $recipient, [

@@ -14,7 +14,7 @@ class PlanPolicy
 
     public function view(User $user, Plan $record): bool
     {
-        return $user->canManageSchool((int) $record->school_id);
+        return $user->canManageSchool((int) $record->school_id) && app(CoursePolicy::class)->view($user, $record->course);
     }
 
     public function create(User $user): bool

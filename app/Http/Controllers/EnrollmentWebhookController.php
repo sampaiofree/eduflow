@@ -7,6 +7,7 @@ use App\Models\School;
 use App\Services\EnrollmentWebhookPayload;
 use App\Services\EnrollmentWebhookSettings;
 use App\Services\EnrollmentWriter;
+use App\Services\LicensingPaymentEvents;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,7 +44,7 @@ class EnrollmentWebhookController extends Controller
                 return $this->respond(['message' => 'O JSON deve ter no máximo 128 KiB.'], 422);
             }
 
-            return DB::transaction(function () use ($webhook, $hash, $json, $writer, $settings): JsonResponse {
+            return DB::transaction(function () use ($webhook, $hash, $json, $writer, $settings, $request): JsonResponse {
                 $schoolQuery = School::whereKey($webhook->school_id)->where('status', 'active');
                 if (DB::getDriverName() === 'sqlite') {
                     $schoolQuery->toBase()->update(['id' => DB::raw('id')]);
@@ -53,11 +54,23 @@ class EnrollmentWebhookController extends Controller
                 abort_unless($school && $current && hash_equals($current->key_hash, $hash), 401, 'Credencial inválida.');
                 if ($current->isTesting()) {
                     $settings->analyze($current, 'received', $json);
+                    if (app(LicensingPaymentEvents::class)->handles($school, $json, $request->header('X-EduFlow-Signature'))) {
+                        $settings->diagnose($current, 'Teste recebido. Nenhum crédito foi liberado.');
+
+                        return $this->respond(['message' => 'Teste recebido. Nenhum crédito foi liberado.', 'test' => true], 200);
+                    }
                     $settings->diagnose($current, 'Evento recebido — nenhuma matrícula criada');
 
                     return $this->respond(['message' => 'Evento recebido — nenhuma matrícula criada.', 'test' => true], 200);
                 }
                 abort_unless($current->enabled, 422, 'Integração desativada.');
+                $financial = app(LicensingPaymentEvents::class);
+                if ($financial->handles($school, $json, $request->header('X-EduFlow-Signature'))) {
+                    $result = $financial->receive($current, $school, $json, $request->header('X-EduFlow-Signature'));
+                    $settings->diagnose($current, $result['status']);
+
+                    return $this->respond($result, 202);
+                }
                 $result = $writer->createFromWebhook($current, $hash, $json);
                 $settings->diagnose($current, match ($result['processing_status']) {
                     'partial' => 'Compra parcialmente processada — há ofertas pendentes',

@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class Enrollment extends Model
 {
@@ -17,7 +19,24 @@ class Enrollment extends Model
 
     protected function casts(): array
     {
-        return ['revoked_at' => 'immutable_datetime', 'delivery' => 'array'];
+        return ['revoked_at' => 'immutable_datetime', 'cancelled_at' => 'immutable_datetime', 'delivery' => 'array'];
+    }
+
+    protected static function booted(): void
+    {
+        static::created(function (Enrollment $enrollment): void {
+            DB::table('courses')->where('id', $enrollment->course_id)->where('school_id', $enrollment->school_id)->whereNull('first_enrolled_at')->update(['first_enrolled_at' => $enrollment->created_at]);
+        });
+        static::saving(function (Enrollment $enrollment): void {
+            if ($enrollment->exists && $enrollment->getOriginal('status') === 'cancelled' && $enrollment->isDirty('status')) {
+                throw ValidationException::withMessages(['enrollment' => 'Uma matrícula cancelada é definitiva.']);
+            }
+        });
+        static::deleting(function (Enrollment $enrollment): void {
+            if ($enrollment->course->isLicensed()) {
+                throw ValidationException::withMessages(['enrollment' => 'Cancele a matrícula para preservar o histórico de licenciamento.']);
+            }
+        });
     }
 
     public function lead(): BelongsTo

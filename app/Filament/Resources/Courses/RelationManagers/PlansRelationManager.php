@@ -63,12 +63,13 @@ class PlansRelationManager extends RelationManager
                     }),
             ])->columns(2)->columnSpanFull(),
             Section::make('Checkout e entrega')->schema([
+                Select::make('checkout_mode')->label('Modalidade')->options(['external' => 'Checkout externo', 'manual' => 'Matrícula manual'])->default('manual')->live()->visible(fn (): bool => $this->getOwnerRecord()->isLicensed())->required(),
                 TextInput::make('button_text')->label('Texto do botão')->default('Escolher plano')->required()->maxLength(100),
-                TextInput::make('checkout_url')->label('Link HTTPS do checkout')->helperText('Obrigatório para ativar o plano. Confira o preço e a entrega na plataforma externa.')->rules(['nullable', 'url:https'])->maxLength(2048)->columnSpanFull(),
+                TextInput::make('checkout_url')->label('Link HTTPS do checkout')->helperText('Obrigatório para ativar o plano. Confira o preço e a entrega na plataforma externa.')->rules(['nullable', 'url:https'])->maxLength(2048)->columnSpanFull()->visible(fn (Get $get): bool => ! $this->getOwnerRecord()->isLicensed() || $get('checkout_mode') !== 'manual'),
                 Textarea::make('delivery_info')->label('Plataforma de entrega e condições comerciais')->maxLength(10000)->columnSpanFull(),
                 TextInput::make('highlight_text')->label('Texto de destaque quando recomendado')->default('Recomendado')->required()->maxLength(100),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Upsell')->collapsed()->schema([
+            Section::make('Upsell')->collapsed()->visible(fn (Get $get): bool => ! $this->getOwnerRecord()->isLicensed() || $get('checkout_mode') !== 'manual')->schema([
                 Toggle::make('upsell_enabled')->label('Ativar upsell pré-checkout')->default(false)->live(),
                 Select::make('upsell_plan_id')->live()->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Plano sugerido')->nullable()->options(fn (?Plan $record): array => $this->getOwnerRecord()->plans()->where('status', 'active')->when($record, fn ($query) => $query->whereKeyNot($record->id)->where('price_cents', '>', $record->price_cents))->get()->mapWithKeys(fn (Plan $plan): array => [$plan->id => $plan->name.' — '.$plan->formattedPrice()])->all())->helperText('Benefícios e certificados vêm automaticamente do plano sugerido. Confira as condições comerciais.'),
                 TextEntry::make('upsell_difference')->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Diferença de preço')->state(function (Get $get): string {

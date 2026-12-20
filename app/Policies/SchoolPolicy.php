@@ -4,6 +4,8 @@ namespace App\Policies;
 
 use App\Models\School;
 use App\Models\User;
+use App\Services\LicensingSettings;
+use App\Services\SchoolContext;
 
 class SchoolPolicy
 {
@@ -25,6 +27,13 @@ class SchoolPolicy
     public function update(User $user, School $school): bool
     {
         return $this->view($user, $school);
+    }
+
+    public function manageLicensingProducer(User $user, School $school): bool
+    {
+        return $user->status === 'active' && $user->is_superadmin
+            && $school->status === 'active' && app(LicensingSettings::class)->enabled()
+            && app(SchoolContext::class)->current($user)?->is($school) === true;
     }
 
     public function delete(User $user, School $school): bool

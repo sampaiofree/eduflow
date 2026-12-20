@@ -8,6 +8,7 @@ use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Mail\Message;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
@@ -56,6 +57,15 @@ class SchoolIntegrationConnections
 
         $this->limitTests($school, 'smtp', 'smtp_connection');
         app(SchoolTransactionalEmail::class)->smtpTest($this, $school, $recipient);
+        DB::transaction(function () use ($school): void {
+            $current = School::lockForUpdate()->findOrFail($school->id);
+            foreach ([...SchoolIntegrationSettings::SMTP_FIELDS, 'smtp_password'] as $field) {
+                if ($current->getRawOriginal($field) !== $school->getRawOriginal($field)) {
+                    return;
+                }
+            }
+            $current->forceFill(['smtp_verified_at' => now()])->save();
+        });
     }
 
     public function sendEmail(School $school, string $recipient, string $subject, #[\SensitiveParameter] string $body, #[\SensitiveParameter] ?string $html = null): void
@@ -113,6 +123,12 @@ class SchoolIntegrationConnections
     {
         $this->limitTests($school, 'chait', 'chait_connection');
         $this->sendChait($school, self::CHAIT_TEST_PAYLOAD, testing: true);
+        DB::transaction(function () use ($school): void {
+            $current = School::lockForUpdate()->findOrFail($school->id);
+            if ($current->getRawOriginal('chait_webhook_url') === $school->getRawOriginal('chait_webhook_url') && $current->chait_enabled === $school->chait_enabled) {
+                $current->forceFill(['chait_verified_at' => now()])->save();
+            }
+        });
     }
 
     /** @return array{status: string, reason: string, receipt_id?: string}|null */

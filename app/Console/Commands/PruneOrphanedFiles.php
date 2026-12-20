@@ -7,6 +7,7 @@ use App\Models\Content;
 use App\Models\ContentPage;
 use App\Models\Course;
 use App\Models\IssuedCertificate;
+use App\Models\LicensingOffer;
 use App\Models\School;
 use App\Models\SchoolStorageSetting;
 use App\Services\MediaUnavailable;
@@ -97,6 +98,7 @@ class PruneOrphanedFiles extends Command
 
         return School::whereKey($schoolId)->whereAny(['logo_path', 'certificate_template_front_path', 'certificate_template_back_path'], $path)->exists()
             || Course::where('school_id', $schoolId)->whereAny(['cover_path', 'cover_variants->files[0]->path', 'cover_variants->files[1]->path', 'cover_variants->files[2]->path', ...$testimonialPhotos], '=', $path)->exists()
+            || LicensingOffer::where('producer_school_id', $schoolId)->where('cover_path', $path)->exists()
             || Content::where('school_id', $schoolId)->where('pdf_path', $path)->exists()
             || ContentPage::where('school_id', $schoolId)->whereAny(['image_path', 'thumbnail_path', 'reading_path'], '=', $path)->exists()
             || Certificate::where('school_id', $schoolId)->whereAny($certificateImageColumns, '=', $path)->exists()

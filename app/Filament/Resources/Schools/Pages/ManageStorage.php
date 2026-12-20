@@ -2,7 +2,9 @@
 
 namespace App\Filament\Resources\Schools\Pages;
 
+use App\Filament\Pages\MyLicenses;
 use App\Filament\Resources\Schools\SchoolResource;
+use App\Services\SchoolContext;
 use App\Services\SchoolStorage;
 use App\Services\SchoolStorageSettings;
 use Filament\Forms\Components\Checkbox;
@@ -33,6 +35,9 @@ class ManageStorage extends Page
     public ?array $data = [];
 
     #[Locked]
+    public bool $returnToLicenses = false;
+
+    #[Locked]
     public int $configurationVersion = 0;
 
     #[Locked]
@@ -44,6 +49,7 @@ class ManageStorage extends Page
     public function mount(int|string $record): void
     {
         $this->record = $this->resolveRecord($record);
+        $this->returnToLicenses = request()->boolean('return_to_licensing') && app(SchoolContext::class)->current()?->id === $this->record->id;
         $this->loadConfiguration();
     }
 
@@ -130,6 +136,9 @@ class ManageStorage extends Page
                 $settings->save($school, $configuration, $this->configurationVersion, ($data['confirmation'] ?? false) === true);
                 $this->loadConfiguration();
                 $saved = true;
+                if ($this->returnToLicenses && MyLicenses::canAccess()) {
+                    $this->redirect(MyLicenses::getUrl());
+                }
             } else {
                 $settings->test($school, $configuration, $this->configurationVersion);
             }

@@ -83,6 +83,15 @@ class CourseAccess
 
     public function material(Content $content, Course $course, bool $registered, array $paidContentIds = []): bool
     {
+        if ($content->access_level === 'registered' && $content->isLicensed()) {
+            if ($course->acceptsRegistration()) {
+                return $registered;
+            }
+            $member = request()->hasSession() ? $this->member(request(), $course->school) : null;
+
+            return $registered && $member instanceof Lead && $this->memberPlans($member, $course) !== [];
+        }
+
         return ($content->access_level === 'paid' && in_array((int) $content->id, $paidContentIds, true))
             || $content->access_level === 'public'
             || ($content->access_level === 'registered' && (! $course->acceptsRegistration() || $registered));

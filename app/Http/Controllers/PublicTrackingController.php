@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\CourseAccess;
 use App\Services\CourseTracking;
+use App\Services\LicenseBalance;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -88,6 +89,10 @@ class PublicTrackingController extends Controller
     {
         $record = $access->resolve($school, $course);
         $offer = $record->plans()->where('status', 'active')->whereKey($plan)->firstOrFail();
+        abort_unless(app(LicenseBalance::class)->admitsNewEnrollments($record), 404, 'Novas matrículas temporariamente indisponíveis.');
+        if ($offer->checkout_mode === 'manual') {
+            return redirect()->route('public.course', ['school' => $school, 'course' => $course, 'tab' => 'planos']);
+        }
         $destination = $offer->checkout_url;
         $parts = parse_url($destination ?? '');
         abort_unless(($parts['scheme'] ?? null) === 'https' && isset($parts['host']) && ! isset($parts['user']) && ! isset($parts['pass'])

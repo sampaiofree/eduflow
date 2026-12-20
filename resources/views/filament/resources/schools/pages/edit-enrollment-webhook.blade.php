@@ -3,7 +3,7 @@
         <x-filament::button :href="$backUrl" tag="a" color="gray" icon="heroicon-o-arrow-left">Voltar aos webhooks e ofertas</x-filament::button>
         <x-filament::badge :color="$webhook->enabled ? 'success' : 'gray'">{{ $webhook->stateLabel() }}</x-filament::badge>
     </div>
-    <p class="text-sm font-medium">Na plataforma de pagamento, selecione exclusivamente o evento de compra aprovada. Outros eventos podem liberar acesso indevidamente.</p>
+    <p class="text-sm font-medium">@if(app(\App\Services\EnrollmentWebhookSettings::class)->hasFinancialDestination($webhook)) Use o adaptador autenticado para aprovação e reversão de compras de créditos. @else Na plataforma de pagamento, selecione exclusivamente o evento de compra aprovada. Outros eventos podem liberar acesso indevidamente. @endif</p>
     <div class="grid gap-6 lg:grid-cols-2">
         <div class="space-y-6">
             <x-filament::section heading="1. Identificação e URL do webhook">

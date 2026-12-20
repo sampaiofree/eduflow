@@ -130,3 +130,14 @@ Jobs: SendMetaLead, SendEnrollmentNotice e SendStudentRecoveryCode. A comunicaç
 Comandos também incluem eduflow:optimize-covers, eduflow:optimize-material-pages e eduflow:retain-vite-assets. O último exige disco de arquivo configurado; o nome padrão vite-assets não está definido no config/filesystems.php local.
 
 Policies, contexto, validação de relações, limites, CSRF, escaping, validação de MIME/provedor e controles de saída externa apoiam a segurança. Não substituem auditoria ou homologação real. A revisão não executou testes nem alterou lógica.
+
+
+## Licenciamento de cursos (MVP, entrega local de 19/12/2026)
+
+O [planejamento e quadro de evidências](../EduFlow_Licenciamento_MVP_v1.0.txt) descreve o módulo, fechado por padrão. `LicensingSettings` concentra as permissões das novas vendas, importações e matrículas. `LicensingContext` restringe escola e papel. `LicensingOfferWriter` mantém catálogo, versões, teto de gratuidade e disponibilidade da página. `school_licenses` e `course_licenses` persistem relações permanentes. `license_credit_lots`, `license_credit_units`, `license_credit_uses`, `license_credit_entries` e `license_credit_debts` implementam estoque, extrato, recuperação e compensação. `EnrollmentWriter::store` consome o crédito de cada licença no mesmo commit da matrícula. A chave manual idempotente e a primeira matrícula persistem mesmo após cancelamento.
+
+`LicenseActivation` provisiona conta/escola após convite de e-mail verificado, com digest temporário e documento protegido. `LicensingPaymentEvents` integra o endpoint atual com o adaptador financeiro sintético do apêndice, HMAC SHA-256 do corpo no cabeçalho `X-EduFlow-Signature`, identidade de conta por escola e idempotência por transação e item. O provedor deve ser homologado antes de liberar o checkout pago. As matrículas legadas preservam seu mapeamento original.
+
+A cópia entre escolas usa `LicenseImport`, `CopyLicensedCourse` e `LicensedMaterialMedia`: manifesto criptografado, caminhos autorizados, armazenamento próprio, WebP protegido e revalidação antes de materializar. As tarefas `eduflow:reconcile-licensing-credits` e `eduflow:reconcile-licensing-operations` reconciliam o extrato e retomam efeitos persistidos. `eduflow:backfill-first-enrollment` preenche marcadores ausentes sem alterar registros existentes.
+
+Para ensaio isolado, o `LicensingDemoSeeder` só aceita APP_ENV=testing e banco `eduflow_licensing_test`. O teste de concorrência usa uma instância MariaDB separada com o mesmo nome, EDUFLOW_LICENSING_CONCURRENCY_TESTS=1 e socket local. As flags estão documentadas em `.env.example` e permanecem fechadas até autorização e homologação.

@@ -101,7 +101,7 @@ class MaterialPages
     public function optimizeReadingPage(ContentPage $page): bool
     {
         $course = $page->content?->course;
-        if (! $course || $page->reading_path !== null) {
+        if (! $course || $page->reading_path !== null || app(LicensedMaterialMedia::class)->protectedPath($page->image_path)) {
             return false;
         }
 

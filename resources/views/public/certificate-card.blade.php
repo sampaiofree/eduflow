@@ -38,7 +38,7 @@
             @else
                 <p class="mt-5 text-sm text-slate-600">Emissão temporariamente indisponível.</p>
             @endif
-        @elseif($plans->contains(fn ($plan) => $plan->status === 'active' && filled($plan->checkout_url) && $plan->certificates->contains('id', $certificate->id)))
+        @elseif($plans->contains(fn ($plan) => $plan->status === 'active' && ($plan->checkout_mode === 'manual' || filled($plan->checkout_url)) && $plan->certificates->contains('id', $certificate->id)))
             <p class="mt-5 text-sm text-slate-600">Disponível em outro plano.</p>
             <a href="{{ $certificatePlanUrl }}" class="{{ $certificateClass }}">Ver planos</a>
         @endif

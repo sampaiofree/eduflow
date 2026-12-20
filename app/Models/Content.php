@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 
 #[Fillable(['school_id', 'course_id', 'module_id', 'type', 'title', 'description', 'is_free', 'access_level', 'status', 'sort_order', 'pdf_path', 'material_format', 'file_version', 'video_url'])]
 #[Hidden(['pdf_path', 'video_url'])]
@@ -38,6 +39,16 @@ class Content extends CourseRecord
     protected function accessLevel(): Attribute
     {
         return Attribute::make(set: fn (string $value): array => ['access_level' => $value, 'is_free' => $value !== 'paid']);
+    }
+
+    public function licensedCopy(): ?object
+    {
+        return $this->exists ? DB::table('licensed_contents')->where('content_id', $this->id)->first() : null;
+    }
+
+    public function isLicensed(): bool
+    {
+        return $this->licensedCopy() !== null;
     }
 
     public function module(): BelongsTo

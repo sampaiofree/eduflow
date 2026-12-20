@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Course;
 use App\Models\Plan;
 use App\Models\SchoolStorageSetting;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -24,7 +25,7 @@ class CourseDuplication
             return $storage->serialized($source->school_id, function () use ($source, $storage, $files, &$settings, &$created): Course {
                 $source = Course::lockForUpdate()->findOrFail($source->id);
                 $source->load(['modules', 'contents.pages', 'contents.plans', 'certificates', 'plans.certificates']);
-                $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token', 'presentation_testimonials']);
+                $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token', 'presentation_testimonials', 'first_enrolled_at', 'licensing_import_pending']);
                 $copy->title = $source->title.' (cópia)';
                 $copy->title = Str::limit($copy->title, 255, '');
                 $copy->slug = Str::limit($source->slug, 125, '').'-copia-'.Str::lower(Str::random(8));
@@ -32,6 +33,15 @@ class CourseDuplication
                 $copy->cover_path = null;
                 $copy->requires_commercial_review = true;
                 $copy->save();
+                $licenseLinks = [];
+                foreach ($source->courseLicenses()->get() as $link) {
+                    $newLink = $link->replicate();
+                    $newLink->course_id = $copy->id;
+                    $newLink->attached_at = now();
+                    $newLink->actor_id = auth()->id();
+                    $newLink->save();
+                    $licenseLinks[$link->id] = $newLink->id;
+                }
                 $copyFile = function (?string $path, bool $optional = false, string $folder = 'copies') use ($source, $copy, $files, $storage, &$settings, &$created): ?string {
                     if (! $path) {
                         return null;
@@ -79,6 +89,9 @@ class CourseDuplication
                         $pageCopy->thumbnail_path = $page->thumbnail_path === $page->image_path ? $pageCopy->image_path : $copyFile($page->thumbnail_path);
                         $pageCopy->reading_path = $copyFile($page->reading_path, optional: true);
                         $item->pages()->save($pageCopy);
+                    }
+                    if ($licensed = $content->licensedCopy()) {
+                        DB::table('licensed_contents')->insert(['course_license_id' => $licenseLinks[$licensed->course_license_id], 'course_id' => $copy->id, 'content_id' => $item->id, 'source_key' => $licensed->source_key, 'source_revision' => $licensed->source_revision, 'free_ceiling' => $licensed->free_ceiling, 'imported_at' => now()]);
                     }
                     if ($item->status !== $content->status) {
                         $item->update(['status' => $content->status]);

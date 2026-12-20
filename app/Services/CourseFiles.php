@@ -46,6 +46,11 @@ class CourseFiles
         }
 
         try {
+            if ($type === 'material-page' && $owner instanceof Course && app(LicensedMaterialMedia::class)->protectedPath($path)) {
+                app(LicensedMaterialMedia::class)->read($owner, $path, $this->storage->requireSettings($schoolId));
+
+                return;
+            }
             $metadata = $this->storage->metadata($this->storage->requireSettings($schoolId), $path);
             $mimeTypes = match ($type) {
                 'pdf' => ['application/pdf'],

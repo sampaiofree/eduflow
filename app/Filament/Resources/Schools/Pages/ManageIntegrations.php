@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Schools\Pages;
 
+use App\Filament\Pages\MyLicenses;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\School;
 use App\Services\SchoolContext;
@@ -42,6 +43,9 @@ class ManageIntegrations extends Page
     #[Locked]
     public bool $hasChaitUrl = false;
 
+    #[Locked]
+    public bool $returnToLicenses = false;
+
     public static function canAccess(array $parameters = []): bool
     {
         $school = $parameters['record'] ?? null;
@@ -53,6 +57,7 @@ class ManageIntegrations extends Page
     public function mount(int|string $record): void
     {
         $this->record = $this->resolveRecord($record);
+        $this->returnToLicenses = request()->boolean('return_to_licensing');
         $school = $this->authorizedSchool();
 
         $this->fillSmtp($school);
@@ -109,6 +114,9 @@ class ManageIntegrations extends Page
 
         $this->fillChait($saved);
         Notification::make()->title('Configurações do Chait salvas')->success()->send();
+        if ($this->returnToLicenses && MyLicenses::canAccess() && $saved->chait_enabled && $saved->chait_verified_at) {
+            $this->redirect(MyLicenses::getUrl());
+        }
     }
 
     public function testSmtpAction(): Action
@@ -131,6 +139,9 @@ class ManageIntegrations extends Page
                 }
 
                 Notification::make()->title('E-mail de teste aceito pelo servidor SMTP')->success()->send();
+                if ($this->returnToLicenses && MyLicenses::canAccess()) {
+                    $this->redirect(MyLicenses::getUrl());
+                }
             });
     }
 
@@ -151,6 +162,9 @@ class ManageIntegrations extends Page
                 }
 
                 Notification::make()->title('Evento de teste recebido pelo Chait')->success()->send();
+                if ($this->returnToLicenses && MyLicenses::canAccess()) {
+                    $this->redirect(MyLicenses::getUrl());
+                }
             });
     }
 

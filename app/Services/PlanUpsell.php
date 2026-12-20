@@ -10,7 +10,7 @@ class PlanUpsell
 
     public function offer(Plan $source): ?array
     {
-        if (! $source->upsell_enabled || $source->status !== 'active' || ! $this->validCheckout($source->checkout_url)) {
+        if ($source->checkout_mode === 'manual' || ! $source->upsell_enabled || $source->status !== 'active' || ! $this->validCheckout($source->checkout_url)) {
             return null;
         }
         $target = Plan::where('school_id', $source->school_id)->where('course_id', $source->course_id)->where('status', 'active')->with(['certificates' => fn ($query) => $query->where('status', 'published')->orderBy('sort_order')->orderBy('id')])->find($source->upsell_plan_id);
@@ -18,6 +18,9 @@ class PlanUpsell
             return null;
         }
 
+        if (! app(LicenseBalance::class)->admitsNewEnrollments($source->course)) {
+            return null;
+        }
         $source->load('certificates');
         $totals = $this->contentTotals->forCourse($source->course);
         $comparison = fn (Plan $plan): array => [

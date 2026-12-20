@@ -24,7 +24,7 @@ use Illuminate\Validation\ValidationException;
     'registration_display', 'registration_required', 'presentation_show_plans', 'presentation_description',
     'presentation_video_url', 'learning_title', 'learning_description', 'presentation_benefits', 'presentation_testimonials', 'commercial_bar_enabled',
 ])]
-#[Hidden(['cover_variants', 'meta_access_token'])]
+#[Hidden(['cover_variants', 'meta_access_token', 'first_enrolled_at', 'licensing_import_pending'])]
 class Course extends Model
 {
     use HasFactory;
@@ -68,7 +68,7 @@ class Course extends Model
     {
         return ['requires_commercial_review' => 'boolean', 'cover_variants' => 'array', 'capture_enabled' => 'boolean', 'conversion_texts' => 'array', 'meta_access_token' => 'encrypted',
             'presentation_enabled' => 'boolean', 'registration_required' => 'boolean', 'presentation_show_plans' => 'boolean',
-            'presentation_benefits' => 'array', 'presentation_testimonials' => 'array', 'commercial_bar_enabled' => 'boolean'];
+            'presentation_benefits' => 'array', 'presentation_testimonials' => 'array', 'commercial_bar_enabled' => 'boolean', 'first_enrolled_at' => 'immutable_datetime', 'licensing_import_pending' => 'boolean'];
     }
 
     #[Scope]
@@ -182,6 +182,16 @@ class Course extends Model
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);
+    }
+
+    public function courseLicenses(): HasMany
+    {
+        return $this->hasMany(CourseLicense::class);
+    }
+
+    public function isLicensed(): bool
+    {
+        return $this->courseLicenses()->exists();
     }
 
     public function modules(): HasMany

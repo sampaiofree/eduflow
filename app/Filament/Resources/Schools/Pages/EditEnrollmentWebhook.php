@@ -149,11 +149,11 @@ class EditEnrollmentWebhook extends Page
 
     public function activateAction(): Action
     {
-        return Action::make('activate')->label('Ativar matrícula automática')->color('success')->requiresConfirmation()
+        return Action::make('activate')->label(fn (): string => app(EnrollmentWebhookSettings::class)->hasFinancialDestination($this->webhook()) ? 'Ativar recebimento financeiro' : 'Ativar matrícula automática')->color('success')->requiresConfirmation()
             ->visible(fn (): bool => ! $this->webhook()->enabled)
             ->disabled(fn (): bool => ! app(EnrollmentWebhookSettings::class)->canActivate($this->webhook()))
             ->modalDescription('Valide uma compra controlada antes de iniciar a operação. Um JSON colado confirma a interpretação, mas não confirma a entrega da plataforma.')
-            ->schema([Checkbox::make('approved_only')->label('Confirmei que a plataforma envia exclusivamente compras aprovadas.')->accepted()->required()])
+            ->schema([Checkbox::make('approved_only')->label(fn (): string => app(EnrollmentWebhookSettings::class)->hasFinancialDestination($this->webhook()) ? 'Confirmei a autenticação, aprovação, estorno e chargeback do adaptador financeiro.' : 'Confirmei que a plataforma envia exclusivamente compras aprovadas.')->accepted()->required()])
             ->action(function (array $data): void {
                 app(EnrollmentWebhookSettings::class)->activate($this->webhook(), (bool) ($data['approved_only'] ?? false));
                 Notification::make()->title('Matrícula automática ativada')->success()->send();
@@ -203,16 +203,19 @@ class EditEnrollmentWebhook extends Page
             $offers = [];
             $commercialError = $exception->validator->errors()->first();
         }
-        $mappings = $offers === [] ? collect() : PaymentOfferMapping::where('school_id', $webhook->school_id)->with('plan.course')->get()
+        $mappings = $offers === [] ? collect() : PaymentOfferMapping::where('school_id', $webhook->school_id)->with(['plan.course', 'licensingPackage.offer.sourceCourse'])->get()
             ->keyBy(fn (PaymentOfferMapping $offer): string => app(EnrollmentWebhookPayload::class)->identityHash($offer->external_product_id, $offer->external_offer_id));
         $destinations = [];
         foreach ($offers as $hash => $sample) {
             $destination = $mappings->get($hash);
-            $available = $destination && $destination->plan->school_id === $webhook->school_id && $destination->plan->status === 'active'
+            $available = $destination?->plan && $destination->plan->school_id === $webhook->school_id && $destination->plan->status === 'active'
                 && $destination->plan->course->school_id === $webhook->school_id
                 && $destination->plan->course->status === 'published';
-            $destinations[] = ['product' => $sample['product'], 'offer' => $sample['offer'], 'course' => $destination?->plan?->course?->title,
-                'plan' => $destination?->plan?->name, 'status' => $available ? 'Vinculada' : ($destination ? 'Indisponível' : 'Não vinculada')];
+            if ($destination?->purpose === 'licensing') {
+                $available = $destination->licensingPackage?->enabled && $destination->licensingPackage?->offer?->producer_school_id === $webhook->school_id;
+            }
+            $destinations[] = ['product' => $sample['product'], 'offer' => $sample['offer'], 'course' => $destination?->plan?->course?->title ?? $destination?->licensingPackage?->offer?->sourceCourse?->title,
+                'plan' => $destination?->plan?->name ?? $destination?->licensingPackage?->label, 'status' => $available ? 'Vinculada' : ($destination ? 'Indisponível' : 'Não vinculada')];
         }
 
         return ['webhook' => $webhook, 'commercialError' => $commercialError, 'diagnostic' => app(EnrollmentWebhookSettings::class)->diagnostics($webhook), 'preview' => $preview, 'destinations' => $destinations,

@@ -104,6 +104,11 @@ class EditMaterial extends Page
         ])->columns(2);
     }
 
+    public function licensedMaterial(): bool
+    {
+        return $this->material()?->isLicensed() === true;
+    }
+
     public function storageReady(): bool
     {
         return once(fn (): bool => app(SchoolStorage::class)->settings($this->getRecord()->school_id) !== null);
@@ -229,7 +234,7 @@ class EditMaterial extends Page
         if ($material) {
             $data['material_revision'] = $this->revision;
         }
-        if ($isVisual) {
+        if ($isVisual && ! $material?->isLicensed()) {
             $this->finishBatch();
             $data['material_edition'] = $this->edition;
             $data['material_pages'] = array_map(fn (array $page): array => array_intersect_key($page, array_flip(['id', 'token'])), $this->pages);
@@ -248,6 +253,7 @@ class EditMaterial extends Page
     private function authorizeVisual(): void
     {
         Gate::authorize('update', $this->getRecord());
+        abort_if($this->material()?->isLicensed(), 403);
         abort_unless(($this->data['material_format'] ?? null) === 'images' && in_array($this->data['access_level'] ?? null, array_keys(Content::LEVELS), true), 422);
     }
 

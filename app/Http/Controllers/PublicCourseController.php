@@ -16,6 +16,7 @@ use App\Services\CourseData;
 use App\Services\CourseFiles;
 use App\Services\CourseTracking;
 use App\Services\CoverVariants;
+use App\Services\LicenseBalance;
 use App\Services\PlanUpsell;
 use App\Services\SchoolStorage;
 use App\Services\VideoUrl;
@@ -206,7 +207,7 @@ class PublicCourseController extends Controller
                     default => 'public.material.page',
                 };
                 $parameters = $courseParameters + ['content' => $item->id] + $version;
-                $publicUrl = ! $preview && ! $memberStudy ? $imageSettings()?->public_url : null;
+                $publicUrl = ! $preview && ! $memberStudy && ! $item->isLicensed() ? $imageSettings()?->public_url : null;
                 $materialReader['source'] = $publicUrl ? 'r2' : 'laravel';
                 $materialReader['pages'] = $item->pages()->get(['id', 'image_path', 'reading_path'])->map(function (ContentPage $page) use ($route, $parameters, $publicUrl, $storage, $coursePrefix): array {
                     if ($publicUrl && ($original = $storage->publicObjectUrl($publicUrl, $page->image_path, $coursePrefix))) {
@@ -272,6 +273,11 @@ class PublicCourseController extends Controller
         $data['certificateOptions'] = ! $memberStudy && $tab === 'certificados'
             ? app(CertificateShowcase::class)->options($course, $data['certificates'], $course->plans) : collect();
 
-        return view('public.course', $data + compact('previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'disabledCertificateIds', 'canIssueCertificate'));
+        $newEnrollmentsAvailable = app(LicenseBalance::class)->admitsNewEnrollments($course);
+        if (! $newEnrollmentsAvailable) {
+            $data['barPlan'] = null;
+        }
+
+        return view('public.course', $data + compact('newEnrollmentsAvailable', 'previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'disabledCertificateIds', 'canIssueCertificate'));
     }
 }

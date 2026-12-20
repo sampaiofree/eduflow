@@ -117,9 +117,20 @@ class EnrollmentWebhookSettings
             && array_all(array_keys(EnrollmentWebhookPayload::fields($webhook->identification_strategy)), fn (string $field): bool => ! empty($webhook->mapping[$field]))
             && PaymentOfferMapping::where('school_id', $webhook->school_id)
                 ->when($webhook->identification_strategy === 'product_offer', fn ($query) => $query->whereNotNull('external_product_id'), fn ($query) => $query->whereNull('external_product_id'))
-                ->whereHas('plan', fn ($query) => $query
-                    ->where('school_id', $webhook->school_id)->where('status', 'active')
-                    ->whereHas('course', fn ($course) => $course->where('school_id', $webhook->school_id)->publiclyVisible()))->exists();
+                ->where(function ($query) use ($webhook): void {
+                    $query->whereHas('plan', fn ($plan) => $plan->where('school_id', $webhook->school_id)->where('status', 'active')->whereHas('course', fn ($course) => $course->where('school_id', $webhook->school_id)->publiclyVisible()));
+                    if ($this->hasFinancialDestination($webhook)) {
+                        $query->orWhere(fn ($package) => $package->where('purpose', 'licensing')->whereHas('licensingPackage', fn ($destination) => $destination->where('enabled', true)->where('is_free', false)->whereHas('offer', fn ($offer) => $offer->where('producer_school_id', $webhook->school_id))));
+                    }
+                })->exists();
+    }
+
+    public function hasFinancialDestination(EnrollmentWebhook $webhook): bool
+    {
+        $school = $webhook->school;
+
+        return app(LicensingSettings::class)->producerEnabled($school) && config('eduflow.licensing.paid_provider_verified') === true && filled($school->licensing_payment_secret) && filled($school->licensing_payment_account)
+            && PaymentOfferMapping::where('school_id', $school->id)->where('purpose', 'licensing')->when($webhook->identification_strategy === 'product_offer', fn ($query) => $query->whereNotNull('external_product_id'), fn ($query) => $query->whereNull('external_product_id'))->exists();
     }
 
     public function activate(EnrollmentWebhook $webhook, bool $confirmed): void

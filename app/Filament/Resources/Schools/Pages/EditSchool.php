@@ -7,12 +7,15 @@ use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\School;
 use App\Services\CourseFiles;
 use App\Services\FaqImport;
+use App\Services\LicensingSettings;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class EditSchool extends EditRecord
@@ -40,6 +43,19 @@ class EditSchool extends EditRecord
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('licensingProducer')->label('Licenciamento piloto')
+                ->visible(fn (): bool => Gate::allows('manageLicensingProducer', $this->getRecord()))
+                ->fillForm(fn (): array => ['enabled' => $this->getRecord()->licensing_producer_enabled])
+                ->schema([
+                    Toggle::make('enabled')->label('Habilitar escola como produtora')
+                        ->helperText('Autoriza a escola a configurar ofertas de licenciamento quando as operações forem liberadas.')
+                        ->rules(['required', 'boolean']),
+                ])
+                ->action(function (array $data): void {
+                    app(LicensingSettings::class)->setProducerEnabled($this->getRecord(), (bool) $data['enabled']);
+                    $this->getRecord()->refresh();
+                    Notification::make()->title('Permissão de produtora atualizada')->success()->send();
+                }),
             Action::make('certificateTemplate')->label('Modelo padrão de certificado')->url(fn (): string => SchoolResource::getUrl('certificate-template', ['record' => $this->getRecord()])),
             Action::make('faqInstructions')->label('Baixar instruções do FAQ')->action(function () {
                 return response()->streamDownload(function (): void {

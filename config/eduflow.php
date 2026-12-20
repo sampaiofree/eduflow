@@ -14,5 +14,14 @@ return [
         'chait_idempotency_confirmed' => (bool) env('EDUFLOW_CHAIT_IDEMPOTENCY_CONFIRMED', false),
     ],
 
+    'licensing' => [
+        'enabled' => env('EDUFLOW_LICENSING_ENABLED', false) === true,
+        'sales_enabled' => env('EDUFLOW_LICENSING_SALES_ENABLED', false) === true,
+        'imports_enabled' => env('EDUFLOW_LICENSING_IMPORTS_ENABLED', false) === true,
+        'enrollments_enabled' => env('EDUFLOW_LICENSING_ENROLLMENTS_ENABLED', false) === true,
+        'document_key' => env('EDUFLOW_LICENSING_DOCUMENT_KEY'),
+        'paid_provider_verified' => env('EDUFLOW_LICENSING_PAID_PROVIDER_VERIFIED', false) === true,
+    ],
+
     'reserved_slugs' => ['admin', 'up', 'storage', 'livewire', 'build', 'preview', 'api'],
 ];

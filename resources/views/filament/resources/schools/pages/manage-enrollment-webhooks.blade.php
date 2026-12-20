@@ -23,8 +23,8 @@
                             <tr wire:key="offer-{{ $offer->id }}">
                                 <td class="p-3 font-mono">{{ $offer->external_product_id ?? '—' }}</td>
                                 <td class="p-3 font-mono">{{ $offer->external_offer_id }}</td>
-                                <td class="p-3">{{ $offer->payment_platform ?? '—' }}</td><td class="p-3">{{ $offer->plan->course->title }}</td>
-                                <td class="p-3">{{ $offer->plan->name }} @if ($offer->plan->status !== 'active' || $offer->plan->course->status !== 'published')<span class="text-danger-600 dark:text-danger-400">(indisponível)</span>@endif</td>
+                                <td class="p-3">{{ $offer->payment_platform ?? '—' }}</td><td class="p-3">{{ $offer->plan?->course?->title ?? $offer->licensingPackage?->offer?->sourceCourse?->title }}</td>
+                                <td class="p-3">{{ $offer->plan?->name ?? $offer->licensingPackage?->label }} @if ($offer->plan && ($offer->plan->status !== 'active' || $offer->plan->course->status !== 'published'))<span class="text-danger-600 dark:text-danger-400">(indisponível)</span>@endif</td>
                                 <td class="p-3"><div class="flex gap-3">{{ ($this->editOfferAction)(['id' => $offer->id]) }} {{ ($this->deleteOfferAction)(['id' => $offer->id]) }}</div></td>
                             </tr>
                         @empty

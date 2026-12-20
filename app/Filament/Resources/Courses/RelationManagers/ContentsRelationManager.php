@@ -75,7 +75,7 @@ abstract class ContentsRelationManager extends RelationManager
                 Select::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
             ])->columns(2)->columnSpanFull(),
             Section::make('Conteúdo')->schema([
-                TextInput::make('video_url')->label('URL do YouTube ou Vimeo')->rules(['nullable', 'url:https'])->visible(fn (): bool => $this->contentType === 'video')->required(fn (Get $get): bool => $this->contentType === 'video' && $get('access_level') !== 'paid' && $get('status') === 'published'),
+                TextInput::make('video_url')->label('URL do YouTube ou Vimeo')->rules(['nullable', 'url:https'])->visible(fn (?Content $record): bool => $this->contentType === 'video' && ! $record?->isLicensed())->required(fn (Get $get, ?Content $record): bool => $this->contentType === 'video' && ! $record?->isLicensed() && $get('access_level') !== 'paid' && $get('status') === 'published'),
                 Textarea::make('description')->label('Descrição (opcional)')->maxLength(10000)->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
         ]);
@@ -349,7 +349,7 @@ abstract class ContentsRelationManager extends RelationManager
 
     protected function editContentAction(): Action
     {
-        return EditAction::make()->mutateRecordDataUsing(fn (array $data, Content $record): array => $data + ['plan_ids' => $record->plans()->pluck('plans.id')->all(), 'video_url' => $record->video_url])->using(fn (Content $record, array $data): Content => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Content::class, $data, $record));
+        return EditAction::make()->mutateRecordDataUsing(fn (array $data, Content $record): array => $data + ['plan_ids' => $record->plans()->pluck('plans.id')->all()] + ($record->isLicensed() ? [] : ['video_url' => $record->video_url]))->using(fn (Content $record, array $data): Content => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Content::class, $data, $record));
     }
 
     protected function modulesAction(): Action

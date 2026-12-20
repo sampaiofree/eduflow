@@ -87,3 +87,12 @@ Duplicar cria rascunho independente na mesma escola, copiando configuração e a
 O dashboard apresenta cursos, visitas, sessões observadas, materiais abertos, interesses, Planos, leads e saídas por curso/plano. Materiais e interesses são agregados. Clique de checkout não comprova venda; não há faturamento ou ROAS.
 
 A evidência está em [recursos Filament](../../app/Filament/Resources) e [testes existentes](../../tests/Feature), sem execução nesta revisão. O [tema administrativo](../EduFlow_Design_System_Administrativo_v1.0.md) já tem implementação compartilhada; homologação visual permanece separada.
+
+
+## Licenciamento de cursos entre escolas
+
+O módulo permanece desativado por padrão. Após habilitar a funcionalidade em ambiente de teste, o superadministrador seleciona a escola piloto e usa Dados da escola → Licenciamento piloto. Na edição de um curso próprio, Licenciamento permite escolher conteúdos, teto de amostras, condições de recuperação, capa e pacotes. A publicação exige e-mail próprio testado. A vitrine usa a marca da produtora. Em Webhooks de matrícula, a finalidade Liberar créditos seleciona pacote e autenticação financeira; o checkout pago depende de homologação.
+
+O comprador confirma o convite por e-mail e acessa Minhas licenças no painel existente. A página oferece criação do curso, escolha de conteúdos, atualizações, próximos vencimentos, extrato e configuração dos serviços da própria escola. A cópia não consome créditos. O curso vinculado nasce como rascunho; o editor oferece um plano manual e matrícula pelo fluxo atual. O cancelamento preserva histórico; suspensão de matrícula não restitui saldo.
+
+Licenciados permite consultar parceiro, consumo, saldo, cursos vinculados, extrato e pendências financeiras, além de suspensão temporária e reativação. As projeções do produtor usam contagens e dados comerciais, sem informações dos estudantes da escola compradora. Consulte o [documento do MVP](../EduFlow_Licenciamento_MVP_v1.0.txt) para regras e validações locais.

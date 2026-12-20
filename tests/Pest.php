@@ -3,13 +3,19 @@
 use App\Models\Content;
 use App\Models\ContentPage;
 use App\Models\Course;
+use App\Models\LicensingOffer;
+use App\Models\LicensingPackage;
 use App\Models\School;
+use App\Models\SchoolLicense;
 use App\Models\SchoolStorageSetting;
 use App\Models\User;
+use App\Services\CreditLedger;
 use App\Services\SchoolStorage;
 use Filament\Facades\Filament;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Tests\Support\SchoolStorageFake;
 use Tests\TestCase;
 
@@ -95,4 +101,14 @@ function schoolMediaDisk(Course|School $owner): FilesystemAdapter
 function visualPageUrl(Course $course, Content $content, ContentPage $page, array $query = []): string
 {
     return route('public.material.page', ['school' => $course->school->slug, 'course' => $course->slug, 'content' => $content->id, 'page' => $page->id] + $query + ['v' => $content->file_version]);
+}
+
+function grantTestCredits(SchoolLicense $license, int $quantity, ?int $validity = null): int
+{
+    $package = LicensingPackage::factory()->create(['offer_id' => $license->offer_id, 'quantity' => $quantity]);
+    $order = DB::table('licensing_orders')->insertGetId(['producer_school_id' => $license->producer_school_id, 'integration_account_key' => 'synthetic', 'transaction_key' => (string) Str::uuid(), 'source' => 'paid', 'target_school_id' => $license->licensee_school_id]);
+    $item = DB::table('licensing_order_items')->insertGetId(['order_id' => $order, 'item_key' => 'one', 'offer_id' => $license->offer_id, 'package_id' => $package->id, 'quantity' => $quantity, 'state' => 'approved', 'snapshot' => json_encode(['recovery_policy' => LicensingOffer::DEFAULT_RECOVERY_POLICY, 'validity_days' => $validity, 'is_free' => false])]);
+    app(CreditLedger::class)->grant($license, $item);
+
+    return $item;
 }

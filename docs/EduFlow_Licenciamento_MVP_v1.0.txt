@@ -1,0 +1,733 @@
+﻿EduFlow | Licenciamento de cursos com marca própria
+PLR / PRD do MVP 1.0 | 19/12/2026
+Planejamento, experiência, regras comerciais, instruções de implementação e homologação para o Codex. Base examinada em sampaiofree/eduflow, revisão 6ebbf68854912ed9c32e02d8e6688422b2595c68.
+Resultado esperado — Uma escola compra ou resgata créditos, importa um curso e matricula o primeiro aluno com a própria marca. O produtor acompanha consumo e recompra sem acessar a carteira de alunos do parceiro.
+Como começar
+Este arquivo reúne o planejamento completo, as etapas de implementação e os exemplos. Salve o texto na pasta docs do repositório. A documentação não altera a aplicação, o banco nem as dependências.
+Mensagem pronta para o Codex
+Implemente o MVP de licenciamento do EduFlow conforme este documento.
+Leia AGENTS.md e as regras aplicáveis. Leia as seções 01 a 10, verifique o
+estado atual do repositório e preserve o trabalho local. Comece por DEV-LIC-00.
+Execute as etapas da seção 08 em ordem. Valide cada uma antes de avançar.
+Mantenha o módulo desligado por padrão até a homologação. Use os critérios
+da seção 09. Registre evidências e progresso no quadro da seção 08.
+Se o código tiver evoluído, adapte os pontos de integração preservando
+as regras de negócio. Resolva as decisões técnicas sem me perguntar.
+Só interrompa por decisão comercial indispensável ou bloqueio concreto.
+Não faça push, deploy, testes com contas reais nem mudanças em produção.
+Ao terminar, informe alterações, comandos executados, resultados, lacunas
+e o caminho mais curto para testar como produtor e licenciado.
+Mapa de leitura
+LEITOR   /   SEÇÃO   /   PERGUNTA
+Produto   ·   01 · Escopo e regras   ·   O que o licenciado pode fazer?
+Design   ·   02 · Jornadas e telas   ·   Quais ações e mensagens aparecem?
+Engenharia   ·   03 · Impacto   ·   Onde integrar com a aplicação existente?
+Engenharia   ·   04 · Dados   ·   Como proteger vínculos e histórico?
+Engenharia   ·   05 · Créditos   ·   Como debitar, recuperar, expirar e estornar?
+Engenharia   ·   06 · Aquisição   ·   Como entregar o pacote à escola correta?
+Engenharia   ·   07 · Importação   ·   Como copiar e proteger os materiais?
+Codex   ·   08 · Implementação   ·   Em que ordem executar e validar?
+Qualidade   ·   09 · Testes   ·   Quais comportamentos comprovar?
+Operação   ·   10 · Homologação   ·   Como liberar e interromper a expansão?
+As amostras do apêndice são dados sintéticos para testes. Nunca enviá-las à produção.
+Jornada principal
+1. O produtor habilita o licenciamento e divulga os pacotes.
+2. O interessado compra ou solicita o benefício gratuito.
+3. A escola confirma o pedido. O comprador confirma o e-mail e ativa a licença.
+4. O licenciado abre Minhas licenças, configura seus serviços e importa o curso.
+5. Ele revisa o plano, publica e matricula o primeiro aluno. O sistema registra o consumo.
+Precedência
+Esta versão consolida os checkpoints 0.1 a 0.3 e as decisões posteriores. As regras aprovadas em 01 prevalecem sobre exemplos e propostas técnicas. Os nomes de componentes novos orientam a implementação. A seção 03 mapeia componentes que já existem.
+Decisão final — Cada escola usa o próprio armazenamento, o próprio e-mail e suas integrações. A produtora comunica o resgate e a venda da licença. A licenciada entrega os cursos a seus alunos. Sem provedor de contingência do EduFlow, clonagem de segredos ou cobrança adicional do sistema neste MVP.
+01 · Produto e regras de negócio
+O produtor licencia aulas e apostilas de um curso existente. A escola compradora pode combinar os itens, criar ofertas próprias e emitir seus certificados. Ela administra seu negócio e não pode vender o direito de revender o material importado.
+TERMO   /   SIGNIFICADO
+Licença   ·   Relação da escola compradora com um produto de origem da produtora.
+Pacote   ·   Oferta de créditos gratuita ou paga. Cada compra acrescenta um lote à mesma licença.
+Crédito   ·   Unidade que custeia uma matrícula com aquela licença. Créditos de Excel não pagam Informática.
+Matrícula   ·   Concessão de um plano a um aluno. O cadastro gratuito de interessado é separado.
+Produto licenciado   ·   Curso que recebeu pelo menos um vínculo de licença. O vínculo é permanente.
+Consumo por matrícula   ·   Um crédito de cada licença distinta vinculada ao produto.
+Decisões aprovadas
+ID   /   REGRA
+RN01   ·   Reutilizar a estrutura multiescola. O usuário administra sua escola. Licenciamento é uma relação entre escolas. Sem cobrança separada do EduFlow no MVP.
+RN02   ·   Ativar o licenciamento no curso existente gera uma página pública. O produtor divulga o link, define pacotes, preços e checkout externo por oferta paga.
+RN03   ·   Aceitar compra antes do cadastro. Confirmar pagamento e titularidade do e-mail. Criar conta e escola provisória ou vincular à escola autorizada. Recompras alimentam a mesma licença.
+RN04   ·   Pacote gratuito inicial opcional, quantidade definida pelo produtor. Um resgate por CPF ou CNPJ e produto de origem, inclusive se mudar de conta ou escola. Confirmação por e-mail obrigatória.
+RN05   ·   Cada escola usa configurações próprias. A produtora comunica a compra ou o resgate. A licenciada configura armazenamento, e-mail e, se desejar, Chait. Sem serviços subsidiados pelo EduFlow ou compartilhamento de segredos.
+RN06   ·   Produtor libera todo o conteúdo atual e futuro ou seleciona módulos, aulas e apostilas. No modo seletivo, novos itens aguardam autorização. Define também quais itens podem ser gratuitos.
+RN07   ·   Em Minhas licenças, criar curso completo em rascunho ou escolher conteúdos para curso novo ou existente. Permitir vários cursos derivados, reordenação, remoção e material próprio. Importar não consome créditos.
+RN08   ·   Alterações e exclusões na origem não reescrevem cópias. Avisar sobre atualizações. Ocultar referências originais na administração. Um vídeo retirado do provedor externo pode parar de funcionar.
+RN09   ·   Vínculos permanentes, preservados em duplicações e mesmo se todas as aulas forem removidas. Antes da primeira matrícula, aceitar várias licenças. Depois, permitir importar somente das origens já vinculadas.
+RN10   ·   Cobrança por produto em todos os planos. Uma matrícula em curso com três licenças debita um crédito de cada, ainda que o plano exiba uma só. Se faltar qualquer crédito, nenhum débito ocorre.
+RN11   ·   Cadastro de lead, amostras públicas e aulas gratuitas autorizadas não consomem créditos. O licenciado pode liberar menos amostras. Material próprio gratuito não gera débito por visualização.
+RN12   ·   Compartilhar saldo entre cursos da mesma escola que utilizam a mesma licença. Exibir consumo por curso, saldo por licença e capacidade atual. Consumir primeiro o que vence antes. Créditos sem vencimento ficam por último.
+RN13   ·   Validade por pacote, sem vencimento por padrão. Expiração impede o uso futuro das unidades vencidas. Preservar matrículas concedidas.
+RN14   ·   Cancelar encerra acesso. Recuperação automática, por padrão, até dez dias corridos após matrícula, uma vez por crédito, sem certificado emitido. Inclui gratuitos. Política personalizável por produto de origem.
+RN15   ·   Após recuperação elegível usar o prazo mais distante entre vencimento atual e recuperação mais sete dias corridos. Sem vencimento continua assim. Só muda a unidade devolvida.
+RN16   ·   Suspender matrícula não devolve crédito. Reativar a mesma matrícula suspensa não cobra de novo. Cancelamento é terminal e conserva histórico. O reembolso em dinheiro ao aluno é externo.
+RN17   ·   Reembolso integral ou chargeback do pacote remove o saldo daquele lote e compensa créditos utilizados. Pode haver saldo negativo. Não cobrar unidades expiradas sem uso. Preservar alunos e outras licenças.
+RN18   ·   Suspender temporariamente uma licença exige motivo e histórico. Congelar prazo restante dos créditos. Impedir compras, importações e novas matrículas dependentes. Conservar acessos existentes e edição. Sem encerramento definitivo.
+RN19   ·   Em Licenciados, mostrar dados comerciais do parceiro e uso das próprias licenças. Proteger dados dos alunos, receitas, preços internos, cursos alheios e outras licenças.
+RN20   ·   Em Minhas licenças, mostrar saldos, vencimentos, lotes, extrato, produtos, atualizações e recompra. Pagamento repetido não duplica crédito.
+Limites de visibilidade
+INFORMAÇÃO   /   PRODUTOR   /   LICENCIADO
+Nome e contato comercial do parceiro   ·   Relação correspondente   ·   Próprios
+Curso derivado   ·   Nome e consumo pertinente   ·   Gestão completa
+Preços do revendedor, checkout, receita, alunos   ·   Sem acesso pelo painel do produtor   ·   Dados da própria escola
+Matrículas   ·   Contagens agregadas   ·   Detalhe dos próprios alunos
+Extrato   ·   Quantidades, lote e data, sem identificar aluno   ·   Referência interna autorizada
+Configurações de outra escola   ·   Sem acesso   ·   Sem acesso
+Distinguir alunos únicos, matrículas e débitos. Uma matrícula com duas licenças é uma matrícula e dois consumos. Restringir também filtros, exportações, notificações e mensagens de erro.
+Decisões técnicas para a primeira entrega
+•  Piloto. Habilitar como produtor apenas a escola indicada pelo superadministrador. Começar pelo Portal JE. Suportar vários produtos desse fornecedor sem abrir um marketplace.
+•  Matrícula nova. Outra matrícula em outro plano é nova concessão. Reenvio de acesso, correção cadastral, escolha prévia de upgrade e reativação não geram matrícula. Avisar se o aluno já tiver outro plano do curso.
+•  Histórico. Travar novas origens após primeira matrícula efetiva, mesmo suspensa ou cancelada. Um lead gratuito não bloqueia a inclusão. No legado preservar toda evidência disponível e tratar histórico ambíguo com cautela.
+•  Prazos. Contar da disponibilização do lote à escola após identificação. Congelar condições na aquisição. Recompra não renova lotes anteriores. Calendário em 05.
+•  Política avançada. Permitir ligar recuperação, ajustar dias, limite, tratamento de créditos gratuitos e exceção após certificado. Bloqueio por emissão ligado por padrão. Alterações atingem novas aquisições. Não apagar emissão para gerar elegibilidade.
+•  Venda manual. Permitir plano de matrícula manual sem link fictício ao licenciado. O produtor ainda precisa de checkout para vender pacotes pagos. O licenciado confere suas vendas externas.
+•  Saldo zero. Uma licença ativa permite editar e importar o conteúdo ainda autorizado mesmo com saldo zero. Bloquear novas matrículas sem cobertura. Com dívida ou suspensão, bloquear também importações. Permitir recompra para quitar dívida se a licença não estiver suspensa.
+•  Oferta retirada. Interromper novas compras. Continuar honrando vínculos e créditos válidos. Remover material do catálogo impede novas cópias dele.
+Fora desta entrega
+Assinatura, ilimitado, marketplace aberto, coprodução, sublicenciamento, transferência de créditos, edição dos arquivos originais, divisão automática de receitas, cobrança do SaaS e encerramento definitivo. A automação de venda ao aluno pelo licenciado fica para depois. Os canais atuais devem respeitar todas as regras de débito.
+Sucesso
+Após habilitar a escola piloto, uma segunda escola recebe créditos, configura seus serviços, cria o curso e matricula uma pessoa sem intervenção do administrador global. O produtor explica cada variação de saldo sem identificar o aluno. Observar abandonos na configuração, tempo até a primeira matrícula e recompra depois de consumo real, com contagens agregadas.
+02 · Experiência do usuário
+Princípio de navegação
+Uma ação principal por estado. Mostrar um botão com o próximo passo e agrupar alternativas em Mais opções. Usar palavras que descrevem a tarefa. No painel, manter o tema do EduFlow. Nas páginas públicas, usar a marca de quem oferece aquele produto. Não misturar vendas ao aluno com aquisição de créditos.
+ONDE   /   ENTRADA   /   O QUE A PESSOA VÊ PRIMEIRO
+Produto próprio   ·   Licenciamento   ·   Permitir que outras escolas vendam este conteúdo
+Painel do produtor   ·   Licenciados   ·   Lista de escolas e saldo por licença
+Painel da escola compradora   ·   Minhas licenças   ·   Curso adquirido, saldo e próxima ação
+Curso derivado   ·   Selo Licenciado   ·   Custo de cada matrícula e botão Matricular aluno
+Aluno   ·   Páginas existentes   ·   Curso, planos e identidade da escola em que se matriculou
+Mostrar menus por função e contexto de escola. Não criar outro painel para o licenciado. O seletor de escola só exige escolha quando há mais de uma opção válida. Em telas estreitas usar cartões ou linhas empilhadas, sem rolagem horizontal. Preservar texto ao lado de ícones.
+UX01 · Produtor ativa a oferta
+Na edição do curso próprio, inserir Licenciamento. Ao ativar, gerar o endereço estável e uma prévia. Não expor oferta incompleta. Mostrar três blocos na mesma página.
+1. Conteúdo — “Todo o curso” ou “Escolher aulas e apostilas”. Mostrar quantidades e separar os módulos de vídeo dos de apostilas. Permitir seleção em lote com estado parcial. Em “Amostras gratuitas”, sugerir as permissões públicas e após cadastro da origem. Itens pagos começam restritos.
+2. Pacotes — Lista compacta e ação “Adicionar pacote”. Editor lateral com nome, quantidade de créditos e escolha “Gratuito” ou “Pago”. Mostrar preço em reais e link do checkout apenas para pago. “Sem vencimento” começa marcado. Ao desmarcar, pedir dias. Um único benefício inicial por produto. Validar a ligação da oferta paga à integração.
+3. Página de apresentação — Preencher título, resumo e capa pública com base no curso, permitir ajuste para revenda. Separar as informações comerciais do curso vendido ao aluno. Ação principal “Publicar página”. Depois de publicada, “Copiar link”.
+Em Configurações avançadas, recolhidas, mostrar a política padrão em linguagem simples, regras de recuperação e identificadores externos. Para uma oferta sem integração, mostrar “Conecte o pagamento para liberar os créditos automaticamente” e abrir a configuração já no contexto da oferta. Modo de teste deve dizer “Teste recebido. Nenhum crédito foi liberado.”
+UX02 · Interessado escolhe um pacote
+Topo com marca da produtora, título “Venda o curso com sua marca”, conteúdo incluído, regra de consumo e informação prévia de que a escola usa armazenamento e canais próprios. Não anunciar uma escola que já vem com e-mail ou hospedagem de arquivos. Exibir preço total, “Pagamento único”, créditos, validade e um botão por oferta. Identificar pacote gratuito sem exigir cartão. Sem tabelas extensas no celular.
+20 créditos de Informática
+R$ 197 · Pagamento único · Sem vencimento
+Cada matrícula que usa esta licença consome 1 crédito de Informática.
+Comprar 20 créditos
+Preço ilustrativo. O botão pago direciona para o checkout do produtor. Não pedir criação de conta antes da compra. No gratuito, solicitar nome, e-mail, WhatsApp e CPF/CNPJ, aproveitar dados confirmados quando houver. Informar “Confira seu e-mail para ativar”. Mostrar ajuda de reenvio sem revelar se uma conta existe.
+UX03 · Primeiro acesso e infraestrutura própria
+O convite do produtor conduz à verificação do comprador. Para um usuário existente, pedir autenticação e preservar a senha. Para um novo, pedir criação da senha. Se necessário, selecionar a escola. No primeiro acesso, levar direto à licença. Não obrigar o usuário a percorrer configurações do painel que ainda não usa.
+SITUAÇÃO   /   MENSAGEM   /   PRÓXIMA AÇÃO
+Créditos disponíveis, sem curso   ·   “Você tem 20 créditos. Criar o curso não gasta créditos.”   ·   Criar curso completo
+Importação requer arquivos e falta R2   ·   “Conecte o armazenamento da sua escola para guardar as apostilas.”   ·   Configurar armazenamento
+Só há vídeos e falta R2   ·   Permitir o rascunho. “Falta configurar o armazenamento para publicar.”   ·   Configurar armazenamento
+Sem canal de entrega   ·   “Conecte o e-mail ou o Chait da sua escola para enviar o acesso do aluno.”   ·   Configurar envio
+Rascunho pronto   ·   “Confira o nome da escola, o plano e o que o aluno vai receber.”   ·   Revisar curso
+Pronto para operar   ·   “Tudo pronto para sua primeira matrícula.”   ·   Matricular aluno
+Erro de cópia   ·   “Não foi possível copiar todas as apostilas. Seu saldo está intacto.”   ·   Tentar novamente
+Saldo insuficiente   ·   “Falta crédito de Excel para esta matrícula.”   ·   Comprar créditos
+Licença suspensa   ·   Mostrar motivo, data, contato do produtor e efeito no prazo   ·   Ver detalhes
+A tela de configuração deve reaproveitar o teste e salvamento atuais da própria escola. Explicar “onde encontrar” junto aos campos de conexão. Ao concluir, voltar à operação pendente, preservando a seleção e sem reenviar um formulário já concluído. Nunca pedir credenciais por WhatsApp ou mostrar senha salva.
+UX04 · Licença e importação
+Auxiliar Administrativo
+80 aulas · 15 apostilas · 20 créditos disponíveis
+Criar curso completo
+Escolher conteúdos · Mais opções
+“Criar curso completo” gera um único rascunho para aquele clique. As contagens vêm da seleção autorizada. Mostrar “Copiando apostilas” enquanto houver trabalho pendente e permitir sair da página. O retorno reabre o mesmo processo. Após a primeira cópia, priorizar “Abrir curso”. Em Mais opções, manter “Criar outro curso”, “Comprar créditos”, “Extrato” e “Ver atualizações”.
+Para seleção parcial, escolher primeiro o destino, sugerindo “Novo curso”. Em curso existente, indicar a razão de indisponibilidade. Os itens já importados aparecem marcados e desabilitados, exceto para atualização explícita. Mostrar o custo resultante antes de criar vínculo permanente.
+Adicionar Informática a Formação Administrativa?
+Cada matrícula passará a usar 1 crédito de Administrativo e 1 de Informática, em qualquer plano. O vínculo é permanente, mesmo se você remover as aulas. A importação não gasta créditos.
+Adicionar licença · Voltar
+No curso completo novo, exibir o aviso junto ao botão sem modal extra. Nunca adicionar uma segunda licença silenciosamente. O estado vazio não gera vínculo.
+UX05 · Matrícula e cancelamento
+No produto, mostrar “Licenciado”, o consumo e o total possível agora. Exemplo com quantidades fictícias.
+LICENÇA   /   CUSTO POR MATRÍCULA   /   SALDO COMPARTILHADO
+Auxiliar Administrativo   ·   1   ·   20
+Informática   ·   1   ·   15
+Excel   ·   1   ·   10
+Até 10 novas matrículas agora
+Cada matrícula consome 3 créditos, um de cada licença. Outros cursos também usam estes saldos.
+Abrir o formulário de matrícula atual com curso selecionado. Se existir apenas um plano elegível, selecioná-lo. No formulário, deixar o resumo “Vai usar 1 crédito de cada licença” com os nomes e o saldo após confirmar. Reaproveitar os dados do aluno. Ao confirmar, exibir o efeito no saldo na própria ação. Desabilitar o botão enquanto envia. Após sucesso, informar o resultado do envio separadamente. Se o envio falhar, oferecer “Reenviar acesso”. Nunca sugerir refazer a matrícula.
+No detalhe da matrícula, diferenciar Suspender acesso, reversível e sem devolução, de Cancelar matrícula, definitiva. Antes de confirmar, exibir uma linha por licença com resultado, prazo e motivo. Exemplo “Administrativo volta ao saldo até 10/07. Excel já atingiu o limite de recuperação.” Se o estado mudou, recalcular e solicitar confirmação apenas quando houver alteração de efeito.
+UX06 · Extrato e supervisão
+•  Minhas licenças — Nome, saldo, próximo vencimento com quantidade, consumo, cursos que compartilham, lotes e extrato paginado. Mostrar as datas por lote, inclusive exceções de créditos recuperados. Diferenciar disponível, congelado e saldo a compensar. Havendo dívida, informar quanto da recompra será usado para cobri-la.
+•  Licenciados — Busca pelo parceiro, filtro de produto e situação. Detalhe com contato comercial, créditos gratuitos e pagos, consumo, recuperação, expiração, estornos, cursos vinculados, última utilização e histórico. Suspender exige motivo. Reativar mostra o efeito do congelamento. Sem dados de alunos.
+•  Atualizações — Mostrar novas aulas e versões disponíveis. Troca explícita com resumo das mudanças e manutenção dos planos associados. “Manter versão atual” não afeta acesso. Marcar item retirado como indisponível para nova importação.
+Entrega visual
+Seguir docs/EduFlow_Design_System_Administrativo_v1.0.md, resources/css/filament/admin/theme.css e docs/produto/design-system.md. Painel com azul #004DDA, navegação #0F233B e fundo #F5F7FB. Página pública com cores da respectiva escola. Manter foco visível, controles com rótulos, mensagens junto ao campo, estados anunciados a leitores de tela e áreas de toque confortáveis. Testar a 360, 390, 768 e 1366 px. Evitar menus duplicados, siglas de integração na tela inicial e notificações como única evidência de erro.
+03 · Onde intervir no repositório
+Base verificada
+Revisão local main@6ebbf68854912ed9c32e02d8e6688422b2595c68. PHP CLI 8.5.1, Laravel 13.44.1, Filament 5.12.0, Flysystem AWS S3 3.35.3, Pest 5.3.7. O projeto usa Vite e Tailwind 4. O phpunit.xml aponta para SQLite em memória. Reconfirmar no checkout de implementação. Não confundir com versões de outros projetos.
+Ler AGENTS.md, regras aplicáveis, docs/README.md e convenções dos testes adjacentes. O que segue é uma leitura estática. Não presume migrações executadas nem serviços externos disponíveis.
+Alterações necessárias
+Caminhos relativos à raiz. Os arquivos da coluna esquerda já existem na base examinada.
+COMPONENTE   /   CONDIÇÃO ATUAL   /   INTERVENÇÃO
+app/Models/User.php, app/Services/SchoolContext.php, app/Policies/SchoolPolicy.php   ·   Usuário pode administrar várias escolas. A criação normal de escola é restrita ao superadmin.   ·   Criar serviço interno de ativação verificada com permissão estreita para provisionar uma escola. Preservar a policy e o seletor. Nunca promover o comprador.
+app/Models/School.php, app/Services/SchoolStorageSettings.php, app/Services/SchoolStorage.php   ·   Armazenamento verificado por escola e versão.   ·   Reutilizar teste e salvamento. Carregar a configuração apenas do proprietário da operação. Detectar mudança de versão durante cópia.
+app/Services/CoursePublishing.php   ·   Publicação exige R2 confirmado e plano ativo quando há itens pagos.   ·   Conservar proteção. Levar à configuração da escola e voltar ao rascunho. Preservar regras de revisão e publicação.
+app/Services/CourseRecordWriter.php, app/Models/Plan.php   ·   Plano ativo exige preço positivo e checkout HTTPS.   ·   Introduzir modalidade explícita manual apenas para curso licenciado. Manter preço, vínculos e status. Só dispensar URL nessa modalidade.
+app/Services/PlanUpsell.php, app/Http/Controllers/PublicTrackingController.php, resources/views/public/plan-checkout.blade.php   ·   Caminhos de compra ligados ao checkout.   ·   Para planos manuais, não redirecionar nem gerar upsell. Usar contato da escola se disponível e texto simples se faltar. Revisar também barra, rodapé e apresentação.
+app/Services/CourseAccess.php, app/Models/Content.php   ·   Níveis public, registered e paid. Acesso acumulado pelos planos ativos. Um item registered pode abrir sem cadastro quando a captação é desligada.   ·   Para conteúdo licenciado, exigir cadastro real se a origem só permitiu após cadastro. Se a captação estiver desligada, exigir plano ou acesso autenticado elegível.
+app/Services/CourseDuplication.php, app/Services/ContentImport.php   ·   Duplicação atual presume mesma escola e copia vários atributos.   ·   Separar cópia autorizada entre escolas da duplicação interna. Preservar vínculos na segunda. Não copiar uma escola inteira com replicate.
+app/Services/CourseFiles.php, app/Services/MaterialPages.php, app/Http/Controllers/PublicAssetController.php, app/Console/Commands/PruneOrphanedFiles.php   ·   Mídia tem caminhos, variantes e rotinas de limpeza próprios.   ·   Copiar para armazenamento do destino, proteger leitura, incluir referências novas na limpeza. Não exibir caminhos de origem no navegador.
+app/Services/EnrollmentWriter.php   ·   create, createFromApi e createFromWebhook convergem para store. O fluxo permite reenvio, revogação e exclusão física.   ·   Consumo atômico em store depois da resolução de repetição. A matrícula, os débitos e o histórico compartilham a transação. Bloquear exclusão definitiva e reativação de canceladas.
+app/Services/LeadDeletion.php   ·   Exclui matrículas, certificados, compras de webhook e dados vinculados.   ·   Proteger histórico licenciado em todos os caminhos, inclusive ações em lote. Não apagar comprovantes financeiros ou liberar créditos por exclusão.
+app/Services/CertificateIssuer.php, app/Models/IssuedCertificate.php   ·   Rascunho, emissão e desativação são estados distintos. Existe vínculo de matrícula.   ·   Serializar emissão final e cancelamento. Documento emitido ou desativado conta como emitido. Rascunho não conta.
+app/Services/PaymentOfferWriter.php, app/Models/PaymentOfferMapping.php   ·   Cada oferta aponta para plano. Existem estratégias offer_only e product_offer.   ·   Acrescentar destino pacote alternativo. Preservar índices de identidade, unicidade e proteção dos mapeamentos usados.
+app/Http/Controllers/EnrollmentWebhookController.php, app/Services/EnrollmentWebhookPayload.php, app/Services/EnrollmentWebhookSettings.php   ·   Modo de teste, diagnóstico, itens e referência opcional. O interpretador atual não normaliza estados financeiros.   ·   Reusar entrada e separar a finalidade antes de criar matrícula. Para créditos exigir evento autenticado, estado e transação estável.
+app/Services/SchoolTransactionalEmail.php, app/Jobs/SendEnrollmentNotice.php, app/Jobs/SendStudentRecoveryCode.php   ·   Avisos usam canais por escola.   ·   Usar convite administrativo separado pelo produtor. Manter avisos ao aluno no destino. Falha de envio nunca gera débito extra.
+routes/web.php, routes/api.php, routes/console.php   ·   Rotas públicas genéricas, duas entradas de matrícula e tarefas já agendadas.   ·   Rotas específicas antes da rota genérica, mantendo sessão e CSRF em formulários. Reaproveitar chaves e diagnósticos de webhook. Agendar reconciliação sem sobreposição.
+Painel a estender
+•  Em app/Filament/Resources/Courses, adaptar CourseResource, Pages/EditCourse, Pages/ListCourses e os gerenciadores de aulas, materiais e planos. Usar página ou aba própria para licenciamento com formulário simples. Não colocar o cadastro inteiro na listagem.
+•  Em app/Filament/Resources/Schools/Pages, reaproveitar ManageStorage, ManageIntegrations, ManageEnrollmentWebhooks e EditEnrollmentWebhook. Oferecer retorno interno validado após configuração.
+•  Em app/Filament/Resources/Leads, integrar Pages/ListLeads, Pages/ViewLead e RelationManagers/EnrollmentsRelationManager. Verificar saldo tanto ao prever quanto ao salvar. Atualizar as mensagens de reenvio, suspensão e cancelamento.
+•  Adicionar as duas listas de licenciamento no painel existente. Usar policies, consultas filtradas e projeções específicas por papel. Não dar a um produtor acesso à ficha do aluno do comprador.
+Restrições de compatibilidade
+Manter cursos comuns, login e recuperação do aluno, links e webhooks atuais, Chait, Meta, certificados já emitidos e conteúdos gratuitos como estão fora do escopo licenciado. Não usar User administrativo como Lead de aluno. Não reutilizar uma matrícula ou um lead para armazenar compra de créditos. Não adicionar dependência para algo que o projeto já oferece.
+04 · Modelo de dados e consistência
+Proposta para migrations incrementais. Manter a convenção de IDs, datas, factories e chaves do repositório. O símbolo U abaixo significa restrição única no banco. Os nomes novos são sugestões. Não reescrever migrations históricas.
+Relações principais
+Um curso da produtora tem uma oferta com vários pacotes. A aquisição gera um item e um lote para a licença da escola compradora. Uma licença pode abastecer vários derivados. Um derivado pode ter várias licenças permanentes. Cada matrícula cria um consumo por licença, ligado à unidade exata que o custeou.
+Catálogo e aquisição
+TABELA PROPOSTA   /   CAMPOS CENTRAIS E INVARIANTES
+schools   ·   Acrescentar licensing_producer_enabled, falso por padrão. Só superadmin altera. O acesso comum de edição da escola não habilita o campo.
+licensing_offers   ·   producer_school_id, source_course_id, public_key, enabled, selection_mode, headline, summary, recovery_policy, revision. U(source_course_id), U(public_key). Uma configuração estável por curso.
+licensing_items   ·   offer_id, source_key persistente, content_id, included, free_ceiling, revision, withdrawn_at. U(offer_id, source_key). Referência à origem pode ficar nula após retirada. Manter identidade e revisão sem exigir que o registro original continue vivo.
+licensing_packages   ·   offer_id, key, version, label, quantity positiva, price_cents, free, validity_days anulável, checkout_url, enabled, published_at. U(offer_id, key, version). Não editar condições de versão já vendida. Para um novo preço, criar nova versão.
+payment_offer_mappings   ·   Acrescentar purpose, padrão enrollment, e licensing_package_id opcional. Tornar plan_id anulável. Garantir exatamente um destino coerente com a finalidade, pela validação transacional e restrição no banco onde compatível. Manter a chave composta e a coluna gerada legacy_offer_id atuais.
+licensing_events   ·   producer_school_id, integration_account_key, event_key, transaction_key, kind, fingerprint, received_at, state, reason, processed_at. U(producer_school_id, integration_account_key, event_key). Distinguir reentrega de evento e repetição do efeito.
+licensing_orders   ·   producer_school_id, integration_account_key, transaction_key, source, buyer_contact protegido, claim_state, target_school_id opcional, buyer_user_id opcional, verified_at. U(producer_school_id, integration_account_key, transaction_key). Uma conta de integração estável sobrevive à rotação de URL.
+licensing_order_items   ·   order_id, item_key, offer_id, package_id, quantity, snapshot, state, granted_at, reversed_at, reason. U(order_id, item_key). Congelar créditos, dias, preço, política e identificação comercial. Estados por item preservam pedidos com várias ofertas.
+licensing_claims   ·   order_id, token_digest único, expires_at, verified_at, used_at, invalidated_at, attempts, purpose. Somente uma autorização válida por vez. Digest não reversível. Nunca persistir senha ou link em texto aberto.
+licensing_free_redemptions   ·   offer_id, document_kind, document_key protegido, order_item_id, redeemed_at. U(offer_id, document_kind, document_key). A unicidade sobrevive à troca de pacote gratuito, escola ou e-mail.
+No modo “Todo o curso”, materializar itens novos elegíveis também no servidor. No modo seletivo, selecionar um módulo salva o conjunto atual de itens. Restringir a um benefício grátis por oferta ativa mesmo na concorrência. Validar preço positivo para checkout e zero para pacote gratuito. Guardar moeda em centavos. Ao publicar uma nova versão paga, exigir código de oferta inequívoco para distinguir pagamentos atrasados. Preservar mapeamentos históricos referenciados.
+Direitos, cópias e auditoria
+TABELA PROPOSTA   /   CONTEÚDO E GARANTIAS
+school_licenses   ·   offer_id, producer_school_id, licensee_school_id, state, suspended_at, timestamps. U(offer_id, licensee_school_id). Produtor diferente do comprador. Saldo negativo não é estado de suspensão.
+course_licenses   ·   licensee_school_id, course_id, school_license_id, attached_at, actor_id. U(course_id, school_license_id). Permanente. Proibir remoção por exclusão em cascata.
+courses   ·   Acrescentar first_enrolled_at anulável e persistente. Preencher pelo menor created_at de matrículas conhecidas. O tipo “licenciado” é derivado dos vínculos. Caso se use cache, a relação ainda é a autoridade.
+licensing_imports   ·   licensee_school_id, course_id opcional, school_license_id, actor_id, command_id, manifest protegido, versões dos storages, state, failure_code, completed_at. U(licensee_school_id, command_id).
+licensed_contents   ·   course_license_id, course_id, content_id, source_key, source_revision, free_ceiling, imported_at. U(content_id), U(course_id, course_license_id, source_key) para itens vivos. O histórico fica no manifesto e nos eventos. Remover uma cópia não remove course_licenses.
+licensing_audits   ·   license_id, scope_school_id, actor_id, action, reason, moment, correlation_key, metadata filtrada. Anexar sem sobrescrever. Registrar suspensão, reativação, mudanças de política, atualizações e correções.
+plans   ·   checkout_mode com padrão external. Nova opção manual apenas para derivados. Preservar o destino externo e os dados antigos. Não usar uma URL de exemplo.
+enrollments   ·   Manter active e revoked. Incluir cancelled terminal, cancelled_at, actor e motivo. Para comandos manuais licenciados, chave persistente única por escola, ligada à requisição original. Preservar as referências externas existentes.
+Créditos e compensações
+O MVP usa uma linha por crédito para rastrear recuperação, vencimento individual e origem. Gerar em lotes de insert, com limites de tamanho validados. Não carregar todos os créditos na interface. Listas consultam agregados paginados.
+TABELA PROPOSTA   /   CONTEÚDO E GARANTIAS
+license_credit_lots   ·   license_id, order_item_id único, initial_quantity, activated_at, initial_expires_at, policy_snapshot, is_free, reversed_at. Não alterar a origem de uma unidade.
+license_credit_units   ·   license_id, lot_id, ordinal, state, expires_at anulável, recovery_count, current_use_id opcional. U(lot_id, ordinal). Estados available, consumed, expired, reversed e offset. Apenas available não vencido pode ser consumido.
+license_credit_uses   ·   school_id, enrollment_id, license_id, unit_id, consumed_at, recovery_deadline, outcome, recovered_at, reason. U(enrollment_id, license_id). Um crédito pode aparecer no histórico de vários usos sucessivos. Proteger o uso atual com trava e atualização condicional.
+license_credit_debts   ·   license_id, reversed_unit_id único, created_at, resolution, offset_unit_id opcional, settled_at. Um débito por unidade efetivamente gasta no lote estornado. Manter histórico de compensações e reaberturas.
+license_credit_entries   ·   license_id, lot_id, unit_id opcional, enrollment_id opcional, operation_key, kind, delta inteiro com sinal, occurred_at, actor, reason, correlation_id. U(license_id, operation_key). Inserções imutáveis, inclusive ajustes de correção.
+Índices mínimos para consumo por (license_id, state, expires_at, id), lotes por licença e ativação, extrato por (license_id, occurred_at, id), pedidos por situação e data, vínculos por escola/curso e licença, histórico por matrícula, ocorrências por origem e revisão. No MySQL, nomear índices longos explicitamente. Proteger relações compostas com pares indexados equivalentes em ambos os lados. Não depender de um UNIQUE que permita múltiplos NULL para a mesma operação.
+Limites transacionais
+1. Validar usuário, escola ativa e contexto atual. Não aceitar tenant, saldo, preço ou política enviados pelo navegador como fonte de verdade.
+2. Usar transação com bloqueio do registro da escola pertinente e ordem estável por ID entre escolas participantes. Em seguida, curso, licença em ordem crescente, matrícula ou pedido, lotes e unidades. Integrar ao bloqueio já existente em EnrollmentWriter. Não adquirir um segundo bloqueio de escola em ordem inversa dentro de um webhook. Adiar a etapa entre duas escolas para job após o registro do evento.
+3. Revalidar escopo e estado sob trava. Repetir somente conflitos transitórios com tentativas limitadas. O mesmo identificador com corpo incompatível gera conflito, nunca uma segunda operação.
+4. Distinguir operações externas de gravação de banco. Enfileirar avisos após commit, com identificador estável. Não manter transação aberta durante cópia de mídia, envio de e-mail ou chamadas ao checkout.
+5. Bloqueios de exclusão em referências financeiras têm prioridade. Separar dados pessoais dos registros de saldo. Bloquear o atalho de exclusão destrutiva quando houver vínculos e encaminhar revisão de privacidade sem apagar o extrato. Não registrar CPF/CNPJ aberto, segredos ou payloads completos.
+Migração sem ruptura
+Primeiro criar as estruturas novas e campos opcionais. Marcar todos os mapeamentos existentes como matrícula e os planos como external. Confirmar totais, índices e estado de cursos antes e depois. Usar backfill paginado, repetível e limitado a registros sem marcador. Apertar restrições só depois da auditoria. Se houver operações reais, não executar down destrutivo. Preferir correção progressiva e bloqueio seletivo de operações novas.
+05 · Motor de créditos
+1. Quantidades e calendário
+Escolher uma única camada de domínio para saldos, simulação, débito, recuperação, suspensão e estorno. Tanto a tela quanto a gravação consultam as mesmas regras. A prévia não reserva crédito.
+•  Saldo contábil por licença = créditos disponíveis válidos menos compensações em aberto. A soma dos lançamentos, após reconhecer expirações pendentes, deve chegar ao mesmo valor. Nunca somar moedas de licenças diferentes como saldo utilizável.
+•  Disponibilidade para matrícula = zero se houver suspensão ou dívida, senão o saldo utilizável. Exibir o valor congelado ou negativo separadamente.
+•  Capacidade do curso = menor disponibilidade entre suas licenças distintas. Curso sem vínculo segue o fluxo atual. Não tratar lista vazia como limite zero de um curso comum.
+•  Datas em UTC no banco. Usar o fuso comercial fixado no lote, padrão America/Sao_Paulo. Para datas corridas, data do evento + N dias inclusive, representada internamente pelo início do dia seguinte como limite exclusivo. Exibir “até DD/MM/AAAA”. Uma matrícula feita em 01/06 tem janela padrão até o fim de 11/06. Calcular a elegibilidade no momento da confirmação feita pelo licenciado.
+•  Validade começa na concessão efetiva, não no clique, no Pix gerado ou na chegada de uma notificação pendente. Null equivale a sem vencimento.
+•  Consumir primeiro a data efetiva mais próxima, depois as unidades recuperadas no empate, depois a concessão mais antiga e o menor ID. Unidades sem vencimento por último. Usar o prazo da unidade recuperada mesmo se o pacote original já tiver vencido.
+•  Uma rotina de expiração registra os movimentos. O próprio débito exclui unidades vencidas ainda que o agendador esteja parado. Executar expiração em transação independente ou antes de uma tentativa que possa sofrer rollback. Não relançar a expiração quando a rotina rodar de novo.
+2. Concessão e débito
+Cada item aprovado só pode originar um lote. Depois de resolver a escola correta, criar ou localizar a licença em uma transação. Gravar o lote e as unidades, lançar +quantidade e compensar eventuais dívidas antes de tornar o saldo utilizável. Uma concessão gratuita obedece à mesma contabilidade.
+Algoritmo obrigatório na gravação da matrícula
+resolver a escola da operação e validar a permissão ou credencial
+iniciar a transação do fluxo atual de matrícula
+  buscar operação anterior pelo identificador e comparar o conteúdo
+  se repetição legítima, entregar resultado original mesmo com saldo agora zero
+  validar curso, plano, identidade do aluno e duplicidade
+  travar curso e carregar suas licenças distintas, em ordem estável
+  para cada licença
+    verificar vínculo, suspensão, dívida e vencimento
+    selecionar sob trava uma unidade elegível pela ordem definida
+    se faltar, abortar sem matrícula e sem débitos
+  gravar matrícula e marcador de primeira matrícula do curso
+  para cada unidade selecionada
+    confirmar que ainda está disponível e pertencia à licença
+    gravar uso único da matrícula com essa licença
+    marcar unidade consumida e lançar -1
+  registrar resultado da operação e preparar comunicações da escola
+confirmar transação
+agendar comunicações e atualizar a tela
+A mesma proteção vale para qualquer entrada que já consiga matricular. No carrinho, atomicidade por matrícula, com pendências explícitas por item. Um produto com três licenças nunca é parcialmente debitado. Uma repetição com chave diferente para o mesmo aluno e plano já ativo deve encontrar a concessão atual e ir para revisão de duplicidade, sem conceder outra matrícula silenciosamente. Distinguir reentrega confirmada de compra nova que exige análise.
+Exemplo de saldo compartilhado
+Uma formação usa Administrativo 20, Informática 15 e Excel 10. A capacidade é 10. Uma matrícula em Excel isolado reduz o saldo dessa licença para 9 e a formação passa a aceitar 9. Depois de nove matrículas na formação, os saldos são 11, 6 e 0. Os cursos que só usam Administrativo ainda podem matricular.
+3. Suspensão, reativação e cancelamento de matrícula
+ORIGEM   /   AÇÃO   /   RESULTADO   /   EFEITO NO SALDO
+active   ·   Suspender acesso   ·   revoked   ·   Nenhum
+revoked   ·   Reativar, conforme permissão existente   ·   active   ·   Nenhum
+active ou revoked   ·   Cancelar definitivamente   ·   cancelled   ·   Avaliar cada uso
+cancelled   ·   Repetir o cancelamento   ·   Mesmo comprovante   ·   Nenhum
+cancelled   ·   Reativar   ·   Bloquear   ·   Uma nova matrícula exige novos créditos
+Suspender não prorroga a janela de cancelamento. Reativar matrícula já custeada restaura aquele direito, inclusive sem saldo novo. Aplicar a autorização existente por origem da matrícula. Não desbloquear uma compra cancelada criando uma reativação disfarçada.
+Para cancelar, travar matrícula, unidades e registros relevantes de certificação na mesma ordem usada pela emissão. Impedir corrida em que o usuário recupere crédito e finalize certificado simultaneamente. A decisão é individual por licença, gravada em conjunto. Uma política mais restritiva em uma das licenças não bloqueia as devoluções das demais.
+1. Verificar se o uso ainda é corrente, se a política permite devolução para a classe de lote e se está dentro da janela desde a matrícula original.
+2. Se a política desabilitar a recuperação, não lançar crédito. Verificar o número de recuperações da unidade. Recusar após o limite. Verificar se houve emissão final vinculada à matrícula. Documento em draft não conta. issued ou disabled conta, salvo permissão expressa da política. Se vários planos concedem o mesmo documento, usar o vínculo da emissão efetiva. Não transferir a referência para liberar crédito.
+3. Se elegível, devolver a mesma unidade, contar uma recuperação e lançar +1. Prazo = maior entre o vencimento vigente e a data da recuperação + 7 dias. Preservar prazo ilimitado. Não alterar as outras unidades. Se houver dívida, aplicar a compensação registrada.
+4. Se inelegível, manter a unidade gasta e registrar a razão, sem lançamento positivo. Um lote já estornado nunca devolve uma unidade utilizável. Se o cancelamento seria elegível e a unidade virou dívida, baixar a dívida correspondente uma única vez. Se já quitada, reverter a compensação daquela unidade pagadora com rastreio, respeitando a validade e a situação dela.
+5. Encerrar o acesso daquela matrícula, cancelar envios pendentes e preservar a união dos demais direitos ativos do aluno. Cancelar matrícula não cancela ou apaga automaticamente certificados já emitidos.
+4. Suspensão temporária de licença
+Exigir escola produtora autorizada, justificativa, instante e responsável. Antes de suspender, reconhecer expirações já ocorridas. Guardar o tempo restante das unidades disponíveis com prazo. Suspender consumo, importações, novas compras e relógio de expiração. Conservar saldo congelado e histórico. Acesso dos alunos, certificados, edição e cancelamento seguem ativos.
+Para crédito recuperado durante suspensão, calcular a recuperação com o prazo remanescente no congelamento, garantindo pelo menos sete dias após a reativação. Não duplicar a pausa. Ao reativar, aplicar apenas o intervalo efetivamente congelado por unidade. Não reviver saldo já vencido, compensado ou estornado. Repetir suspender/reativar é idempotente. Uma aprovação atrasada durante suspensão fica registrada como pendente para conciliação, sem apagar o pagamento.
+5. Estorno de um pacote
+Separar o estorno feito pela plataforma de pagamento da recuperação por cancelamento de aluno. Sob trava, estornar o item original uma única vez, mesmo se reembolso e chargeback chegarem com IDs diferentes.
+ESTADO ATUAL DA UNIDADE DO LOTE   /   AÇÃO
+Disponível válida ou congelada   ·   Retirar do saldo e lançar -1.
+Recuperada disponível   ·   Mesmo tratamento, uma única vez.
+Expirada sem uso vigente   ·   Conservar o lançamento anterior. Efeito adicional zero.
+Consumida sem recuperação   ·   Abrir uma compensação de 1 e lançar -1, preservando a matrícula.
+Já usada para quitar dívida anterior   ·   Reabrir apenas a dívida que ela quitou. Não criar uma segunda dívida pela mesma quitação.
+Já estornada   ·   Nenhuma ação.
+Compensar dívidas com unidades válidas da mesma licença, inclusive de outro lote, respeitando prioridade. Cada compensação vincula unidade a dívida, reduz disponível e dívida em uma unidade e tem efeito líquido zero. Uma unidade aplicada à dívida não expira enquanto compensada e não pode matricular. Registrar movimento explicativo de delta zero, sem segundo débito. Se a unidade que pagou a dívida for estornada, reabrir a dívida com delta -1. Se uma dívida justificada for desfeita depois, impedir dupla restituição.
+OPERAÇÃO   /   VARIAÇÃO LÍQUIDA   /   SALDO
+Concessão   ·   +50   ·   50
+Vinte matrículas   ·   −20   ·   30
+Estorno integral   ·   −50   ·   −20
+Recompra   ·   +50   ·   30
+Aplicação de 20 unidades às dívidas   ·   0   ·   30
+Outro caso obrigatório. De 50 créditos, 20 gastos, 25 já expirados e 5 disponíveis. O saldo antes do estorno é 5. O estorno altera em −25 e termina em −20. Nunca debitar 50 de novo nesse caso.
+6. Reconciliação
+Comparar extrato, estoque de unidades, usos e dívidas. Detectar saldo divergente, lote duplicado, consumo sem matrícula, crédito concedido sem pagamento aprovado ou resgate e uso duplicado de uma unidade. Avisar operação com identificador interno. Não corrigir apagando entradas. Uma correção exige causa e movimento compensatório auditável.
+06 · Aquisição, conta e pagamento
+Página e checkout
+Propor rota nomeada /{school}/{course}/licenciamento antes do caminho genérico em routes/web.php. Reservar rotas próprias para pedido gratuito, confirmação e escolha de escola, com sessão e proteção de formulário. Um GET de convite não ativa nada. Prévia administrativa autenticada. Busca pública restringe escola ativa, curso de origem permitido e oferta publicada. Não mostrar conteúdo pago ou dados de compradores.
+Cada pacote informa créditos, preço, prazo, política aplicável e condição de infraestrutura própria. O produtor configura um link HTTPS por pacote pago. Conferir a correspondência entre pacote, valor e checkout no teste da integração. O clique pode gerar um identificador opaco de intenção, sem criar credencial ou saldo. A confirmação vem do servidor de pagamento.
+Uma configuração, duas finalidades
+No mapeamento de ofertas da escola, manter matrícula como padrão. Para Liberar créditos, escolher produto e pacote. Ocultar os campos de plano do aluno. Preservar as estratégias “Só oferta” e “Produto + oferta”. Uma correspondência exata vence apenas dentro da estratégia ativa. Uma oferta ambígua fica pendente. Bloquear troca de finalidade, destino ou identidade depois do uso. Não exigir recadastro de webhooks antigos.
+O endpoint existente é POST /api/v1/webhooks/enrollment/{key}. Manter modo de captura, diagnóstico e contratos anteriores. Adicionar interpretação explícita de eventos financeiros para o licenciamento. Uma URL de checkout por si só não autentica o pagamento. O método de ensaio fica separado da recepção em produção.
+DADO INTERNO   /   REQUISITO PARA PACOTE PAGO
+Escola produtora e conta de cobrança   ·   Resolvidas pela integração autenticada, nunca pelo corpo do evento.
+Estado financeiro   ·   Mapa explícito por integração. Normalizar approved, pending, declined, refunded, chargeback e unknown. Desconhecido fica pendente.
+Transação original   ·   ID obrigatório do pagamento, estável em retentativas. Estorno deve referenciar a compra original.
+Evento   ·   ID estável do evento quando houver. Senão chave determinística do estado, transação e item. O efeito do lançamento tem unicidade própria.
+Itens   ·   ID da linha, produto quando exigido e código de oferta. Aceitar vários itens distintos. Repetição de código sem ID ou quantidade inequívoca não multiplica créditos.
+Contato   ·   E-mail do comprador para ativação, nome e WhatsApp quando fornecidos. Não exigir dados de Lead para estornar uma compra localizada.
+Valor   ·   Quando disponível, validar moeda e valor da linha conforme versão da oferta. Sem prova suficiente ou valor incompatível, encaminhar para conferência.
+Sequência de processamento
+1. Validar integração, limite, ambiente e autenticidade antes de liberar créditos. Manter os limites de JSON existentes. Para pacote exigir segredo de servidor validado de acordo com o provedor ou confirmação servidor a servidor. Não confiar em URL pública, retorno do navegador ou campo “pago” isolado. Sem método comprovado, registrar pendência e impedir liberação automática. Não criar bypass de aprovação no ambiente de produção.
+2. No modo de teste, só analisar e mascarar. Não criar usuários, escolas, leads, licenças, resgates, créditos ou e-mails. O modo operacional registra evento e resultado idempotentes, com dados mínimos.
+3. Resolver todos os itens antes de chamar a escrita de matrículas. Evento contendo apenas pacotes não entra no fluxo de aluno. Carrinho misto separa itens. Preservar a rota antiga para integrações exclusivamente de matrícula. Em integração mista, bloquear também a matrícula de item pendente, recusado ou estornado. Não inventar reversão automática de matrícula do legado.
+4. Transação desconhecida, valor ambíguo, produto sem mapeamento ou assinatura indisponível fica em Pendências no diagnóstico da integração. Reprocessar após resolver a causa, mantendo a identidade original. Evento inválido não se converte em válido só por clicar novamente. Exigir confirmação autêntica.
+5. Para item aprovado, persistir as condições e preparar a ativação. Para pendente ou recusado, não conceder. Se chegar aprovação depois de pagamento pendente, conceder uma vez. Eventos meramente pendentes não desfazem aprovação.
+6. Em reembolso integral ou chargeback, localizar o item pelo histórico, mesmo se a integração ou a oferta mudou. Estornar uma vez. Uma reversão confirmada antes da aprovação deixa bloqueio persistente para aquela transação e escopo afetado. Aprovação tardia não revive crédito. Cancelar convites sobre itens estornados. Reembolso parcial sem dados inequívocos de item requer conciliação. Não converter centavos em créditos por aproximação.
+7. Responder ao provedor sem dados pessoais. Preservar respostas antigas em compras antigas. Na modalidade nova, separar “recebido”, “pendente de identificação”, “pendente de conferência” e “creditado”. Manter registro durável antes de confirmar recebimento. Rede, e-mail e fila após commit. Permitir reprocessar efeitos pendentes sem reexecutar itens concluídos.
+O mesmo pagamento vindo por dois endpoints da mesma conta deve reconhecer o mesmo item. Para estornos, acompanhar a transação original, não só o ID do evento de devolução. Não usar telefone mais oferta como identidade financeira. Duas compras legítimas idênticas com transações diferentes geram dois lotes.
+Identidade e primeira entrada sem configuração central
+Antes da publicação da oferta — A produtora precisa de e-mail próprio habilitado e testado para confirmação de e-mail e convite administrativo. Se faltar, permitir rascunho e mostrar “Configurar envio”. É a comunicação da própria venda. Não copiar esses dados para o parceiro nem usá-los para escrever aos alunos dele. Chait da produtora pode avisar sobre a compra sem substituir a confirmação de e-mail.
+1. Registrar pedido e intenção de ativação sem conta prévia. Manter a compra se o destinatário não abrir o convite. E-mail com nome da produtora, resumo de créditos, prazo, botão “Ativar minha licença” e suporte. Não enviar senha administrativa.
+2. Gerar autorização aleatória, opaca, de uso único, com validade curta proposta de 30 minutos, reenvio limitado e revogação da anterior. Guardar somente o resumo calculado por biblioteca padrão. Proteger jobs e URLs de logs. Link aberto por verificador de e-mail não deve consumir o convite. Confirmar com POST sem incluir rastreadores de terceiros.
+3. Para usuário existente, exigir login normal e correspondência de e-mail. Convite não redefine senha, não abre painel automaticamente e não confere acesso a outra escola. Conta inativa fica pendente para suporte. Para usuário novo, verificar e-mail e criar senha pessoal. Usar serviço interno de provisionamento, com usuário comum e vínculo restrito. Não usar a caixa de e-mail do produtor como mecanismo para recuperar senha de uma conta global existente.
+4. Resolver apenas escolas ativas explicitamente vinculadas ao usuário, sem expandir a lista por ele ser superadmin. Sem escola e sem vínculo bloqueado, criar uma com nome provisório e slug único. Uma elegível, selecionar automaticamente. Várias, pedir uma escolha. Excluir autolicenciamento. Para recompra iniciada no painel, validar a escola da intenção novamente. Em recompra já autenticada, vincular automaticamente somente se destino e comprador forem comprovados. Na dúvida, aguardar escolha. Jamais creditar duas escolas.
+5. Distribuir todos os itens elegíveis com identificação por item, uma vez. Para usuário com aprovação pendente, contabilizar apenas depois da ativação. Reenvio de e-mail não reinicia a validade do lote. Sem resposta do canal, apresentar o estado ao produtor e permitir reenvio sem duplicação. Corrigir e-mail de pedido apenas após revisão de titularidade e invalidação de links antigos.
+6. Abrir Minhas licenças no contexto do destinatário. Se a conta precisar de recuperação de acesso administrativo sem sessão, usar o processo independente do titular sob controle do administrador global. Não conceder acesso só por conhecer o e-mail. Nunca encaminhar para a página de login de aluno. Antes de publicar o curso e enviar acesso a alunos, a escola de destino prepara suas próprias integrações.
+Pacote gratuito
+Validação no servidor, confirmação de e-mail e controle por documento e produto original. Tratar CPF e CNPJ como identificadores textuais, preservando zeros e normalizando o formato aceito pela aplicação. Validar tipo, formato e dígitos aplicáveis. Usar biblioteca já aprovada ou padrão de validação do projeto. O documento informado não prova identidade.
+Armazenar chave de comparação protegida com segredo estável da aplicação e versão, sem expor documento em logs ou no extrato. Planejar rotação sem reabrir o benefício. O resgate efetivo e o lote gratuito pertencem à mesma transação. Não consumir direito de terceiro antes da confirmação. Aplicar limites de tentativa e reenvio, mensagens neutras e revisão de abuso. A criação de outra escola, pacote ou e-mail não concede novo benefício daquele produto.
+Falhas que precisam de tratamento visível
+CASO   /   RESPOSTA
+Pagamento aprovado e e-mail falhou   ·   “Seu pagamento está registrado. Reenvie o acesso.” Não cobrar novamente.
+Mais de uma escola apta   ·   “Em qual escola você quer usar estes créditos?” Mostrar nome e endereço.
+Aviso de estorno sem compra conhecida   ·   Guardar a referência para impedir concessão posterior indevida.
+Licença suspensa com pagamento recebido   ·   Preservar pedido pendente, exibir ao produtor e conciliar ao reativar.
+Sem configuração própria na licenciada   ·   Manter licença e saldo visíveis. Abrir o ajuste necessário ao próximo passo.
+A capacidade de receber eventos de um checkout específico depende do contrato e de amostras reais desse fornecedor. Este plano especifica o formato interno e o mapeador. Não presume homologação de plataformas.
+07 · Importação, conteúdo e publicação
+Matriz de admissão
+DESTINO   /   ORIGEM JÁ VINCULADA   /   NOVA LICENÇA
+Curso novo   ·   Não se aplica   ·   Permitir criação em rascunho
+Existente na escola, sem matrículas anteriores   ·   Permitir   ·   Permitir com aviso
+Com qualquer histórico de matrícula   ·   Permitir atualização e novos itens da mesma origem   ·   Bloquear
+Produto que já fornece licenças próprias   ·   Não se aplica   ·   Bloquear para impedir sublicenciamento
+Curso de outra escola ou sem permissão   ·   Negar   ·   Negar
+Verificar conta e contexto, licença ativa, saldo não negativo, produtor autorizado, revisão e conteúdo ainda liberado. Uma importação completa só usa itens elegíveis. Uma licença inativa ou em dívida não permite obter versões novas. Despublicar uma oferta não revoga uma cópia existente. Falha de disponibilidade de conteúdo precisa ser explícita.
+Importar em duas fases
+1. Preparar. Gerar no servidor o manifesto de fontes permitidas e revisões. Capturar o destino, vínculos esperados e custo resultante. Receber seleção de IDs e ordem, sem aceitar URLs, caminhos ou identificação de origem não validados. Evitar duas operações por duplo clique com identificador de comando. O mesmo comando retorna o processo já aberto.
+2. Copiar. Para vídeos, conservar referência independente protegida na cópia. Para apostilas, carregar a credencial verificada da origem e a do destino separadamente. Ler somente caminhos que pertençam ao curso autorizado. Usar arquivos e páginas no espaço privado da própria licenciada. Não presumir que dois buckets compartilham conexão. Processar por arquivo, com limite de memória, validação, limpeza temporária e verificação de integridade.
+3. Confirmar. Após a cópia, revalidar permissão, versão dos storages, seleção, estado das licenças, custo apresentado e existência da primeira matrícula sob trava do curso. Se a revisão mudou ou o custo aumentou, devolver para revisão. Nunca aceitar origem nova que perdeu elegibilidade durante o trabalho.
+4. Publicar a cópia no painel. Em uma transação, anexar os vínculos permanentes, materializar módulos, conteúdos, páginas e origem, registrar o resultado e devolver o rascunho. Em curso existente não publicar itens novos automaticamente nem editar o que o aluno já vê sem confirmação. Não cobrar créditos nessa operação.
+5. Falhas. Se falhar, não deixar vínculo parcial, curso visível incompleto ou arquivo órfão permanente. Registrar a causa sem segredo, permitir nova tentativa e limpar apenas objetos criados por essa operação na versão correta do armazenamento. Preservar arquivos antigos até concluir a troca. Uma importação só com itens repetidos ou seleção vazia não cria vínculo novo.
+O que copiar
+DADO   /   COMPORTAMENTO
+Título, módulos, ordem, tipo e descrição educacional   ·   Copiar o necessário, respeitar o agrupamento próprio de vídeos e apostilas. Permitir ao destino criar apresentação, ordem e nomes comerciais próprios.
+Vídeos   ·   Referência persistida pelo servidor e usada pelo player já aceito. Não oferecer campo com URL bruta, edição de arquivo original ou exportação da fonte.
+Apostilas   ·   Preservar páginas, ordem, dimensões e variantes necessárias ao leitor, sem ZIP de originais ou PDF de download. Não improvisar conversão de formatos legados sem leitor suportado.
+Acesso gratuito   ·   Guardar o nível máximo autorizado pelo produtor em cada cópia. O destino pode ser mais restritivo.
+Planos, certificados e dados comerciais   ·   Criar no destino. Não clonar preço, descontos, checkout, emissão, dados legais, modelos, depoimentos, códigos de anúncio ou alunos.
+Configurações   ·   Nunca transferir tokens de integração, SMTP, Chait, conta R2 ou segredos de webhook.
+Usar Storage e Curso de destino como proprietários da cópia. A independência exige copiar arquivos para a conta do licenciado quando necessário. Evitar duplicação desnecessária de bytes na mesma escola, respeitando os prefixos e rotinas de limpeza existentes. Não adicionar compartilhamento de arquivos com referência frágil à origem apenas para otimizar o MVP.
+Proteção e acesso gratuito
+PERMISSÃO CONCEDIDA   /   PODE SER PÚBLICO?   /   PODE EXIGIR CADASTRO?   /   PODE SER PAGO?
+Somente pago   ·   Não   ·   Não   ·   Sim
+Após cadastro   ·   Não   ·   Sim   ·   Sim
+Público   ·   Sim   ·   Sim   ·   Sim
+Validar no serviço de domínio, na criação e edição individual, em lote, na associação a planos, na publicação e nas rotas de leitura. Uma página ocultada no menu não equivale a autorização. Não basta marcar atributos hidden no modelo. Excluir origem, editáveis de mídia, download, valores de formulário, estado Livewire e destinos originais em JSON e exportação. Não permitir que importação de texto, duplicação, troca de tipo ou edição em lote apaguem o vínculo.
+Para conteúdo licenciado, usar visualização autorizada das páginas e evitar o atalho da URL pública do bucket. Copiar páginas protegidas de leitura em formato privado, usando proteção de bytes da aplicação e armazenamento próprio quando necessário, inspirada em CertificateMedia. Adaptar leitura e limpeza de mídia protegida sem expor paths em claro ou servir bytes protegidos como WebP direto. Não carregar todo o livro em memória nem duplicar uma variante idêntica. Conservar acesso prévio do aluno se o curso original for alterado.
+Limite real — Um player incorporado precisa receber dados de reprodução, e quem controla o bucket da licenciada tem controle sobre seus objetos. A interface consegue ocultar o link de administração e impedir alteração indevida. Não garantir impossibilidade de copiar conteúdo exibido nem continuidade de vídeos retirados do YouTube ou Vimeo. Não copiar vídeos externos para o sistema.
+Revisões, remoção e duplicação
+•  Comparar identidade estável do item e revisão. Mesma revisão e mesmo destino representam repetição. Versão mais recente exige ação explícita. Não atualizar automaticamente preço, plano, aluno ou acesso.
+•  Conservar IDs locais e associações aos planos na atualização explícita. Se o teto de gratuidade da nova versão conflitar com a oferta atual, mostrar o impacto e exigir ajuste antes de aplicar. Uma remoção no catálogo conserva as cópias existentes.
+•  Remover um item local continua permitido e não remove a licença do curso. Na reimportação, produzir uma única nova cópia viva. Proteger o histórico no manifesto. Duplicar um derivado dentro da escola mantém todos os vínculos, mesmo sem itens vivos. A cópia nasce como rascunho, sem histórico de alunos, sem nova licença ou créditos.
+•  Impedir licenciar qualquer produto derivado. Conferir também o caminho inverso, em que o usuário tenta importar material de terceiros para um produto que já está licenciando.
+Primeiro plano e publicação manual
+No curso completo novo, oferecer “Criar plano” com nome sugerido, seleção de todo conteúdo pago importado e opção de matrícula manual. O operador informa o preço. Não gerar preço, venda, assinatura, carga horária ou certificado fictício. Os certificados do licenciado seguem os requisitos e o modelo da própria escola.
+Para planos manuais licenciados, não exigir checkout externo. Em rotas públicas, não mostrar link vazio ou redirecionar para checkout antigo. Oferecer “Falar com a escola” só se existir contato. Sem saldo para novas matrículas do curso, pausar chamadas de compra da escola nesse produto e mostrar disponibilidade real ao administrador. Não esconder a área ou recursos de quem já possui acesso. Um checkout externo acessado por link direto não é controlado pelo EduFlow. Em compra recebida sem cobertura, manter pendência para resolução sem inventar crédito.
+Antes da primeira matrícula manual de um derivado, conferir se a escola possui rota de entrega apta para o contato informado. Quando faltar, preservar os dados digitados e orientar a configuração própria. Se um canal falhar após a confirmação, conservar a matrícula e oferecer reenvio sem nova cobrança.
+08 · Roteiro de execução para o Codex
+Cada etapa entrega um comportamento verificável. Manter os recursos incompletos fechados por configuração. Concluir a etapa anterior e executar o teste indicado antes de integrar a próxima. Seguir regras da raiz e arquivos irmãos. Não usar a interface como única barreira. Os serviços sugeridos nomeiam responsabilidades e podem ser adaptados às convenções locais.
+Quadro de acompanhamento
+Atualizar a linha de cada etapa com estado, mudança verificável, teste executado, resultado e pendência. Nunca marcar teste planejado como executado. O planejamento começa com todas as etapas abertas.
+ETAPA   /   ENTREGA   /   ESTADO   /   EVIDÊNCIA
+DEV-LIC-00   ·   Diagnóstico e proteção do legado   ·   Concluída com ressalvas da linha de base   ·   7/7 testes novos aprovados. Regressões com as mesmas 10 falhas preexistentes. Evidências abaixo.
+DEV-LIC-01   ·   Dados, autorização e contexto   ·   Implementada e testada localmente   ·   Migrations aditivas, vínculos compostos, políticas e backfill repetível. LicensingPersistenceTest e MariaDB dedicado.
+DEV-LIC-02   ·   Pacotes e vitrine do produtor   ·   Implementada e testada localmente   ·   LicensingOfferWriter, tela do curso, versões de pacote, seleção e página pública. LicensingOfferTest e LicensingPaymentTest.
+DEV-LIC-03   ·   Créditos e extrato   ·   Implementada e testada localmente   ·   CreditLedger, LicenseBalance, expiração, recuperação e compensação. LicenseCreditLedgerTest e LicensingConcurrencyTest.
+DEV-LIC-04   ·   Ativação, resgate e escola   ·   Implementada e testada localmente   ·   LicenseActivation, convite de uso único, identidade protegida e escola provisória. LicenseActivationTest e LicensingJourneyTest.
+DEV-LIC-05   ·   Webhooks e estornos   ·   Implementada com adaptador sintético   ·   Mapeamento por finalidade, HMAC, evento/compra/item idempotentes, reversão e pendências. LicensingPaymentTest. Provedor real exige homologação.
+DEV-LIC-06   ·   Matrícula e ciclo de vida   ·   Implementada e testada localmente   ·   Guarda atômica em EnrollmentWriter, recuperação e histórico. LicensedEnrollmentTest, LicensingJourneyTest e LicensingConcurrencyTest.
+DEV-LIC-07   ·   Importação e proteção de conteúdo   ·   Implementada e testada localmente   ·   Manifesto, job de cópia, versão de armazenamento, proteção de bytes, teto de acesso e duplicação. LicenseImportTest e LicensingJourneyTest.
+DEV-LIC-08   ·   Publicação e experiência do licenciado   ·   Implementada e testada localmente   ·   Minhas licenças, plano manual, guia de serviços e matrículas. LicensingExperienceTest e LicensingJourneyTest. Conferência visual local.
+DEV-LIC-09   ·   Gestão e suspensão   ·   Implementada e testada localmente   ·   Licenciados, extrato sem identificação de aluno, suspensão, congelamento, compra pendente e reativação. LicenseCreditLedgerTest e LicensingExperienceTest.
+DEV-LIC-10   ·   Regressão e lançamento piloto   ·   Validação local realizada, homologação pendente   ·   Testes sintéticos, MariaDB dedicado, JS, build e conferência visual. Ver evidências de fechamento.
+DEV-LIC-00 · Diagnóstico
+1. Ler AGENTS.md e as regras por diretório. Verificar .ai/rules quando existir, as orientações locais de Laravel, testes e interface. Fazer git status --short e git rev-parse HEAD. Identificar alterações concorrentes e não as descartar.
+2. Confirmar versões, schema, rotas e ferramentas disponíveis. Conferir os arquivos de 03 e os testes existentes. Se faltar contexto de API, consultar a documentação da versão instalada antes de implementar.
+3. Garantir banco de teste isolado, filas, HTTP, e-mail, Chait, armazenamento e serviço de pagamento simulados. Medir a linha de base dos testes de matrícula, acesso e checkout antes das mudanças. Não rodar migrations em banco desconhecido.
+4. Criar controle de ativação global com padrão desligado e habilitação do produtor piloto. Definir controles independentes para novas vendas, importação e novas matrículas licenciadas. Não usar um botão global para pular cobranças de cursos já vinculados.
+Aceite — Aplicação com módulo desligado não exibe menus novos nem altera fluxos existentes. Ver T01 e T02.
+Evidências DEV-LIC-00 · 19/12/2026
+•  Base confirmada: 6ebbf68854912ed9c32e02d8e6688422b2595c68. Git inicialmente sem alterações rastreadas, com este documento ainda não rastreado. Sem .ai/rules no checkout. PHP 8.5.1, Laravel 13.44.1, Filament 5.12.0, Pest 5.3.7 e Flysystem AWS S3 3.35.3. Conferidos composer show --direct, package.json, schema MySQL por leitura do Laravel Boost, migrations e php artisan route:list --path=api. Pontos de integração da seção 03 continuam aplicáveis, inclusive a convergência de matrículas em EnrollmentWriter::store e a identidade composta dos mapeamentos.
+•  Entrega: config/eduflow.php e .env.example recebem EDUFLOW_LICENSING_ENABLED, EDUFLOW_LICENSING_SALES_ENABLED, EDUFLOW_LICENSING_IMPORTS_ENABLED e EDUFLOW_LICENSING_ENROLLMENTS_ENABLED, todos false por padrão. LicensingSettings centraliza a habilitação, a permissão de novas operações e a alteração da escola produtora. A migration aditiva de schools acrescenta licensing_producer_enabled com default false. O campo é protegido contra edição em massa e a ação Licenciamento piloto reutiliza a edição de escola no Filament. Somente superadmin ativo, no contexto da escola ativa selecionada, pode alterar a permissão. Nenhuma escola real foi habilitada.
+•  Uso em homologação: aplicar a migration em banco de teste isolado, habilitar somente a flag global e entrar como superadmin. Selecionar uma escola fictícia e abrir Dados da escola → Licenciamento piloto. Os outros três controles continuam desligados até as etapas correspondentes. Na DEV-LIC-06, toda matrícula de produto vinculado deverá respeitar a guarda de admissão e o débito atômico, inclusive quando o módulo for desligado. Eventos financeiros existentes, leitura e acesso adquirido terão tratamento independente das permissões de novas operações.
+•  Ambiente: APP_ENV=testing, DB_CONNECTION=sqlite, DB_DATABASE=:memory:, DB_URL vazio, MAIL_MAILER=array, QUEUE_CONNECTION=sync, SESSION_DRIVER=array, CACHE_STORE=array. Suites usam filas, HTTP, SMTP, Chait, checkout sintético e discos simulados conforme os cenários existentes. Execução com sandbox-exec -p '(version 1)(allow default)(deny network*)' para bloquear rede. Nenhuma migration aplicada ao banco de trabalho ou a produção.
+•  Teste novo: php artisan test --compact tests/Feature/LicensingSettingsTest.php → 7 aprovados, 71 asserções. Cobre flags independentes, configuração desligada, piloto, acesso direto ao serviço, contexto, tentativa de forjar campo na edição comum, contas/escolas inativas e migration sobre registros legados. T01 verificado quanto à coluna aditiva e preservação de registros. Backfill completo e restantes restrições de persistência ficam em DEV-LIC-01. T02 verificado quanto às barreiras da habilitação e aos menus com o módulo desligado. As barreiras dos recursos futuros serão exercitadas nas etapas que os implementarem.
+•  Regressão principal antes: php artisan test --compact com ManualEnrollmentTest, ApiEnrollmentTest, EnrollmentWebhookTest, EnrollmentWebhookMultipleOffersTest, EnrollmentWebhookProductOffersTest, ContentAccessLevelTest, MemberCourseTest, StudentAccessTest, PublicCourseTest, PlanUpsellTest, CourseConversionRulesTest e PublicPlanFooterTest em tests/Feature → 174/178 aprovados, 1411 asserções. Depois, os mesmos mais LicensingSettingsTest → 181/185 aprovados, 1482 asserções. As quatro falhas coincidem: PublicCourseTest linhas 32 e 171 (redirecionamentos esperados) e PublicPlanFooterTest linha 35 (dois conjuntos de dados, parâmetros de prévia).
+•  Regressão complementar: php -d memory_limit=512M vendor/bin/pest --compact com AdministrationTest, AdministrativeActionsTest, SchoolPresentationTest, SchoolIntegrationsTest, EnrollmentWebhookSettingsTest e SchoolStorageTest. Base em cópia isolada de HEAD com chave fictícia e resultado após a alteração: ambos 121/127 aprovados, 1253 asserções. Seis falhas idênticas: AdministrativeActionsTest linhas 44 e 117 e SchoolPresentationTest linhas 26 (dois conjuntos), 51 e 162. A primeira tentativa com limite de 128 MB foi interrompida no teste de timeout R2. A repetição com 512 MB concluiu, inclusive os testes de armazenamento.
+•  vendor/bin/pint --dirty --format agent e git diff --check aprovados. Sem alterações de dependências, deploy ou push. Pendências: revisar as dez falhas legadas em momento próprio, validar as demais migrations em banco de implantação isolado, implementar DEV-LIC-01 a DEV-LIC-10 e homologar o fluxo completo. Não há aquisição, importação, créditos ou matrícula licenciada operacional nesta etapa.
+
+DEV-LIC-01 · Persistência e escopo
+1. Criar migrations aditivas, modelos, relações, factories e policies de 04. Usar recursos do Artisan e nomes curtos para índices. Testar SQLite e banco de implantação isolado.
+2. Adotar contexto de escola em cada comando. Criar consultas de produtor e licenciado separadas. Rejeitar IDs cruzados até quando o mesmo usuário administra ambas as escolas.
+3. Fazer backfill repetível de primeira matrícula e conferir índices. Preservar defaults antigos em planos e mapeamentos. Nenhum registro prévio vira licenciado automaticamente.
+4. Testar configuração avançada com números inteiros, duplicidade, datas e chaves compostas. Restringir mutação de campos de papel e origem a serviços próprios.
+Aceite — T01–T04. Nenhum caminho concede superadmin ou associa automaticamente aluno a administrador.
+DEV-LIC-02 · Oferta, seleção e página
+1. Criar serviço LicensingOfferWriter, operação de edição no curso e fonte de dados da página. Manter status de oferta independente do status comercial do aluno.
+2. Implementar os dois modos de conteúdo com revisão e teto de gratuidade. Usar seleção por módulo do editor existente. Validar origem própria.
+3. Criar pacotes, versionamento, benefício gratuito e checkout externo por oferta paga. Não misturar com a tabela de planos concedidos ao aluno.
+4. Criar página pública, prévia autenticada, ação copiar link, ocultação de pacotes inválidos e bloqueio de publicação antes de configurar comunicação e recebimento aplicáveis. Registrar rota antes do padrão aberto de escola e curso.
+Aceite — UX01–UX02 e T03–T06. Desligar oferta não afeta o conteúdo vendido a alunos ou créditos válidos.
+DEV-LIC-03 · Motor transacional
+1. Implementar LicenseBalance, CreditLedger e serviços de concessão, consumo, recuperação, expiração e compensação. Um ponto de escrita com chaves de operação. Cálculo autoritativo por unidade.
+2. Criar prévia de custo e débito pela mesma seleção. Cobrar uma vez por licença distinta, independentemente da seleção do plano. Tratar a data real da unidade, desempates e saldo insuficiente.
+3. Implementar transações e condições de concorrência de 05. Expiração agendada e leitura atualizada, histórico imutável, saldo negativo e auditoria de reconciliação sem reescrever lançamentos.
+4. Criar testes automatizados para os exemplos numéricos do apêndice, inclusive reposição, prazo mínimo e estorno de crédito expirado.
+Aceite — T12–T16, T20–T27 e T35. As operações podem ser repetidas sem alterar o saldo uma segunda vez.
+DEV-LIC-04 · Resgate e primeiro acesso
+1. Implementar pedido, convite e serviço LicenseActivation. Confirmar e-mail pelo canal da produtora. Nunca usar cadastro de aluno para autenticar administrador.
+2. Criar resgate gratuito com unicidade atômica por documento e origem. Tratar e-mail em uso, conta inativa, múltiplas escolas e autorização novamente ao confirmar.
+3. Provisionar escola quando necessário, selecionar contexto, criar a licença, conceder lote uma vez e abrir Minhas licenças. Reutilizar o mesmo serviço para item pago confirmado.
+4. Implementar orientação progressiva para R2 e envio próprios. Se uma conexão falhar, não perder o pedido, a ativação ou o saldo. Sem credenciais pré-preenchidas de outra escola.
+Aceite — T06–T09 e T30. Dois resgates simultâneos não duplicam o benefício.
+DEV-LIC-05 · Pagamentos, múltiplos itens e reversões
+1. Adaptar PaymentOfferWriter e configuração atual. Preservar plan_id em mapeamentos antigos, aplicar exclusividade de destinos e proteção de códigos usados.
+2. Estender o interpretador de eventos sem passar pacotes pelo cadastro de aluno. Identificar conta, fornecedor, finalidade, evento, transação e itens. Preservar modo de teste. Implementar homologação segura com amostras fictícias.
+3. Implementar processamento por item, registro de efeitos, pedidos pendentes, convite após commit, reapresentação de eventos e diagnóstico de falhas. Cobrir carrinho misto e identificação composta. Tratar status desconhecido sem liberação.
+4. Integrar devolução integral e chargeback. Inverter apenas os itens identificáveis. Conciliar valores parciais ambíguos. Testar transações seguintes da mesma pessoa e reenvios por chaves diferentes.
+5. Sem amostra ou autenticação real do provedor, concluir o fluxo com simulador de teste e mapeamento configurável. Manter a publicação paga daquele provedor bloqueada até homologação. Não barrar o pacote gratuito por ausência de checkout pago.
+Aceite — T09–T12 e T23–T27. Regressão em EnrollmentWebhookTest, EnrollmentWebhookSettingsTest, EnrollmentWebhookMultipleOffersTest e EnrollmentWebhookProductOffersTest.
+DEV-LIC-06 · Integrar o consumo antes de liberar importações
+1. Inserir a guarda de licenciamento em EnrollmentWriter no ponto comum a todos os canais. Preservar o retorno de requisições repetidas antes de consultar saldo atual. Gravar marcador da primeira matrícula nos cursos comuns também.
+2. Diferenciar suspensão e cancelamento. Criar prévia com origem e motivo de cada reposição. Proteger changeStatus, delete, LeadDeletion, ações em lote, API, reenvios e rotinas de reprocessamento.
+3. Integrar CertificateIssuer para a decisão sob trava. Desativar documento não apaga a emissão. Manter o acesso dos demais planos ativos.
+4. Exibir bloqueio por saldo ou suspensão, consumo antes de confirmar, notificação de sucesso e pendências de envio. Em matrícula manual licenciada sem canal próprio utilizável, orientar antes do débito.
+Aceite — T13–T22, T28–T31 e T35. Não permitir que um caminho secundário altere o saldo indevidamente.
+DEV-LIC-07 · Importação, cópias e atualização
+1. Implementar LicenseImport com manifesto, identificação de repetição, serviço de cópia e consulta de novidades. Aplicar matriz da seção 07.
+2. Integrar CourseRecordWriter, CourseDuplication, ContentImport e editores de conteúdo. Bloquear a exibição ou troca de referência licenciada e impedir sublicenciamento nos dois sentidos.
+3. Implementar cópia privada de páginas e variantes com contas de armazenamento separadas, autorização de leitura e limpeza de temporários. Testar falha intermediária, mudança de configuração, tentativa repetida e remoção da origem.
+4. Impor teto de acesso em gravação, leitura e ações em lote. Exigir confirmação de nova origem. Testar corrida importação versus primeira matrícula. Preservar a configuração original dos produtos comuns.
+Aceite — T14, T17–T19, T29–T34. Curso completo e seleção parcial chegam a um destino utilizável.
+DEV-LIC-08 · Experiência de primeira venda
+1. Montar Minhas licenças, custo no cartão do curso, destino após ativação, saldos e extrato em páginas do painel atual. Eliminar consultas por linha. Mostrar a menor disponibilidade e o compartilhamento.
+2. Oferecer rascunho de curso completo com próxima ação clara. Reusar armazenamento e integrações com retorno à operação iniciada.
+3. Criar modo manual para plano licenciado. Ajustar validação da publicação e do editor, links, barras, botões, upsell e rotas diretas. Exigir HTTPS para checkout externo. Não alterar regra de plano externo de produto comum.
+4. Verificar envio ao aluno, login, reenvio, recuperação e emissão de certificado com a marca da licenciada. Testar larguras de 02.
+Aceite — UX03–UX06, T15, T28–T32 e T36. Usuário sem checkout próprio consegue matricular manualmente depois de preparar seus serviços.
+DEV-LIC-09 · Produtor, extrato e suspensão
+1. Criar Licenciados com filtros, agregados, lotes, última utilização e histórico comercial. Expor apenas informações da seção 01.
+2. Implementar suspensão por licença, justificativa obrigatória, congelamento, reativação e tratamento de compra atrasada. Preservar todos os acessos já concedidos.
+3. Amarrar saldos, avisos de atualização, recompra e pendências. Exibir consumo específico de cada curso sem somar créditos de origens diferentes.
+4. Verificar a mesma autorização em navegação, links diretos, ações do Filament, jobs e exportações.
+Aceite — T02, T15, T22, T27, T32–T36. Suspender Informática não interfere no curso que usa apenas Excel.
+DEV-LIC-10 · Fechamento
+Executar o roteiro de 09 e 10. Atualizar referências afetadas em docs/README.md, guias técnicos, painel e pendências sem modificar os checkpoints históricos. Verificar o diff final. Relatar riscos residuais, integrações ainda simuladas e pontos que dependem de configuração real. Não ativar automaticamente em produção.
+09 · Matriz de validação
+Os cenários abaixo são critérios para a implementação. Nenhum resultado de execução do Laravel é presumido. Escrever testes de comportamento com Pest, factories do projeto e dependências externas simuladas.
+Preparação
+Criar P produtora, L licenciada, X escola sem relação, administrador de P, administrador de L, usuário de L e X, administrador inativo e usuário de teste superadmin. Preparar cursos de origem Administrativo, Informática e Excel, curso próprio, dois planos e uma apostila com duas páginas. Controlar o relógio. Usar volumes e dados artificiais. Capturar filas, e-mail, Chait, HTTP e discos. Falhar se sair uma chamada real.
+Cenários de aceite
+ID   /   ENSAIO   /   RESULTADO OBSERVÁVEL
+T01   ·   Migrar base com dados de matrícula, planos e mapeamentos antigos. Repetir backfill.   ·   Mesmos IDs, referências e quantidades. Sem licenças ou saldos criados por inferência.
+T02   ·   Alternar contexto, forjar escola ou acessar ação do painel por ID de terceiro.   ·   Negado sem dados cruzados, inclusive em exportações. Módulo desligado preserva legado.
+T03   ·   Ativar oferta sobre curso próprio e tentar oferecer um derivado.   ·   Uma página por origem. Derivado bloqueado, mesmo após remover todas as aulas licenciadas.
+T04   ·   Adicionar aula após liberação total e após seleção manual de módulo.   ·   Nova aula disponível só na primeira até seleção explícita na segunda.
+T05   ·   Oferta paga sem checkout, sem autenticação do provedor, incompleta ou despublicada.   ·   Não vender. Página pronta para prévia. Despublicar oferta preserva matrículas e saldo anteriores.
+T06   ·   Solicitar gratuito sem confirmação, depois confirmar duas vezes em escolas diferentes com o mesmo documento.   ·   Zero crédito antes da confirmação, um benefício após. Troca de e-mail não renova benefício. Outra origem é independente.
+T07   ·   Novo comprador ativa convite, atualiza página e solicita reenvio.   ·   Um usuário comum, uma escola, uma licença, um lote. Link consumido ou expirado não abre conta. Nenhuma credencial copiada.
+T08   ·   Mesmo e-mail com conta existente, uma, várias ou nenhuma escola apta, usuário inativo e superadmin.   ·   Login necessário. Seleção apenas entre vínculos autorizados, uma escola por compra. Conta inativa não é reativada.
+T09   ·   Aprovação válida, convite falha, reenvio, mesmo pagamento reenviado por segundo endpoint.   ·   Um pedido, uma concessão. Não cria lead de aluno. Falha de envio não perde pagamento.
+T10   ·   Captura de teste, assinatura inválida, compra recusada, estado desconhecido, referência ausente, aprovação posterior.   ·   Nenhum efeito em teste ou evento inválido. Aprovação autêntica completa concede exatamente uma vez.
+T11   ·   Só oferta, produto + oferta, códigos iguais sob produtos diferentes, compra mista e item desconhecido.   ·   Associação exata, sem fallback incorreto. Reprocessar após ajuste afeta apenas itens pendentes.
+T12   ·   Recomprar o mesmo pacote com outra transação e alterar política depois.   ·   Lote novo, mesmas licenças. Prazo e política anteriores intactos.
+T13   ·   Criar matrícula no curso de três licenças, com plano que exibe só uma.   ·   Um débito de cada origem. Nenhum débito ao escolher upsell antes da matrícula.
+T14   ·   Importar duas vezes itens da mesma licença, criar outro curso e duplicar o derivado.   ·   Zero consumo na importação. Nenhuma cópia repetida involuntária, vínculos e custos permanecem.
+T15   ·   Saldos 20, 15, 10. Matricular uma vez no curso isolado de Excel e nove na formação.   ·   Capacidade da formação 10, depois 9 e 0. Saldos finais 11, 6 e 0. Nova tentativa não altera nada.
+T16   ·   Uma unidade recuperada próxima do vencimento, outra mais distante e outra sem vencimento.   ·   Usar a mais próxima, sem desperdiçar créditos sem prazo. Unidade vencida não entra mesmo com scheduler desligado.
+T17   ·   Incluir nova licença após primeira matrícula ativa, suspensa ou cancelada. Remover aulas.   ·   Nova licença bloqueada. Reimportar da mesma origem funciona. Remoção não apaga o custo.
+T18   ·   Tornar item pago público por edição ou lote. Desligar cadastro com item licenciado restrito a cadastrados.   ·   Nenhuma exposição indevida, inclusive em link direto. Lead autorizado não gasta crédito.
+T19   ·   Atualizar ou excluir aula na origem, depois aceitar outra revisão.   ·   Cópia anterior preservada até aceite. Nenhuma alteração automática em planos e certificados do destino.
+T20   ·   Matricular em 01/06 e cancelar em 11/06 ou 12/06, sem emissão, política de dez dias.   ·   Recuperação no primeiro caso, sem crédito no segundo. Ambos encerram acesso.
+T21   ·   Emitir, desativar, salvar só rascunho, cancelar com regras distintas por licença.   ·   Emissão real e desativada bloqueiam na política padrão. Rascunho não. Motivo por licença.
+T22   ·   Suspender, reativar, cancelar, repetir cancelamento, tentar reativar cancelada.   ·   Sem efeito financeiro nas duas primeiras ações. Uma devolução no máximo. Cancelada não reativa.
+T23   ·   Reutilizar unidade recuperada e cancelar de novo, inclusive no lote gratuito.   ·   Padrão de uma recuperação por unidade respeitado. Crédito diferente preserva sua própria chance.
+T24   ·   Recuperar em 03/07 unidades que venciam 30/06, 05/07, 31/07 e sem prazo.   ·   Prazos 10/07, 10/07, 31/07 e sem prazo. Nenhuma outra unidade alterada.
+T25   ·   Comprar 50, usar 20, estornar, repetir via chargeback, recomprar 50.   ·   Saldos 50, 30, −20, −20 e 30. Os 20 acessos permanecem.
+T26   ·   Estornar com 25 expirados, 20 gastos e cinco disponíveis. Estornar lote usado para compensar dívida.   ·   Primeiro caso termina em −20. No segundo só reabre a compensação efetiva, sem duplicar a dívida.
+T27   ·   Estorno anterior à aprovação, estorno ambíguo e venda aprovada durante suspensão.   ·   Não ressuscitar crédito. Segregar pendências. Não perder registro de compra.
+T28   ·   Matrícula manual bem-sucedida seguida de falha no canal. Reenviar e tentar exclusões em lote.   ·   Um único conjunto de débitos. Status de entrega próprio. Histórico financeiro e certificado preservados.
+T29   ·   Verificar prévia, respostas Livewire, tela de edição, APIs, exportações e mídia autorizada.   ·   Sem link original editável, dados do produtor ou acesso de X às páginas privadas.
+T30   ·   Escola sem R2, depois R2 próprio. Sem entrega válida, depois SMTP ou Chait próprio.   ·   Saldo e rascunho preservados. Publicação requer storage. Envio ocorre com conta da escola correta.
+T31   ·   Publicar plano manual licenciado sem checkout, testar URL direta, plano externo e curso comum.   ·   Manual permite matrícula, nenhum link vazio. HTTPS segue obrigatório para plano externo comum.
+T32   ·   Suspender com motivo, avançar cinco dias, recuperar durante pausa, reativar duas vezes.   ·   Vencimentos pausados apenas uma vez. Alunos mantidos. Créditos expirados não revivem. Outras licenças intactas.
+T33   ·   Falhar a cópia da segunda página, trocar configuração durante importação e repetir comando.   ·   Sem vínculo parcial, arquivos antigos preservados, temporários limpos, um só resultado concluído.
+T34   ·   Produzir relatório como fornecedor de uma origem numa formação mista.   ·   Ver nome do derivado e consumo pertinente. Sem aluno, receita, preço ou outras origens em qualquer resposta administrativa.
+T35   ·   Concorrência real em dois processos com o último crédito, resgate, ativação, importação ou emissão.   ·   Apenas efeitos válidos, sem duplicação, débito parcial, vínculo retroativo ou certificado com recuperação indevida.
+T36   ·   Fluxo móvel e desktop com teclado e texto longo. Simular sem saldo, conta incompleta e falha de conexão.   ·   Ação principal visível, mensagens legíveis, foco recuperado, sem rolagem horizontal ou perda de seleção.
+Como testar concorrência
+Usar duas conexões reais num banco MySQL ou MariaDB de teste dedicado, com dados confirmados antes de iniciar os concorrentes. Sincronizar início com barreira e aguardar os dois resultados. Não depender de sleeps ou de SQLite em memória para concluir que há proteção de linha. Exercitar as duas ordens de chegada.
+•  Último crédito, dois alunos diferentes. Exatamente uma matrícula e um consumo. Comando repetido do vencedor devolve o mesmo resultado.
+•  Cancelamento versus emissão. Se a emissão foi concluída primeiro, a política padrão não devolve. Se cancelou primeiro, a matrícula não pode finalizar emissão posterior.
+•  Importação de origem adicional versus primeira matrícula. O custo confirmado inclui todos os vínculos ou a importação é rejeitada. Sem concessão retroativa.
+•  Evento financeiro e convite recebidos duas vezes. Uma única concessão para cada item. Testar cobrança, reversão e queda do worker entre persistência e notificação.
+Comandos de verificação
+No checkout isolado, confirmar os arquivos e scripts antes de executar. Usar os testes novos da etapa e regressões relacionadas. Exemplo inicial para matrícula e webhook.
+git status --short
+git rev-parse HEAD
+composer show --direct
+php artisan route:list --path=api
+php artisan test --compact tests/Feature/ManualEnrollmentTest.php tests/Feature/ApiEnrollmentTest.php
+php artisan test --compact tests/Feature/EnrollmentWebhookTest.php tests/Feature/EnrollmentWebhookMultipleOffersTest.php tests/Feature/EnrollmentWebhookProductOffersTest.php
+Executar também SchoolStorageTest, SchoolIntegrationsTest, ContentAccessLevelTest, CourseRecordDuplicationTest, LeadDeletionTest, MemberCourseTest, CertificateFlowTest, IssuedCertificateTest, StudentAccessTest e PublicAssetRevalidationTest em tests/Feature conforme o escopo.
+vendor/bin/pint --dirty --format agent
+php artisan test --compact
+npm run test:js
+npm run build
+git diff --check
+git status --short
+Pint só após alterações PHP. Preservar edições de terceiros. Não executar nenhum teste que dependa de credenciais ou serviços produtivos. Registrar separadamente falhas anteriores, testes novos, verificações não executadas e sua justificativa.
+10 · Homologação e operação piloto
+Condições para homologar
+•  Confirmar a revisão efetiva, migrations, testes e plano de correção. Não modificar a conta comercial existente durante o ensaio. Usar escolas fictícias, dois ambientes de arquivos separados e canais de envio de teste distintos.
+•  Verificar a saúde das filas, agendamento, expiração, notificações e limpeza de temporários. Validar chaves por ambiente, configuração do remetente, HTTPS e endereços de retorno. Não registrar credenciais no documento, em commits ou capturas.
+•  O produtor piloto configura o próprio armazenamento, o e-mail para convites e a integração de pacotes pagos. A escola licenciada mantém suas configurações próprias. Testar uma operação com integração incompleta e retorno à tela de origem.
+•  Não cadastrar afirmações legais, direitos de imagem, carga horária ou promessa de certificado em nome do produtor automaticamente. Usar as informações efetivamente configuradas pela escola. Validar as condições comerciais e os direitos sobre o material antes de ofertá-lo.
+Ensaio de ponta a ponta
+PASSO   /   AÇÃO EM AMBIENTE DE TESTE   /   RESULTADO MÍNIMO
+1   ·   Habilitar P como produtora. Ativar licenciamento no curso Administrativo e definir cinco créditos gratuitos.   ·   Uma página pública com identidade de P.
+2   ·   Resgatar como novo comprador L. Confirmar e-mail enviado por P e criar senha.   ·   Uma escola independente com cinco créditos e nenhuma matrícula.
+3   ·   Criar curso com apostila sem configuração local. Conectar o armazenamento de L e retornar.   ·   Uma cópia em rascunho com as páginas corretas. Saldo cinco.
+4   ·   Configurar canal próprio de L, criar plano manual, ajustar certificado próprio e publicar.   ·   Sem checkout obrigatório para o plano manual. Sem marca de P no curso de L.
+5   ·   Matricular aluno e acessar como aluno. Reenviar acesso.   ·   Saldo quatro e uma matrícula, com envio por L.
+6   ·   Cancelar dentro da janela antes da emissão.   ·   Saldo cinco, histórico preservado e acesso encerrado.
+7   ·   Simular compra paga e reentrega. Criar outro produto combinando licenças antes da matrícula.   ·   Um lote por item aprovado. Aviso explícito de consumo e vínculo permanente.
+8   ·   Matricular no produto misto, emitir certificado e tentar recuperar.   ·   Um débito por origem. Certificado da escola L. Sem devolução na política padrão.
+9   ·   Consultar a visão de P, suspender uma licença e reativar.   ·   Sem dados pessoais de alunos, bloqueio localizado, prazo congelado e sem impacto nos acessos anteriores.
+10   ·   Simular estorno e conciliar extrato com lotes. Desativar novas aquisições.   ·   Saldo exato, contas legadas e aulas anteriores preservadas.
+Liberação gradual
+1. Publicar apenas mediante autorização de implantação. Aplicar migrações aditivas com recursos fechados. Conferir contagens, índices, backups recuperáveis e rotinas de fila.
+2. Habilitar produtor piloto em ambiente de homologação. Liberar primeiro o percurso gratuito, depois a aquisição paga após comprovar assinatura ou verificação de servidor, valor, transação, reentrega e reversão com o checkout escolhido.
+3. Em produção autorizada, ativar primeiro para uma escola fornecedora. Acompanhar pedidos sem ativação, fila, importações interrompidas, cancelamentos, falta de crédito e compensações. Evitar mensagens repetitivas ao licenciado.
+4. Expandir após conciliar amostra de extratos e demonstrar a criação da primeira matrícula com usuário iniciante. Atualizar a documentação do produto com as limitações ainda pendentes.
+Sinais de falha e resposta
+SINTOMA   /   AÇÃO IMEDIATA   /   O QUE PRESERVAR
+Pedido pago sem crédito   ·   Consultar evento, estado do item, e-mail verificado e escola. Reprocessar o mesmo item após corrigir.   ·   Referência de compra e política original.
+Escola não recebe aviso   ·   Conferir se é convite da produtora ou acesso do aluno da licenciada. Corrigir apenas o canal responsável e reenviar.   ·   Saldo e matrícula existentes.
+Cópia falha   ·   Guardar etapa e identificador. Verificar versão e acesso a cada armazenamento. Retomar com manifesto validado.   ·   Curso atual e objetos de terceiros.
+Saldo divergente ou débito parcial   ·   Bloquear novas operações afetadas. Reconciliar unidades, usos, dívidas e extrato.   ·   Histórico e matrícula já custeada.
+Informação de outra escola em tela   ·   Fechar a funcionalidade afetada, isolar o caso e revisar projeções e permissões.   ·   Evidência mínima sem dados pessoais em logs gerais.
+Retorno seguro
+Desligar novas ofertas, aquisições e importações separadamente. Se o débito não puder ser garantido, bloquear novas matrículas dos cursos vinculados. Nunca tratá-los como cursos comuns ao desligar a funcionalidade. Continuar recebendo eventos financeiros de pedidos existentes em fila durável. Não interromper o acesso já concedido, o leitor de materiais importados ou a verificação de certificados.
+Antes de voltar código, verificar se a versão anterior entende vínculos, mídia copiada e estados novos. Se não entender, manter a leitura compatível e corrigir para frente. Não remover tabelas com histórico, reabrir créditos por SQL avulso ou refazer uma aquisição como pedido novo.
+Evidências finais
+Registro de implementação local · DEV-LIC-01 a DEV-LIC-10 · 19/12/2026
+•  Persistência: migrations de licenciamento, autenticação financeira, manifesto de cópia, marcador de curso, invariantes no banco, capa da oferta, verificação de SMTP/Chait. Todas as migrations executadas em SQLite dos testes e MariaDB dedicado (eduflow_licensing_test, instância local temporária). O comando eduflow:backfill-first-enrollment é repetível e preserva registros marcados. Os planos e mapeamentos existentes recebem external/enrollment por padrão.
+•  Controles de operação: EDUFLOW_LICENSING_ENABLED, EDUFLOW_LICENSING_SALES_ENABLED, EDUFLOW_LICENSING_IMPORTS_ENABLED, EDUFLOW_LICENSING_ENROLLMENTS_ENABLED e EDUFLOW_LICENSING_PAID_PROVIDER_VERIFIED ficam false por padrão. O segredo de comparação de documentos EDUFLOW_LICENSING_DOCUMENT_KEY deve permanecer estável durante a vida das licenças. O superadmin habilita somente a escola fictícia selecionada durante a homologação. Os serviços sempre conferem o contexto e os direitos.
+•  Catálogo: Licenciamento no editor do curso, seleção atual/futura ou seletiva, teto de gratuidade e política, pacotes gratuitos/pagos, versão histórica, página com marca e capa independente e link estável por public_key. Configuração do produtor exige e-mail próprio testado. Pacote pago depende de segredo, mapeamento de oferta, webhook ativo e confirmação explícita de homologação do adaptador.
+•  Aquisição: convite descartável com digest de 30 minutos, confirmação POST, conta existente autenticada, escolha entre escolas vinculadas, provisionamento, resgate protegido por documento e origem. Job SendLicensingClaim gera o token em memória e usa o canal da produtora. A compra é preservada em caso de falha do aviso. O produtor pode reenviar pelo painel e o comprador pelo convite.
+•  Pagamentos: o adaptador normalizado do apêndice usa HMAC SHA-256 do corpo exato, recebido em X-EduFlow-Signature, com segredo por escola e identidade da conta independente da URL. O evento financeiro autenticado é persistido com classificação e dados mínimos protegidos. Recebimentos ambíguos ficam pendentes. Reentregas, recompras, reversões antecipadas, estorno de lote, compensações e reconciliação usam o histórico da compra. Os webhooks exclusivos de matrícula mantêm o fluxo anterior. Nenhuma plataforma externa específica foi homologada.
+•  Conteúdo e matrícula: LicenseImport prepara manifesto protegido e job CopyLicensedCourse, materializa em transação após copiar e revalidar versões; a leitura de páginas licenciadas usa bytes privados criptografados, mesmo com URL pública R2. O curso começa em rascunho, com vínculos conservados ao duplicar/remover conteúdos. A nova matrícula consome atomicamente um crédito de cada origem em EnrollmentWriter::store, inclusive API e webhook. Cancelamento terminal preserva histórico e decide recuperação por uso e política, com emissão serializada pelo bloqueio da escola. Plano manual só é admitido em derivado, sem checkout fictício; saldo insuficiente pausa ofertas de novas matrículas.
+•  Painel: Minhas licenças, extrato e lotes, ações de importação e atualização, retorno da preparação de serviços, curso/planos/matrícula reutilizados. Licenciados reúne saldo, consumo pertinente, histórico, pendências de pagamento e suspensão com prazo congelado. A visualização do produtor usa projeções comerciais e não fornece identificadores de alunos. Agendados eduflow:reconcile-licensing-credits e eduflow:reconcile-licensing-operations com withoutOverlapping.
+•  Cenário de ponta a ponta LicensingJourneyTest aprovado com compra gratuita sintética, convite, conta e escola, falha por falta de armazenamento, reexecução, apostila protegida, plano manual, publicação, bloqueio por falta de canal, matrícula, login/estudo e cancelamento recuperando o saldo de 4 para 5. Fila e serviços externos simulados.
+•  Regressão completa: comparação com checkout original 6ebbf68854912ed9c32e02d8e6688422b2595c68, em SQLite isolado e rede bloqueada. Linha de base 819 casos, 795 aprovados, 19 falhas e 5 erros (24 casos preexistentes). Última execução completa: 855 casos, 825 aprovados, 19 falhas, 5 erros e 6 testes de concorrência separados, com 6709 asserções. A comparação dos identificadores confirmou os mesmos 24 casos da base. Após acrescentar dois cenários históricos e reforçar a proteção de exclusão, os três arquivos direcionados LicenseCreditLedgerTest, LicenseImportTest e LicensedEnrollmentTest tiveram 13/13 aprovações e 72 asserções. T24 foi verificado com os quatro prazos do apêndice e T19 com atualização explícita preservando plano/ID e retirada da origem. Testes JavaScript 63/63 e npm run build aprovados. Pint e git diff --check aprovados.
+•  Concorrência em dois processos reais no MariaDB dedicado, com barreira por socket e dados confirmados antes dos concorrentes: último crédito, resgate do mesmo documento, origem adicional versus primeira matrícula, cancelamento versus emissão nas duas ordens. Os seis ensaios finais passaram (33 asserções), incluindo recebimento financeiro e ativação concorrentes com uma única concessão. Execução exige EDUFLOW_LICENSING_CONCURRENCY_TESTS=1 e DB_DATABASE=eduflow_licensing_test, com socket local isolado.
+•  UX: Chrome headless com proxy externo bloqueado e dados sintéticos. Vitrine, resgate, Minhas licenças e Licenciados aos 360, 390, 768 e 1366 px, todas sem rolagem horizontal (16 capturas). Navegação por Tab alcançou o botão Resgatar créditos. Evidências locais: /tmp/eduflow-licensing-visual.LTa4q5/resultados.json e PNGs correspondentes. A inspeção local não substitui homologação de acessibilidade com leitor de tela ou testes em aparelhos reais.
+•  Pendências reais: homologar assinatura, valores, estados e reapresentações do provedor escolhido, validar contas próprias de SMTP/Chait/R2 no ambiente autorizado, revisar os 24 casos legados pré-existentes antes da liberação, completar combinações ainda sem ensaio específico, como falha/reenvio de convite pago, processamento misto no adaptador financeiro, mudança histórica de política, estorno parcial ambíguo, troca de armazenamento no meio da cópia e homologação de acessibilidade/dispositivos. Nenhum deploy, push, migração do banco de trabalho ou habilitação de escola real.
+Ao fechar DEV-LIC-10, registrar revisão testada, comandos, resultados, pendências reais, integrações simuladas, dados sintéticos usados e capturas das telas principais sem dados de produção. Separar “implementado”, “testado localmente” e “homologado com o provedor”.
+Apêndice · Exemplos reproduzíveis
+As amostras representam uma integração fictícia. Os estados são exemplos internos. Não são payloads oficiais, credenciais de pagamento ou eventos para produção. Usar autenticação simulada exclusivamente em testes.
+Mapeamento do cenário
+CAMPO   /   CAMINHO NA AMOSTRA
+Estado financeiro   ·   event
+ID do evento   ·   event_id
+Compra original   ·   transaction.code
+Nome, e-mail, WhatsApp   ·   customer.name, customer.email, customer.phone
+Identidade do item   ·   items[*].line_id
+Identificação composta   ·   items[*].product_id e items[*].offer_id
+Valor e moeda   ·   items[*].amount_cents e transaction.currency
+Configurar na escola de origem o produto ADMIN, oferta PAC20 com 20 créditos, e EXCEL, oferta PAC5 com cinco créditos. Ambas as linhas referem-se à mesma compra. Preço total fictício de R$ 264,00. Testar o mesmo evento duas vezes e depois outro event_id para a mesma compra. O total concedido segue 20 de Administrativo e cinco de Excel. Reenviar o mesmo carrinho com outro transaction.code representa recompra legítima.
+Estorno por item — Após a concessão inicial e duas matrículas combinadas, os saldos são 18 e 3. O estorno integral da linha EXCEL deixa 18 e −2, com dois alunos mantidos. O mesmo estorno como chargeback não duplica a dívida. Se outra compra do PAC5 for aprovada, o saldo de Excel passa a 3.
+Conferência — Usar os cenários de saldo como parâmetros de testes Pest. A operação matricular com quantidade N significa N alunos distintos. A tentativa sem cobertura deve falhar sem criar aluno ou consumir outra licença. Todas as datas são ilustrativas.
+compra.json
+{
+  "event": "approved",
+  "event_id": "evt-demo-001",
+  "transaction": {
+    "code": "tx-demo-001",
+    "currency": "BRL"
+  },
+  "customer": {
+    "name": "Pessoa de teste",
+    "email": "escola@example.test",
+    "phone": "+5527999990000"
+  },
+  "items": [
+    {
+      "line_id": "ln-1",
+      "product_id": "ADMIN",
+      "offer_id": "PAC20",
+      "amount_cents": 19700
+    },
+    {
+      "line_id": "ln-2",
+      "product_id": "EXCEL",
+      "offer_id": "PAC5",
+      "amount_cents": 6700
+    }
+  ]
+}
+estorno.json
+{
+  "event": "refunded",
+  "event_id": "evt-demo-002",
+  "transaction": {
+    "code": "tx-demo-001",
+    "currency": "BRL"
+  },
+  "items": [
+    {
+      "line_id": "ln-2",
+      "product_id": "EXCEL",
+      "offer_id": "PAC5",
+      "amount_cents": 6700
+    }
+  ]
+}
+saldos.json
+{
+  "licencas": [
+    "Administrativo",
+    "Informatica",
+    "Excel"
+  ],
+  "inicial": [
+    20,
+    15,
+    10
+  ],
+  "passos": [
+    {
+      "alunos": 1,
+      "licencas": [
+        2
+      ],
+      "aceitar": true,
+      "saldo": [
+        20,
+        15,
+        9
+      ]
+    },
+    {
+      "alunos": 9,
+      "licencas": [
+        0,
+        1,
+        2
+      ],
+      "aceitar": true,
+      "saldo": [
+        11,
+        6,
+        0
+      ]
+    },
+    {
+      "alunos": 1,
+      "licencas": [
+        0,
+        1,
+        2
+      ],
+      "aceitar": false,
+      "saldo": [
+        11,
+        6,
+        0
+      ]
+    },
+    {
+      "alunos": 1,
+      "licencas": [
+        0
+      ],
+      "aceitar": true,
+      "saldo": [
+        10,
+        6,
+        0
+      ]
+    }
+  ],
+  "prazos": [
+    [
+      "2027-06-30",
+      "2027-07-03",
+      "2027-07-10"
+    ],
+    [
+      "2027-07-05",
+      "2027-07-03",
+      "2027-07-10"
+    ],
+    [
+      "2027-07-31",
+      "2027-07-03",
+      "2027-07-31"
+    ],
+    [
+      null,
+      "2027-07-03",
+      null
+    ]
+  ]
+}
