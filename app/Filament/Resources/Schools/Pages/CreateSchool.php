@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Schools\Pages;
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Services\SchoolCapabilities;
+use App\Services\SchoolContext;
 use Filament\Resources\Pages\CreateRecord;
 
 class CreateSchool extends CreateRecord
@@ -15,7 +16,7 @@ class CreateSchool extends CreateRecord
 
     protected function afterCreate(): void
     {
-        if (app(SchoolCapabilities::class)->exclusive()) {
+        if (app(SchoolCapabilities::class)->exclusive() && app(SchoolContext::class)->adminMode() === null) {
             session(['school_context_id' => $this->record->id]);
         }
     }

@@ -1,15 +1,25 @@
 <x-filament-panels::page>
 <div class="partner workspace">
     @php($emailReady = $official->smtp_enabled && $official->smtp_verified_at)
-    <nav aria-label="Cadastro de escolas" class="flex flex-wrap gap-x-5 text-sm">
-        <a href="#school-credits">Ajustar créditos</a>
-        <a href="#school-invites">Convidar responsável</a>
-    </nav>
-    @if($errors->any() && !$errors->hasAny(['quantity','reason','days','balance','school','invite.*','email','restriction','offer']))
+    @if($school)
+        <div class="panel flex flex-wrap items-center justify-between gap-3">
+            <div>
+                <a class="text-sm" href="{{ $this::getUrl(['section' => 'schools']) }}"><x-heroicon-m-arrow-left class="size-4"/>Voltar às parceiras</a>
+                <h2>{{ $school->name }}</h2>
+            </div>
+            <form method="POST" action="{{ route('admin.context') }}">
+                @csrf
+                <input type="hidden" name="school_id" value="{{ $school->id }}">
+                <button class="secondary" name="mode" value="support"><x-heroicon-o-lifebuoy class="size-5"/>Entrar em suporte</button>
+            </form>
+        </div>
+    @endif
+    @if($errors->any() && ($section !== 'schools' || !$errors->hasAny(['quantity','reason','days','balance','school','restriction','offer'])))
         <p class="attention" role="alert">{{ $errors->first() }}</p>
     @endif
+    @if($section === 'settings')
     <form class="panel space-y-4" wire:submit="configure">
-        <h2>Cadastro e boas-vindas</h2>
+        <h2>Entrada de novas escolas</h2>
         @if(!$emailReady)
             <div class="attention" role="alert">
                 @if($autoConfirm)
@@ -95,8 +105,9 @@
         </details>
         <button class="primary">Salvar configurações</button>
     </form>
+    @elseif($section === 'schools')
     <section id="school-credits" class="panel scroll-mt-24 space-y-4">
-        <h2>Créditos por escola</h2>
+        <h2>{{ $school ? 'Saldo e restrições' : 'Gestão de créditos e suporte' }}</h2>
         @if($errors->hasAny(['reason','days','balance','school','restriction','offer']))
             <p role="alert" class="attention">{{ $errors->first() }}</p>
             @if($school && $errors->has('balance'))
@@ -107,19 +118,15 @@
             <label>Buscar escola<input wire:model.live.debounce.350ms="search" type="search" placeholder="Digite o nome da escola"></label>
             <div class="grid gap-2 sm:grid-cols-2">
                 @forelse($schools as $item)
-                    <button class="secondary justify-between! text-left!" wire:key="school-{{ $item->id }}" wire:click="choose({{ $item->id }})">
+                    <a class="secondary justify-between! text-left!" wire:key="school-{{ $item->id }}" href="{{ $this::getUrl(['section' => 'schools', 'school' => $item->id]) }}">
                         {{ $item->name }} <x-heroicon-o-chevron-right class="size-4 shrink-0"/>
-                    </button>
+                    </a>
                 @empty
                     <p class="text-sm text-(--admin-muted)">{{ $search ? 'Nenhuma escola encontrada. Tente outro nome.' : 'Ainda não há escolas parceiras ativas.' }}</p>
                 @endforelse
             </div>
             {{ $schools->links() }}
         @else
-            <div class="flex flex-wrap items-center justify-between gap-x-3">
-                <h3 class="text-lg font-semibold">{{ $school->name }}</h3>
-                <button wire:click="choose(null)">Trocar escola</button>
-            </div>
             @if(!$school->partner_since)
                 <button class="primary" wire:click="enroll" wire:confirm="Habilitar a carteira global para esta escola sem histórico anterior?">Ativar créditos compartilhados</button>
             @else
@@ -164,11 +171,26 @@
             @endif
         @endif
     </section>
+    @elseif($section === 'courses')
+        <section class="panel space-y-3">
+            <h2>Cursos importados do catálogo</h2>
+            @forelse($courses as $course)
+                <div class="flex flex-wrap items-center justify-between gap-3 border-t border-(--admin-border) pt-3">
+                    <span>{{ $course->title }}</span>
+                    <x-filament::badge :color="$course->status === 'published' ? 'success' : 'gray'">
+                        {{ match ($course->status) { 'published' => 'Publicado', 'archived' => 'Arquivado', default => 'Rascunho' } }}
+                    </x-filament::badge>
+                </div>
+            @empty
+                <p>Esta escola ainda não importou cursos do catálogo.</p>
+            @endforelse
+            {{ $courses->links() }}
+        </section>
+    @elseif($section === 'history')
+        @include('filament.pages.credit-statement', ['entries' => $entries])
+    @elseif($section === 'invites')
     <section id="school-invites" class="panel scroll-mt-24 space-y-3">
-        <h2>Convites</h2>
-        @if($errors->hasAny(['invite.*','email']))
-            <p role="alert" class="attention">{{ $errors->first() }}</p>
-        @endif
+        <h2>{{ $school ? 'Convidar responsável' : 'Convites para novas escolas' }}</h2>
         @if(!$emailReady)
             <p>Para enviar convites, <a href="{{ \App\Filament\Resources\Schools\SchoolResource::getUrl('integrations', ['record' => $official]) }}">configure o e-mail da escola oficial</a>.</p>
         @elseif($school?->partner_since || (!$school && $options['mode']!=='admin'))
@@ -186,7 +208,7 @@
                 <button class="primary">Enviar convite</button>
             </form>
         @else
-            <p>Selecione acima uma escola com créditos compartilhados ativos para convidar o responsável.</p>
+            <p>Para convidar um responsável, escolha uma <a href="{{ $this::getUrl(['section' => 'schools']) }}">escola parceira</a> com créditos compartilhados ativos.</p>
         @endif
         @foreach($invites as $invite)
             <div class="flex flex-wrap items-center gap-x-4 border-t border-(--admin-border)" wire:key="invite-{{ $invite->id }}">
@@ -196,5 +218,6 @@
             </div>
         @endforeach
     </section>
+    @endif
 </div>
 </x-filament-panels::page>

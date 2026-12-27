@@ -18,6 +18,7 @@ use App\Services\CourseCover;
 use App\Services\CourseFiles;
 use App\Services\LicenseBalance;
 use App\Services\LicensingSettings;
+use App\Services\PartnerCatalog;
 use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
 use App\Services\SchoolStorage;
@@ -235,28 +236,39 @@ class CourseResource extends Resource
     public static function table(Table $table): Table
     {
         $school = app(SchoolContext::class)->current();
-        $canLicense = $school && app(LicensingSettings::class)->producerEnabled($school)
+        $mode = app(SchoolContext::class)->adminMode();
+        $platform = $mode === 'platform';
+        $canLicense = $mode !== 'school' && $school && app(LicensingSettings::class)->producerEnabled($school)
             && app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $school);
+
+        if ($platform) {
+            $table->modifyQueryUsing(fn (Builder $query): Builder => $query->addSelect([
+                'catalog_offer' => app(PartnerCatalog::class)->catalog()->select('id')->whereColumn('source_course_id', 'courses.id')->limit(1),
+            ]));
+        }
 
         return $table->columns([
             TextColumn::make('title')->label('Curso')->searchable(),
-            TextColumn::make('slug')->label('Endereço'),
-            TextColumn::make('licensing')->label('Licenciamento')
+            TextColumn::make('slug')->label('Endereço')->visible(! $platform),
+            TextColumn::make('catalog_offer')->label('Catálogo')->visible($platform)
+                ->state(fn (Course $record): string => $record->catalog_offer ? 'Na vitrine' : 'Fora da vitrine')
+                ->color(fn (Course $record): string => $record->catalog_offer ? 'success' : 'gray')->badge(),
+            TextColumn::make('licensing')->label($platform ? 'Acesso' : 'Licenciamento')
                 ->state(fn (Course $record): ?string => $record->course_licenses_exists
                     ? 'Licenciado · '.app(LicenseBalance::class)->capacity($record).' matrículas'
-                    : ($canLicense ? 'Vitrine e créditos' : null))
+                    : ($canLicense ? ($platform ? 'Licenciamento' : 'Vitrine e créditos') : null))
                 ->url(fn (Course $record): ?string => $canLicense && ! $record->course_licenses_exists
                     ? static::getUrl('licensing', ['record' => $record]) : null)
-                ->visible(fn (): bool => app(LicensingSettings::class)->enabled() || app(SchoolCapabilities::class)->exclusive())
+                ->visible(fn (): bool => $canLicense || ($school && app(SchoolCapabilities::class)->isLicensed($school)))
                 ->badge(),
-            TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => ['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado'][$state])->badge(),
+            TextColumn::make('status')->label($platform ? 'Venda direta' : 'Status')->formatStateUsing(fn (string $state): string => ['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado'][$state])->badge(),
             TextColumn::make('updated_at')->label('Atualizado em')->dateTime('d/m/Y H:i'),
         ])->filters([
             SelectFilter::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado']),
         ])->recordActions([
             EditAction::make(),
             Action::make('preview')->label('Prévia')->icon('heroicon-o-eye')->url(fn (Course $record): string => route('preview.course', $record))->openUrlInNewTab(),
-        ])->emptyStateHeading('Nenhum curso nesta escola')->emptyStateDescription(fn (): string => $school && app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->isLicensed($school) ? 'Escolha um curso do EduFlow para começar.' : 'Selecione uma escola no topo do painel ou crie seu primeiro curso.');
+        ])->emptyStateHeading($platform ? 'Nenhum curso modelo' : 'Nenhum curso nesta escola')->emptyStateDescription($platform ? 'Crie um curso e disponibilize conteúdos para as parceiras.' : fn (): string => $school && app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->isLicensed($school) ? 'Escolha um curso do EduFlow para começar.' : 'Selecione uma escola no topo do painel ou crie seu primeiro curso.');
     }
 
     public static function getRelations(): array
@@ -303,17 +315,32 @@ class CourseResource extends Resource
                 ->activeWhen(fn (): bool => $active === EditCourse::class)
                 ->url(static::getUrl('edit', ['record' => $course])),
         ];
+        $platform = app(SchoolContext::class)->isPlatform();
+        $commercial = [];
         foreach ($relations as $key => $manager) {
-            $items[] = NavigationItem::make($manager::getTitle($course, EditCourse::class))
+            $item = NavigationItem::make($manager::getTitle($course, EditCourse::class))
                 ->icon(self::RELATION_ICONS[$manager])
                 ->activeWhen(fn (): bool => $active === $manager)
                 ->url(static::getUrl('edit', ['record' => $course, 'relation' => $key]));
+            if ($platform && in_array($manager, [PlansRelationManager::class, CertificatesRelationManager::class], true)) {
+                $commercial[] = $item;
+            } else {
+                $items[] = $item;
+            }
+        }
+
+        if ($platform && ! $course->isLicensed() && app(LicensingSettings::class)->producerEnabled($course->school)
+            && app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $course->school)) {
+            $items[] = NavigationItem::make('Licenciamento')->icon(Heroicon::OutlinedBuildingLibrary)
+                ->activeWhen(fn (): bool => $request->route()->getControllerClass() === ManageLicensing::class)
+                ->url(static::getUrl('licensing', ['record' => $course]));
         }
 
         return (new NavigationBuilder)
             ->item(NavigationItem::make('Voltar aos cursos')->icon(Heroicon::OutlinedArrowLeft)->url(static::getUrl()))
             ->group(NavigationGroup::make($course->title)->collapsible(false)->items($items)
-                ->extraSidebarAttributes(['class' => 'course-navigation']));
+                ->extraSidebarAttributes(['class' => 'course-navigation']))
+            ->group('Modelo comercial', $commercial, false);
     }
 
     public static function getNavigationGroup(): ?string
@@ -324,6 +351,16 @@ class CourseResource extends Resource
     public static function getNavigationSort(): ?int
     {
         return app(SchoolContext::class)->current()?->partner_since ? -6 : parent::getNavigationSort();
+    }
+
+    public static function hasTitleCaseModelLabel(): bool
+    {
+        return ! app(SchoolContext::class)->isPlatform() && parent::hasTitleCaseModelLabel();
+    }
+
+    public static function getPluralModelLabel(): string
+    {
+        return app(SchoolContext::class)->isPlatform() ? 'Cursos modelo' : parent::getPluralModelLabel();
     }
 
     public static function getNavigationLabel(): string

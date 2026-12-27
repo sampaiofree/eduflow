@@ -14,6 +14,7 @@ use App\Services\SchoolContext;
 use App\Services\SchoolWallet;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -29,6 +30,9 @@ class PartnerSettings extends Page
     protected static string|\UnitEnum|null $navigationGroup = SchoolResource::SETTINGS_NAVIGATION_GROUP;
 
     protected string $view = 'filament.pages.partner-settings';
+
+    #[Locked]
+    public string $section = 'settings';
 
     public array $options = [];
 
@@ -55,6 +59,11 @@ class PartnerSettings extends Page
     #[Locked]
     public string $command;
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return app(SchoolContext::class)->adminMode() === null && parent::shouldRegisterNavigation();
+    }
+
     public static function canAccess(): bool
     {
         $school = app(SchoolContext::class)->current();
@@ -64,7 +73,25 @@ class PartnerSettings extends Page
 
     public function mount(): void
     {
+        $section = request()->query('section', 'settings');
+        abort_unless(in_array($section, ['settings', 'schools', 'invites', 'history', 'courses'], true), 404);
+        $this->section = $section;
         $this->options = app(PartnerPlatform::class)->options();
+        if (request()->filled('school') && $this->section !== 'settings') {
+            $this->choose(request()->integer('school'));
+        }
+        abort_if(in_array($section, ['history', 'courses'], true) && ! $this->selected, 404);
+    }
+
+    public function getTitle(): string
+    {
+        return match ($this->section) {
+            'schools' => 'Escolas parceiras',
+            'invites' => 'Convites',
+            'history' => 'Extrato de créditos',
+            'courses' => 'Cursos importados',
+            default => 'Cadastro e boas-vindas',
+        };
     }
 
     public function configure(): void
@@ -89,6 +116,9 @@ class PartnerSettings extends Page
         abort_unless(static::canAccess(), 403);
         $this->resetValidation();
         $this->reset('invite', 'quantity', 'reason', 'days', 'restriction', 'offer');
+        if ($this->section === 'settings') {
+            $this->section = 'schools';
+        }
         $this->selected = $id;
         $this->balance = $id ? app(SchoolWallet::class)->balance($id) : null;
         $this->command = (string) Str::uuid();
@@ -146,12 +176,40 @@ class PartnerSettings extends Page
         $schools = School::where('operating_mode', 'licensed')->where('status', 'active')->whereKeyNot($official->id);
         $school = $this->selected ? (clone $schools)->findOrFail($this->selected) : null;
 
-        return [
-            'official' => $official, 'school' => $school, 'schools' => $schools->where('name', 'like', '%'.$this->search.'%')->orderBy('name')->paginate(10),
-            'packages' => app(PartnerPlatform::class)->packages(),
-            'open' => app(PartnerPlatform::class)->registrationAvailable(),
-            'autoConfirm' => app(PartnerPlatform::class)->autoConfirmRegistration(),
-            'invites' => DB::table('partner_registrations')->where('invitation', true)->whereNull('used_at')->whereNull('revoked_at')->latest()->limit(15)->get(['id', 'email', 'school_name']),
+        $data = compact('official', 'school');
+        if ($this->section === 'settings') {
+            $platform = app(PartnerPlatform::class);
+
+            return $data + [
+                'packages' => $platform->packages(),
+                'open' => $platform->registrationAvailable(),
+                'autoConfirm' => $platform->autoConfirmRegistration(),
+            ];
+        }
+
+        if ($this->section === 'invites') {
+            return $data + ['invites' => $school ? [] : DB::table('partner_registrations')->where('invitation', true)
+                ->whereNull('used_at')->whereNull('revoked_at')->latest()->limit(15)->get(['id', 'email', 'school_name'])];
+        }
+
+        if (! $school) {
+            abort_unless($this->section === 'schools', 404);
+
+            return $data + ['schools' => $schools->where('name', 'like', '%'.$this->search.'%')->orderBy('name')->paginate(10)];
+        }
+
+        if ($this->section === 'history') {
+            return $data + ['entries' => DB::table('school_credit_entries')->where('school_id', $school->id)
+                ->latest('id')->paginate(20, ['created_at', 'kind', 'delta', 'details->bonus_credits as bonus_credits'])];
+        }
+
+        if ($this->section === 'courses') {
+            return $data + ['courses' => $school->courses()->where('licensing_import_pending', false)
+                ->whereHas('courseLicenses.schoolLicense', fn (Builder $query): Builder => $query->where('producer_school_id', $official->id)->where('licensee_school_id', $school->id))
+                ->orderBy('title')->paginate(15, ['id', 'title', 'status'])];
+        }
+
+        return $data + [
             'lots' => DB::table('school_credit_lots')->where('school_id', $this->selected)->whereNull('reversed_at')->latest('id')->limit(20)->get(),
             'offers' => LicensingOffer::where('producer_school_id', $official->id)->pluck('headline', 'id'),
             'failures' => Enrollment::where('school_id', $this->selected)->where('delivery->email->status', 'failed')->count(),

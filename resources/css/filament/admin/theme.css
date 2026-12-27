@@ -74,6 +74,24 @@
         }
     }
 
+    .fi-body .admin-view-switch button:focus-visible {
+        @apply outline-2 outline-offset-2 outline-primary-600 dark:outline-primary-300;
+    }
+
+    @media (max-width: 39.999rem) {
+        .fi-body .fi-topbar:has(.admin-view-switch) {
+            @apply px-2;
+
+            & .fi-topbar-end {
+                @apply gap-x-1.5;
+            }
+
+            & :is(.fi-topbar-open-sidebar-btn, .fi-topbar-close-sidebar-btn) {
+                @apply me-1!;
+            }
+        }
+    }
+
     .fi-body .admin-school-context {
         @apply me-auto w-full max-w-80;
 

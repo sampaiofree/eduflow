@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Concerns\ReportsDomainErrors;
+use App\Filament\Pages\GlobalCreditSales;
 use App\Filament\Pages\PartnerSettings;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Schools\SchoolResource;
@@ -67,7 +68,7 @@ class ManageLicensing extends Page
                 TextInput::make('headline')->label('Título')->required()->maxLength(255),
                 Textarea::make('summary')->label('Resumo')->maxLength(5000),
             ]),
-            Section::make('Regras de cancelamento dos pacotes deste curso')->collapsed()->schema([
+            Section::make('Pacotes específicos deste curso · Cancelamento')->collapsed()->schema([
                 Toggle::make('recovery_policy.enabled')->label('Recuperar crédito no cancelamento'),
                 TextInput::make('recovery_policy.days')->label('Prazo em dias')->integer()->minValue(0)->maxValue(365)->required(),
                 TextInput::make('recovery_policy.limit')->label('Recuperações por crédito')->integer()->minValue(0)->maxValue(10)->required(),
@@ -89,7 +90,7 @@ class ManageLicensing extends Page
     protected function getViewData(): array
     {
         $offer = $this->offer();
-        $packages = $offer?->packages()->with('offer.producer')->orderByDesc('enabled')->orderByDesc('id')->get() ?? collect();
+        $packages = $offer?->packages()->where('global_credits', false)->with('offer.producer')->orderByDesc('enabled')->orderByDesc('id')->get() ?? collect();
         $writer = app(LicensingOfferWriter::class);
 
         return [
@@ -98,7 +99,8 @@ class ManageLicensing extends Page
             'packages' => $packages,
             'needsPayment' => $packages->filter(fn (LicensingPackage $package): bool => $package->enabled && ! $package->is_free && ! $writer->paidReady($package))->keyBy('id'),
             'hasContent' => $offer && app(PartnerCatalog::class)->items()->where('i.offer_id', $offer->id)->exists(),
-            'settingsUrl' => PartnerSettings::canAccess() ? PartnerSettings::getUrl() : null,
+            'settingsUrl' => PartnerSettings::canAccess() ? PartnerSettings::getUrl(['section' => 'schools']) : null,
+            'globalUrl' => GlobalCreditSales::canAccess() ? GlobalCreditSales::getUrl() : null,
         ];
     }
 

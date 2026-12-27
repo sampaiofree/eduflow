@@ -41,6 +41,11 @@ class Licensees extends Page
     #[Locked]
     public ?int $selectedLicenseId = null;
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return app(SchoolContext::class)->adminMode() === null && parent::shouldRegisterNavigation();
+    }
+
     public static function canAccess(): bool
     {
         $school = app(SchoolContext::class)->current();

@@ -16,6 +16,7 @@ use App\Services\LicensingContext;
 use App\Services\LicensingSettings;
 use App\Services\PartnerCatalog;
 use App\Services\SchoolCapabilities;
+use App\Services\SchoolContext;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -109,6 +110,8 @@ class EditCourse extends EditRecord
 
     protected function getHeaderActions(): array
     {
+        $mode = app(SchoolContext::class)->adminMode();
+
         return [
             LeadResource::enrollAction($this->record)->visible(fn (): bool => $this->record->isLicensed() && $this->record->status === 'published' && app(LicensingSettings::class)->enabled()),
             Action::make('createManualPlan')->label('Criar plano')->visible(fn (): bool => $this->record->isLicensed() && ! $this->record->plans()->exists())
@@ -132,16 +135,16 @@ class EditCourse extends EditRecord
                     });
                     Notification::make()->title('Plano manual criado')->success()->send();
                 }),
-            Action::make('licensing')->label('Vitrine e créditos')->visible(fn (): bool => app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $this->record->school) && app(LicensingSettings::class)->producerEnabled($this->record->school) && ! $this->record->isLicensed() && app(LicensingContext::class)->allows(auth()->user(), $this->record->school_id))->url(fn (): string => CourseResource::getUrl('licensing', ['record' => $this->record])),
+            Action::make('licensing')->label($mode === 'platform' ? 'Licenciamento' : 'Vitrine e créditos')->visible(fn (): bool => $mode !== 'school' && app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $this->record->school) && app(LicensingSettings::class)->producerEnabled($this->record->school) && ! $this->record->isLicensed() && app(LicensingContext::class)->allows(auth()->user(), $this->record->school_id))->url(fn (): string => CourseResource::getUrl('licensing', ['record' => $this->record])),
             Action::make('preview')->label('Prévia')->color('gray')->outlined()->url(fn (): string => route('preview.course', $this->record))->openUrlInNewTab(),
             Action::make('copyPublicLink')->label('Copiar link público')
                 ->color('gray')->outlined()
-                ->visible(fn (): bool => $this->record->status === 'published')
+                ->visible(fn (): bool => $mode !== 'platform' && $this->record->status === 'published')
                 ->fillForm(fn (): array => ['url' => route('public.course', [$this->record->school->slug, $this->record->slug])])
                 ->schema([TextInput::make('url')->label('Link público')->readOnly()->copyable()])
                 ->modalSubmitAction(false)->modalCancelActionLabel('Fechar'),
-            Action::make('public')->label('Abrir página')->color('gray')->outlined()->url(fn (): string => route('public.course', ['school' => $this->record->school->slug, 'course' => $this->record->slug, 'tab' => 'estudar']))->openUrlInNewTab()->visible(fn (): bool => $this->record->status === 'published'),
-            Action::make('publish')->label('Publicar para alunos')->color('primary')->requiresConfirmation()->visible(fn (): bool => $this->record->status !== 'published')->action(function (): void {
+            Action::make('public')->label('Abrir página')->color('gray')->outlined()->url(fn (): string => route('public.course', ['school' => $this->record->school->slug, 'course' => $this->record->slug, 'tab' => 'estudar']))->openUrlInNewTab()->visible(fn (): bool => $mode !== 'platform' && $this->record->status === 'published'),
+            Action::make('publish')->label('Publicar para alunos')->color('primary')->requiresConfirmation()->visible(fn (): bool => $mode !== 'platform' && $this->record->status !== 'published')->action(function (): void {
                 app(CoursePublishing::class)->publish($this->record);
                 $this->record->refresh();
                 $this->refreshFormData(['status']);
@@ -150,7 +153,7 @@ class EditCourse extends EditRecord
                     Notification::make()->title('O curso não possui planos ativos')->warning()->send();
                 }
             }),
-            Action::make('unpublish')->label('Despublicar')->color('gray')->outlined()->requiresConfirmation()->visible(fn (): bool => $this->record->status === 'published')->action(function (): void {
+            Action::make('unpublish')->label('Despublicar')->color('gray')->outlined()->requiresConfirmation()->visible(fn (): bool => $mode !== 'platform' && $this->record->status === 'published')->action(function (): void {
                 app(CoursePublishing::class)->changeStatus($this->record, 'draft');
                 $this->refreshFormData(['status']);
             }),

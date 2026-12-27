@@ -39,6 +39,11 @@ class GlobalCreditSales extends Page
 
     private const string PRICE_FORMAT = 'regex:/^[0-9]{1,7}(?:[.,][0-9]{1,2})?$/D';
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return app(SchoolContext::class)->adminMode() === null && parent::shouldRegisterNavigation();
+    }
+
     public static function canAccess(): bool
     {
         $school = app(SchoolContext::class)->current();

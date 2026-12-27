@@ -4,7 +4,7 @@
         <div class="flex flex-wrap items-center gap-3">
             <x-filament::button type="submit" :color="$offer ? 'gray' : 'primary'" wire:loading.attr="disabled">Salvar configuração</x-filament::button>
             @unless($offer)
-                <p class="text-sm text-(--admin-muted)">Salve para liberar a vitrine e o cadastro de pacotes.</p>
+                <p class="text-sm text-(--admin-muted)">Salve a seleção para liberar a opção Disponibilizar para escolas.</p>
             @endunless
         </div>
     </form>
@@ -35,6 +35,18 @@
             </x-filament::section>
         @endif
 
+        @if ($globalUrl)
+            <x-filament::section heading="Créditos globais">
+                <p class="text-sm">Os pacotes globais valem para todos os cursos. As parceiras podem importar conteúdos mesmo sem saldo.</p>
+                <div class="mt-3 flex flex-wrap gap-4">
+                    <x-filament::link :href="$globalUrl">Gerenciar pacotes de créditos</x-filament::link>
+                    <x-filament::link :href="$settingsUrl">Ajustar créditos de uma parceira</x-filament::link>
+                </div>
+            </x-filament::section>
+        @endif
+
+        <details class="space-y-4" @if(!$globalUrl || $packages->isNotEmpty() || $offer->enabled) open @endif>
+            <summary class="cursor-pointer py-2 text-sm font-semibold">Pacotes específicos deste curso e página de venda</summary>
         <x-filament::section heading="Pacotes de créditos">
             <div class="space-y-4">
                 <p class="text-sm">Ofereça créditos gratuitos ou pagos na página deste curso.</p>
@@ -55,11 +67,6 @@
                     </div>
                 @endforeach
                 {{ $this->packageAction }}
-                @if($settingsUrl)
-                    <p class="text-sm">Para conceder créditos a uma escola ou configurar as boas-vindas, acesse
-                        <x-filament::link :href="$settingsUrl">Cadastro de escolas</x-filament::link>.
-                    </p>
-                @endif
             </div>
         </x-filament::section>
 
@@ -83,5 +90,6 @@
                 </div>
             </div>
         </x-filament::section>
+        </details>
     @endif
 </x-filament-panels::page>

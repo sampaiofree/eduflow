@@ -8,6 +8,7 @@ use App\Filament\Resources\Users\Pages\ListUsers;
 use App\Models\School;
 use App\Models\User;
 use App\Services\SchoolCapabilities;
+use App\Services\SchoolContext;
 use BackedEnum;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -33,6 +34,16 @@ class UserResource extends Resource
     protected static ?string $pluralModelLabel = 'Administradores';
 
     protected static ?string $recordTitleAttribute = 'name';
+
+    public static function canGloballySearch(): bool
+    {
+        return ! in_array(app(SchoolContext::class)->adminMode(), ['school', 'support'], true) && parent::canGloballySearch();
+    }
+
+    public static function shouldRegisterNavigation(): bool
+    {
+        return app(SchoolContext::class)->adminMode() === null && parent::shouldRegisterNavigation();
+    }
 
     public static function form(Schema $schema): Schema
     {

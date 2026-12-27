@@ -25,12 +25,53 @@ class SchoolContext
 
     public function current(?User $user = null): ?School
     {
-        $schools = $this->available($user ?? auth()->user());
+        $user ??= auth()->user();
+        if ($user?->is_superadmin && $user->status === 'active') {
+            $id = session('school_context_id') ?? app(SchoolCapabilities::class)->officialSchoolId();
+            if ($id !== null) {
+                return School::find($id);
+            }
+        }
+
+        $schools = $this->available($user);
         if ($schools->count() === 1) {
             return $schools->first();
         }
 
         return $schools->firstWhere('id', session('school_context_id'));
+    }
+
+    public function adminMode(): ?string
+    {
+        $user = auth()->user();
+        if (! $user?->is_superadmin || $user->status !== 'active') {
+            return null;
+        }
+
+        $officialId = app(SchoolCapabilities::class)->officialSchoolId();
+        if ($officialId === null) {
+            return null;
+        }
+
+        if ((int) session('school_context_id', $officialId) !== $officialId) {
+            return 'support';
+        }
+
+        return session('admin_mode') === 'school' ? 'school' : 'platform';
+    }
+
+    public function isPlatform(): bool
+    {
+        return $this->adminMode() === 'platform';
+    }
+
+    public function switchMode(string $mode, School $school): void
+    {
+        abort_unless($this->adminMode() !== null && in_array($mode, ['school', 'platform', 'support'], true), 403);
+        $official = app(SchoolCapabilities::class)->isOfficial($school);
+        abort_unless($mode === 'support' ? ! $official : $official, 403);
+
+        session(['school_context_id' => $school->id, 'admin_mode' => $mode]);
     }
 
     public function currentPartner(): ?School

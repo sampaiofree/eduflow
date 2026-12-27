@@ -2,10 +2,11 @@
 
 namespace App\Providers\Filament;
 
-use App\Filament\Resources\Courses\CourseResource;
+use App\Filament\AdminNavigation;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Http\Middleware\EnsureAdministratorIsActive;
 use App\Services\PartnerPlatform;
+use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
 use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
@@ -18,6 +19,7 @@ use Filament\PanelProvider;
 use Filament\Support\Enums\Width;
 use Filament\View\PanelsRenderHook;
 use Filament\Widgets\AccountWidget;
+use Illuminate\Contracts\View\View;
 use Illuminate\Cookie\Middleware\AddQueuedCookiesToResponse;
 use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
@@ -43,7 +45,7 @@ class AdminPanelProvider extends PanelProvider
             ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER, fn () => view('filament.partner-login', ['open' => app(PartnerPlatform::class)->registrationAvailable()]))
             ->brandName('EduFlow')
             ->profile()
-            ->navigation(CourseResource::courseNavigation(...))
+            ->navigation(AdminNavigation::build(...))
             ->navigationGroups([
                 NavigationGroup::make(SchoolResource::SCHOOL_NAVIGATION_GROUP)
                     ->collapsible(false)
@@ -57,7 +59,17 @@ class AdminPanelProvider extends PanelProvider
                     ]),
             ])
             ->databaseTransactions()
-            ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, fn () => view('filament.school-context', ['schools' => app(SchoolContext::class)->available(auth()->user()), 'currentSchool' => app(SchoolContext::class)->current()]))
+            ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, function (): View {
+                $context = app(SchoolContext::class);
+                $mode = $context->adminMode();
+
+                return view('filament.school-context', [
+                    'mode' => $mode,
+                    'officialId' => app(SchoolCapabilities::class)->officialSchoolId(),
+                    'schools' => $mode ? null : $context->available(auth()->user()),
+                    'currentSchool' => $context->current(),
+                ]);
+            })
             ->colors([
                 'primary' => '#004DDA',
             ])

@@ -59,6 +59,11 @@ class SchoolResource extends Resource
 
     protected static ?string $recordTitleAttribute = 'name';
 
+    public static function canGloballySearch(): bool
+    {
+        return ! in_array(app(SchoolContext::class)->adminMode(), ['school', 'support'], true) && parent::canGloballySearch();
+    }
+
     public static function partnerSchoolNavigationGroup(): ?string
     {
         return once(fn (): ?string => app(SchoolContext::class)->current()?->partner_since ? self::SCHOOL_NAVIGATION_GROUP : null);
@@ -84,7 +89,7 @@ class SchoolResource extends Resource
         }
 
         return [
-            ...($school->partner_since && ! auth()->user()->is_superadmin ? [] : $items),
+            ...($school->partner_since || app(SchoolContext::class)->adminMode() !== null ? [] : $items),
             NavigationItem::make('Dados da escola')
                 ->icon(Heroicon::OutlinedBuildingLibrary)
                 ->group(self::SETTINGS_NAVIGATION_GROUP)
@@ -198,7 +203,19 @@ class SchoolResource extends Resource
 
     public static function table(Table $table): Table
     {
-        return $table->columns([TextColumn::make('name')->label('Nome')->searchable(), TextColumn::make('slug'), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativa' : 'Inativa')->badge()])->recordActions([EditAction::make()]);
+        $officialId = app(SchoolContext::class)->isPlatform() ? app(SchoolContext::class)->current()?->id : null;
+
+        return $table->columns([TextColumn::make('name')->label('Nome')->searchable(), TextColumn::make('slug'), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativa' : 'Inativa')->badge()])->recordActions([
+            EditAction::make(),
+            Action::make('support')->label('Entrar em suporte')->icon(Heroicon::OutlinedLifebuoy)
+                ->visible(fn (School $record): bool => $officialId !== null && $record->id !== $officialId)
+                ->action(function (School $record): void {
+                    $context = app(SchoolContext::class);
+                    abort_unless($context->isPlatform(), 403);
+                    $context->switchMode('support', $record);
+                    redirect()->route('filament.admin.pages.dashboard');
+                }),
+        ]);
     }
 
     public static function getPages(): array

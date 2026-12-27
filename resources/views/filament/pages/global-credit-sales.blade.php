@@ -15,7 +15,7 @@
         </section>
 
         <div class="grid items-start gap-5 xl:grid-cols-[3fr_2fr]">
-            <form id="pacote" class="panel space-y-4" wire:submit="save">
+            <form id="pacote" class="panel scroll-mt-24 space-y-4" wire:submit="save">
                 <h2>{{ $draft ? 'Editar rascunho' : 'Criar pacote' }}</h2>
                 <small>Prepare o pacote agora e vincule o checkout quando a oferta estiver pronta na Kavoo.</small>
                 <div class="grid gap-3 sm:grid-cols-2">
@@ -126,7 +126,7 @@
                 </div>
             @endforeach
             @if(!$drafts && $packages->isEmpty())<small>Crie seu primeiro pacote no formulário acima. Somente os pacotes publicados aparecem na página.</small>@endif
-            <small>Pacotes de licenciamento já selecionados em <a href="{{ \App\Filament\Pages\PartnerSettings::getUrl() }}">Cadastro de escolas</a> também aparecem na página.</small>
+            <small>Pacotes de licenciamento já selecionados em <a href="{{ \App\Filament\Pages\PartnerSettings::getUrl() }}">Cadastro e boas-vindas</a> também aparecem na página.</small>
         </section>
     </div>
 </x-filament-panels::page>

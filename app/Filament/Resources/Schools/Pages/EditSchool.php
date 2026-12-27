@@ -8,6 +8,7 @@ use App\Models\School;
 use App\Services\CourseFiles;
 use App\Services\FaqImport;
 use App\Services\LicensingSettings;
+use App\Services\SchoolContext;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\Toggle;
@@ -44,7 +45,7 @@ class EditSchool extends EditRecord
     {
         return [
             Action::make('licensingProducer')->label('Licenciamento piloto')
-                ->visible(fn (): bool => Gate::allows('manageLicensingProducer', $this->getRecord()))
+                ->visible(fn (): bool => app(SchoolContext::class)->adminMode() !== 'school' && Gate::allows('manageLicensingProducer', $this->getRecord()))
                 ->fillForm(fn (): array => ['enabled' => $this->getRecord()->licensing_producer_enabled])
                 ->schema([
                     Toggle::make('enabled')->label('Habilitar escola como produtora')
