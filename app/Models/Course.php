@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\CourseCover;
 use App\Services\CourseFiles;
 use App\Services\VideoUrl;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -17,7 +18,7 @@ use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 #[Fillable([
-    'school_id', 'title', 'certificate_title', 'slug', 'description', 'cover_path', 'meta_pixel_id', 'requires_commercial_review', 'capture_enabled', 'offers_visibility', 'conversion_texts', 'meta_access_token',
+    'school_id', 'title', 'certificate_title', 'slug', 'description', 'cover_path', 'cover_design', 'meta_pixel_id', 'requires_commercial_review', 'capture_enabled', 'offers_visibility', 'conversion_texts', 'meta_access_token',
     'status', 'bar_plan_id', 'bar_headline', 'bar_button_text', 'recommended_plan_id', 'default_home_variant',
     'plans_layout', 'default_plan_variant', 'plan_page_title', 'plan_page_description',
     'certificate_page_title', 'certificate_page_description', 'presentation_enabled', 'presentation_style',
@@ -42,17 +43,41 @@ class Course extends Model
     public const PLAN_VARIANTS = ['completos' => 'Completos', 'compactos' => 'Compactos'];
 
     public const array CONVERSION_TEXTS = [
-        'title' => 'Amplie seu acesso',
-        'description' => 'Informe seus dados para liberar materiais adicionais. Os planos pagos são opcionais.',
+        'register' => 'Fazer cadastro grátis',
+        'plans' => 'Ver planos e preços',
+        'title' => 'Cadastro gratuito',
+        'description' => 'Preencha os dois campos para começar a estudar. A compra de um plano é opcional.',
         'bar_headline' => '',
         'bar' => 'Liberar materiais',
         'submit' => 'Liberar acesso',
         'locked' => 'Disponível após cadastro',
         'unlocked' => 'Liberado pelo cadastro',
-        'success' => 'Cadastro concluído. Seus materiais estão disponíveis.',
+        'success' => 'Seu acesso está liberado. Escolha como continuar.',
         'available' => 'Disponível',
         'paid' => 'Disponível nos planos',
-        'certificate' => 'Quero meu certificado',
+        'certificate' => 'Ver plano',
+    ];
+
+    public const array RECOMMENDED_SALES_TEXTS = [
+        'conversion_texts' => [
+            ...self::CONVERSION_TEXTS,
+            'title' => 'Faça seu cadastro grátis',
+            'description' => 'Informe seu nome e WhatsApp para continuar. A compra de um plano é opcional.',
+            'bar_headline' => 'Comece grátis',
+            'bar' => 'Cadastrar grátis',
+            'submit' => 'Concluir cadastro grátis',
+            'locked' => 'Cadastre-se para acessar',
+            'unlocked' => 'Acesso liberado',
+            'success' => 'Tudo pronto! Escolha como continuar.',
+            'available' => 'Acesse agora',
+        ],
+        'bar_headline' => 'Escolha seu plano',
+        'bar_button_text' => 'Ver planos',
+        'learning_title' => 'O que você vai aprender',
+        'plan_page_title' => 'Escolha o plano para você',
+        'plan_page_description' => null,
+        'certificate_page_title' => 'Escolha o seu certificado',
+        'certificate_page_description' => 'Conheça as certificações incluídas nos planos.',
     ];
 
     public function conversionText(string $key): string
@@ -66,9 +91,34 @@ class Course extends Model
 
     protected function casts(): array
     {
-        return ['requires_commercial_review' => 'boolean', 'cover_variants' => 'array', 'capture_enabled' => 'boolean', 'conversion_texts' => 'array', 'meta_access_token' => 'encrypted',
+        return ['requires_commercial_review' => 'boolean', 'cover_variants' => 'array', 'cover_design' => 'array', 'capture_enabled' => 'boolean', 'conversion_texts' => 'array', 'meta_access_token' => 'encrypted',
             'presentation_enabled' => 'boolean', 'registration_required' => 'boolean', 'presentation_show_plans' => 'boolean',
             'presentation_benefits' => 'array', 'presentation_testimonials' => 'array', 'commercial_bar_enabled' => 'boolean', 'first_enrolled_at' => 'immutable_datetime', 'first_published_at' => 'immutable_datetime', 'licensing_import_pending' => 'boolean'];
+    }
+
+    /** @return array{version: int, palette: string, icon: string, category?: ?string}|null */
+    public function coverDesign(): ?array
+    {
+        return $this->cover_design ?? ($this->cover_path ? null : CourseCover::DEFAULT_DESIGN);
+    }
+
+    #[Scope]
+    protected function withCoverCounts(Builder $query, ?Lead $student = null): void
+    {
+        $visible = static function (Builder $contents) use ($student): void {
+            $contents->where('status', 'published');
+            if ($student) {
+                $contents->where(fn (Builder $items) => $items->whereIn('access_level', ['public', 'registered'])
+                    ->orWhereHas('plans.enrollments', fn (Builder $enrollments) => $enrollments
+                        ->where('lead_id', $student->id)->where('school_id', $student->school_id)
+                        ->whereColumn('enrollments.course_id', 'contents.course_id')->where('status', 'active')));
+            }
+        };
+
+        $query->withCount([
+            'contents as cover_lessons' => fn (Builder $contents) => $contents->where('type', 'video')->where($visible),
+            'modules as cover_modules' => fn (Builder $modules) => $modules->whereHas('contents', $visible),
+        ]);
     }
 
     #[Scope]
@@ -85,7 +135,8 @@ class Course extends Model
                     $course->$key = trim($course->$key) === '' ? null : trim($course->$key);
                 }
             }
-            Validator::make(array_replace($course->getAttributes(), $course->only(['conversion_texts', 'presentation_benefits', 'presentation_testimonials'])), [
+            Validator::make(array_replace($course->getAttributes(), $course->only(['conversion_texts', 'presentation_benefits', 'presentation_testimonials', 'cover_design'])), [
+                ...CourseCover::rules(),
                 'school_id' => ['required', Rule::exists('schools', 'id')], 'title' => 'required|string|max:255', 'certificate_title' => 'nullable|string|max:255',
                 'slug' => ['required', 'max:150', Rule::notIn($course->isDirty('slug') ? ['login', 'logout', 'alterar-senha', 'esqueci-minha-senha', 'redefinir-senha', 'meus-cursos', 'marca-escola'] : []), 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses')->where('school_id', $course->school_id)->ignore($course->id)],
                 'status' => 'required|in:draft,published,archived', 'meta_pixel_id' => 'nullable|regex:/^[0-9]{5,25}$/',
@@ -160,7 +211,7 @@ class Course extends Model
     public function planPageIntroduction(): array
     {
         return [
-            'title' => $this->plan_page_title ?? 'Escolha o plano para você',
+            'title' => $this->plan_page_title ?? self::RECOMMENDED_SALES_TEXTS['plan_page_title'],
             'description' => $this->plan_page_description ?? $this->school->plan_purchase_notice ?? $this->school->defaultPlanPurchaseNotice(),
         ];
     }
@@ -169,8 +220,8 @@ class Course extends Model
     public function certificatePageIntroduction(): array
     {
         return [
-            'title' => $this->certificate_page_title ?? 'Escolha o seu certificado',
-            'description' => $this->certificate_page_description ?? 'Conheça as certificações incluídas nos planos.',
+            'title' => $this->certificate_page_title ?? self::RECOMMENDED_SALES_TEXTS['certificate_page_title'],
+            'description' => $this->certificate_page_description ?? self::RECOMMENDED_SALES_TEXTS['certificate_page_description'],
         ];
     }
 

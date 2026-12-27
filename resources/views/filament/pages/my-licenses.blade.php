@@ -1,4 +1,15 @@
 <x-filament-panels::page>
+    @if($school->partner_since)
+        <x-filament::section heading="Selecionar conteúdos ou montar um combo">
+            @foreach($licenses as $license)
+                <div class="flex flex-wrap items-center justify-between gap-3 py-3">
+                    <strong>{{ $license->offer->headline }}</strong>
+                    {{ ($this->importAction)(['id' => $license->id]) }}
+                </div>
+            @endforeach
+            {{ $licenses->links() }}
+        </x-filament::section>
+    @else
     <div class="grid gap-4" wire:poll.10s>
         @if($catalog)
             <x-filament::section :heading="$licenses->isEmpty() ? 'Escolha um curso do EduFlow para começar' : 'Cursos disponíveis'">
@@ -63,4 +74,5 @@
             </x-filament::section>
         @endif
     </div>
+    @endif
 </x-filament-panels::page>

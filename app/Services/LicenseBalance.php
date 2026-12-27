@@ -53,6 +53,12 @@ class LicenseBalance
     {
         $licenses = SchoolLicense::where('licensee_school_id', $course->school_id)->whereIn('id', $course->courseLicenses()->select('school_license_id'))->get();
 
+        if ($course->school->partner_since) {
+            $wallet = app(SchoolWallet::class);
+
+            return $licenses->isEmpty() || $wallet->blocked($licenses->load('offer')) ? 0 : intdiv(max(0, $wallet->balance($course->school_id)), $licenses->count());
+        }
+
         return $licenses->isEmpty() ? null : $licenses->map(fn (SchoolLicense $license): int => $this->available($license))->min();
     }
 }

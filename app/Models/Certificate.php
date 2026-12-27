@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\CertificateTemplateResolver;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -27,6 +28,13 @@ class Certificate extends CourseRecord
     public function modelImages(): array
     {
         return $this->model_images ?? ($this->model_image_path ? [['path' => $this->model_image_path, 'label' => null]] : []);
+    }
+
+    public function reviewRevision(): string
+    {
+        $template = app(CertificateTemplateResolver::class)->resolve($this);
+
+        return hash('sha256', json_encode([$template->revision(), $this->school->name, $this->course->title, $this->only(['title', 'hours', 'requirements', 'description', 'curriculum_text', 'model_images'])], JSON_THROW_ON_ERROR));
     }
 
     public function issuedCertificates(): HasMany

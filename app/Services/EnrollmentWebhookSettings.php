@@ -112,10 +112,14 @@ class EnrollmentWebhookSettings
     {
         $this->authorize($webhook->school);
 
+        if ($webhook->provider === 'kavoo' && ! app(KavooEnrollment::class)->ready($webhook)) {
+            return false;
+        }
+
         return (! app()->isProduction() || str_starts_with((string) config('app.url'), 'https://'))
             && $webhook->mapping_validated_at !== null && $webhook->mapping !== null && filled($webhook->key_hash)
             && array_all(array_keys(EnrollmentWebhookPayload::fields($webhook->identification_strategy)), fn (string $field): bool => ! empty($webhook->mapping[$field]))
-            && PaymentOfferMapping::where('school_id', $webhook->school_id)
+            && PaymentOfferMapping::where('school_id', $webhook->school_id)->where('connection_id', $webhook->provider === 'kavoo' ? $webhook->id : null)
                 ->when($webhook->identification_strategy === 'product_offer', fn ($query) => $query->whereNotNull('external_product_id'), fn ($query) => $query->whereNull('external_product_id'))
                 ->where(function ($query) use ($webhook): void {
                     $query->whereHas('plan', fn ($plan) => $plan->where('school_id', $webhook->school_id)->where('status', 'active')->whereHas('course', fn ($course) => $course->where('school_id', $webhook->school_id)->publiclyVisible()));
@@ -155,6 +159,10 @@ class EnrollmentWebhookSettings
                 throw ValidationException::withMessages(['testing' => 'Desative explicitamente o webhook antes de receber um evento de teste. Compras recebidas durante o teste exigem reconciliação manual.']);
             }
             Cache::forget($this->sampleKey($current, 'received'));
+            Cache::forget($this->sampleKey($current, 'kavoo'));
+            if ($current->provider === 'kavoo') {
+                $current->mapping_validated_at = null;
+            }
             $current->forceFill(['testing_until' => now()->addMinutes(15)])->save();
         });
     }
@@ -173,6 +181,10 @@ class EnrollmentWebhookSettings
             $current->forceFill(['enabled' => false, 'testing_until' => null])->save();
             $current->delete();
             Cache::forget($this->sampleKey($current, 'received'));
+            Cache::forget($this->sampleKey($current, 'kavoo'));
+            if ($current->provider === 'kavoo') {
+                $current->mapping_validated_at = null;
+            }
         });
     }
 

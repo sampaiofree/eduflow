@@ -46,7 +46,7 @@ class CertificateIssuer
 
         abort_if($this->record($lead, $course, $certificate)?->status === 'disabled', 409);
         $enrollment = $this->reference($lead, $course, $certificate) ?? abort(404);
-        if (! $this->configured($certificate) || ! $this->storage->settings($course->school_id)) {
+        if (! $this->configured($certificate) || ! $this->storage->brand($course->school_id)) {
             throw ValidationException::withMessages(['certificate' => 'A emissão deste certificado está temporariamente indisponível.']);
         }
 
@@ -77,7 +77,7 @@ class CertificateIssuer
 
     public function configured(Certificate $certificate): bool
     {
-        return $certificate->issue_enabled && $this->templates->ready($this->templates->resolve($certificate));
+        return $certificate->issue_enabled && ($certificate->partner_review === null || $certificate->partner_review === $certificate->reviewRevision()) && $this->templates->ready($this->templates->resolve($certificate));
     }
 
     public function hasAcquiredRight(Course $course, Certificate $certificate): bool
@@ -154,7 +154,7 @@ class CertificateIssuer
                 ]);
                 $this->templates->validate($state['template']);
 
-                return $state + ['course' => $currentCourse, 'settings' => $this->storage->requireSettings($currentCourse->school_id)];
+                return $state + ['course' => $currentCourse, 'settings' => $this->storage->requireBrand($currentCourse->school_id)];
             });
             if ($state['record']->status === 'issued') {
                 return $state['record'];
@@ -181,7 +181,7 @@ class CertificateIssuer
                 }
                 $current = $this->conference($currentLead, $currentCourse, $currentCertificate);
                 $this->assertRevision($current['revision'], $revision);
-                if ($this->storage->settings($currentCourse->school_id)?->version !== $state['settings']->version) {
+                if ($this->storage->brand($currentCourse->school_id)?->version !== $state['settings']->version) {
                     throw ValidationException::withMessages(['certificate' => 'O armazenamento foi alterado. Confira os dados e tente novamente.']);
                 }
 

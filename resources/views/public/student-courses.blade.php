@@ -28,8 +28,10 @@
                         <li class="min-w-0">
                             <a class="student-course-card group" aria-label="Estudar agora: {{ $course->title }}" href="{{ route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug]) }}">
                                 <div class="student-course-cover" x-data="{ failed: false }">
-                                    <div class="student-cover-fallback" aria-hidden="true"><i data-lucide="book-open" class="size-10"></i><span>{{ $course->title }}</span></div>
-                                    @if($course->cover_path)
+                                    @if($course->coverDesign())
+                                        @include('public.cover-design', ['design' => $course->coverDesign(), 'coverTitle' => $course->title, 'coverSummary' => \App\Services\CourseCover::summary($course->cover_lessons, $course->cover_modules)])
+                                    @else
+                                        <div class="student-cover-fallback" aria-hidden="true"><i data-lucide="book-open" class="size-10"></i><span>{{ $course->title }}</span></div>
                                         <img class="absolute inset-0 size-full object-cover" src="{{ route('public.asset', ['school' => $school->slug, 'course' => $course->slug, 'kind' => 'cover', 'id' => 0]) }}" alt="" loading="lazy" x-show="!failed" x-on:error="failed = true">
                                     @endif
                                 </div>

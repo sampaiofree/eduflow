@@ -4,6 +4,7 @@ use App\Filament\Resources\Courses\Pages\CreateCourse;
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\Pages\ImportContents;
 use App\Filament\Resources\Courses\RelationManagers\CertificatesRelationManager;
+use App\Filament\Resources\Courses\RelationManagers\PdfsRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\VideosRelationManager;
 use App\Models\Certificate;
@@ -33,6 +34,33 @@ test('an administrator can only see and select authorized schools', function ():
     $this->get('/admin/schools')->assertOk()->assertSee($school->name)->assertDontSee($other->name);
     $this->post(route('admin.context'), ['school_id' => $other->id])->assertNotFound();
     $this->post(route('admin.context'), ['school_id' => $school->id])->assertRedirect('/admin/courses');
+});
+
+test('the top bar shows a single authorized school as plain text', function (): void {
+    $school = School::factory()->create(['name' => 'Escola Horizonte']);
+    School::factory()->create();
+    $user = User::factory()->hasAttached($school)->create();
+
+    $response = $this->actingAs($user)->get('/admin')->assertOk();
+
+    $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
+    expect($document->querySelector('#school-context'))->toBeNull();
+    expect(trim($document->querySelector('.admin-school-context')->textContent))->toBe($school->name);
+});
+
+test('the top bar offers only authorized schools and reflects a switch', function (): void {
+    [$first, $second] = School::factory()->count(2)->create();
+    School::factory()->create();
+    $user = User::factory()->hasAttached([$first, $second])->create();
+
+    $this->actingAs($user)->post(route('admin.context'), ['school_id' => $second->id])->assertRedirect('/admin/courses');
+    $response = $this->get('/admin')->assertOk();
+
+    $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
+    $selector = $document->querySelector('#school-context');
+    expect($selector->querySelectorAll('option[value]:not([value=""])')->length)->toBe(2);
+    expect($selector->querySelector('option[value="'.$first->id.'"]')->textContent)->toBe($first->name);
+    expect($selector->querySelector('option[selected]')->textContent)->toBe($second->name);
 });
 
 test('school settings appear once in the sidebar for the selected school', function (string $page): void {
@@ -90,6 +118,72 @@ test('the dashboard and editor render their operational controls', function (): 
         ->assertSee('Duplicar')
         ->assertSeeInOrder(['Dados do curso', 'Apostilas', 'Videoaulas', 'Certificados', 'Planos', 'Nome do curso']);
 });
+test('the course sidebar replaces school navigation and links to the current course sections', function (): void {
+    $course = Course::factory()->create();
+    $user = User::factory()->hasAttached($course->school)->create();
+    $editor = route('filament.admin.resources.courses.edit', $course);
+
+    $response = $this->actingAs($user)->get($editor)->assertOk();
+
+    $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
+    $sidebar = $document->querySelector('.fi-sidebar-nav');
+    expect(trim($sidebar->querySelector('.fi-sidebar-group-label')?->textContent ?? ''))->toBe($course->title);
+    $links = [];
+    foreach ($sidebar->querySelectorAll('a') as $link) {
+        $links[trim($link->textContent)] = $link->getAttribute('href');
+    }
+    expect($links)->toBe([
+        'Voltar aos cursos' => route('filament.admin.resources.courses.index'),
+        'Dados do curso' => $editor,
+        'Apostilas' => $editor.'?relation=0',
+        'Videoaulas' => $editor.'?relation=1',
+        'Certificados' => $editor.'?relation=2',
+        'Planos' => $editor.'?relation=3',
+    ]);
+    expect(trim($sidebar->querySelector('a[aria-current="page"]')->textContent))->toBe('Dados do curso');
+    expect($document->querySelector('main .fi-tabs'))->toBeNull();
+});
+
+test('renaming a course refreshes its sidebar title', function (): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->fillForm(['title' => 'Gestão de projetos'])->call('save')
+        ->assertHasNoFormErrors()->assertDispatched('refresh-sidebar');
+
+    expect($course->refresh()->title)->toBe('Gestão de projetos');
+});
+
+test('course section links open only the selected content and mark it in the sidebar', function (int $relation, string $label, string $manager): void {
+    [$course] = managedCourse();
+
+    $response = $this->get(route('filament.admin.resources.courses.edit', ['record' => $course, 'relation' => $relation]))
+        ->assertOk()->assertSeeLivewire($manager)->assertDontSeeText('Nome do curso');
+
+    $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
+    expect(trim($document->querySelector('.fi-sidebar-nav a[aria-current="page"]')->textContent))->toBe($label);
+    expect($document->querySelector('main .fi-tabs'))->toBeNull();
+})->with([
+    'materials' => [0, 'Apostilas', PdfsRelationManager::class],
+    'videos' => [1, 'Videoaulas', VideosRelationManager::class],
+    'certificates' => [2, 'Certificados', CertificatesRelationManager::class],
+    'plans' => [3, 'Planos', PlansRelationManager::class],
+]);
+
+test('the course sidebar keeps the parent section active in content editors', function (string $page, array $parameters, string $label): void {
+    [$course] = managedCourse();
+
+    $response = $this->get(route('filament.admin.resources.courses.'.$page, ['record' => $course, ...$parameters]))->assertOk();
+
+    $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
+    expect(trim($document->querySelector('.fi-sidebar-nav a[aria-current="page"]')->textContent))->toBe($label);
+})->with([
+    'material editor' => ['material', [], 'Apostilas'],
+    'material import' => ['import', ['type' => 'pdf'], 'Apostilas'],
+    'video import' => ['import', ['type' => 'video'], 'Videoaulas'],
+]);
+
 test('a course can be created with only a name and slug', function (): void {
     $admin = User::factory()->create(['is_superadmin' => true]);
     $school = School::factory()->create();

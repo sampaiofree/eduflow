@@ -57,10 +57,15 @@
             @include('public.school-header')
         </div>
     </header>
-@elseif($hasCourseCover && ($tab !== 'certificados' || $memberStudy))
+@elseif($hasCourseCover && ! $course->coverDesign() && ($tab !== 'certificados' || $memberStudy))
     @include('public.course-cover', ['heroDescription' => $course->description, 'expandDescription' => true, 'showSupport' => true])
 @endif
 <main id="main-content" @class(['page-width', 'material-main' => $materialReader, 'pb-6 pt-3 md:pt-4' => $publicCertificates, 'pb-10' => $item?->type === 'video', 'pb-10 pt-4 md:pt-7' => !$publicCertificates && !$materialReader && $isOfferTab && $compactPlans, 'pb-10 pt-7 md:pt-10' => !$publicCertificates && !$materialReader && $item?->type !== 'video' && !($isOfferTab && $compactPlans)])>
+    @if($hasCourseCover && $course->coverDesign() && ($tab !== 'certificados' || $memberStudy))
+        <div class="mb-7">
+            @include('public.designed-course-heading', ['heroDescription' => $course->description, 'showSupport' => true])
+        </div>
+    @endif
     @if($memberStudy && $item)
         <a class="student-secondary mb-3" href="{{ $url($tab) }}"><i data-lucide="arrow-left" class="size-4" aria-hidden="true"></i> Voltar ao curso</a>
     @endif
@@ -89,8 +94,8 @@
             @include('public.support-link')
         </div>
     @endif
-    @if($registrationTarget)
-        <p class="mb-4"><button type="button" class="button-primary px-4" data-register data-return="{{ $registrationTarget }}">{{ $course->conversionText('bar') }}</button></p>
+    @if($registrationTarget && $showRegistration)
+        <p class="mb-4"><button type="button" class="button-primary px-4" data-register data-return="{{ $registrationTarget }}" data-media="{{ $tab === 'aulas' ? 'video' : 'pdf' }}" aria-haspopup="dialog">{{ $course->conversionText('bar') }}</button></p>
     @endif
     @if($tab === 'certificados')
         <section aria-labelledby="section-title" class="mx-auto max-w-4xl">
@@ -120,7 +125,10 @@
     @elseif($unavailableItem)
         <div class="empty-state"><p>Conteúdo temporariamente indisponível.</p><a class="button-secondary" href="{{ $url($tab) }}">Voltar à lista</a></div>
     @elseif($item && $item->type === 'pdf')
-        @if($item->material_format === 'images')
+        @if($item->material_format === 'external' && $materialAvailable($item))
+            <div class="empty-state"><h2>{{ $item->title }}</h2><p>Esta apostila abre fora da escola.</p>
+            <a class="button-primary" href="{{ $item->external_material_url }}" target="_blank" rel="noopener noreferrer">Abrir apostila ↗</a></div>
+        @elseif($item->material_format === 'images')
             @include('public.material-reader')
         @else
             <div class="empty-state"><h2>Apostila temporariamente indisponível</h2><a class="button-secondary" href="{{ $url('apostilas') }}">Voltar às apostilas</a></div>
@@ -148,7 +156,12 @@
                     </div>
                 @endif
             </div>
-            <h2 class="mt-8 mb-4 text-lg font-bold">Continue explorando as aulas</h2>
+            <div class="mt-6 mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2 class="text-lg font-bold">Continue explorando as aulas</h2>
+                @if($showPlanLink)
+                    <a class="button-secondary" href="{{ $url('planos') }}">{{ $course->conversionText('plans') }} <i data-lucide="arrow-right" class="size-4" aria-hidden="true"></i></a>
+                @endif
+            </div>
             @include('public.content-list', ['listType' => 'video', 'currentItem' => $item])
         </section>
     @elseif(in_array($tab, ['apostilas', 'aulas']))
@@ -156,7 +169,15 @@
         @php($listType = $listTab === 'apostilas' ? 'pdf' : 'video')
         @php($sectionItems = $contents->where('type', $listType))
         <section data-list-tab="{{ $listTab }}" @if($listTab !== $tab) hidden @endif aria-labelledby="title-{{ $listTab }}">
-            <div class="mb-5 flex flex-wrap items-end justify-between gap-2"><h2 id="title-{{ $listTab }}" tabindex="-1" class="text-xl font-bold">{{ $listLabel }}</h2><p class="text-xs font-medium text-slate-500">{{ $sectionItems->count() }} {{ $listType === 'pdf' ? 'materiais' : 'aulas' }}</p></div>
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                    <h2 id="title-{{ $listTab }}" tabindex="-1" class="text-xl font-bold">{{ $listLabel }}</h2>
+                    <span class="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-bold text-slate-700">{{ $sectionItems->count() }}</span>
+                </div>
+                @if($showPlanLink)
+                    <a class="inline-flex min-h-11 items-center gap-1.5 text-sm font-bold text-brand-ink hover:underline" href="{{ $url('planos') }}">{{ $course->conversionText('plans') }} <i data-lucide="arrow-right" class="size-4" aria-hidden="true"></i></a>
+                @endif
+            </div>
             @include('public.content-list', ['listType' => $listType, 'currentItem' => null])
             @if($memberStudy && $sectionItems->isEmpty())
                 <p class="empty-state">{{ $listType === 'pdf' ? 'Nenhuma apostila disponível no seu plano' : 'Nenhuma aula disponível no seu plano' }}</p>
@@ -173,9 +194,18 @@
                 @if($memberStudy)
                     <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">Confira os planos que você já possui e as opções de maior valor disponíveis para ampliar seus estudos.</p>
                 @elseif(!$compactPlans && filled($planPageIntroduction['description']))
-                    <p class="mt-3 mb-7 max-w-2xl text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>
+                    <p class="mt-2 mb-4 max-w-2xl text-sm leading-relaxed text-slate-600 md:mt-3 md:mb-7">{{ $planPageIntroduction['description'] }}</p>
                 @endif
                 @if($selectedCertificate)<p class="mb-5 rounded-xl border border-brand/20 bg-brand/5 p-4 text-sm text-brand-ink" role="status">Destacamos os planos que incluem <strong>{{ $selectedCertificate->title }}</strong>. {{ $memberStudy ? 'Exibimos os planos adquiridos e as opções de maior valor.' : 'Todas as opções continuam disponíveis.' }}</p>@endif
+                @if($selectedContent)
+                    <p role="status" @class(['mb-5 rounded-xl border p-4 text-sm', 'border-brand/20 bg-brand/5 text-brand-ink' => $matchingPlanIds, 'border-amber-200 bg-amber-50 text-amber-950' => !$matchingPlanIds])>
+                        @if($matchingPlanIds)
+                            Destacamos os planos que incluem <strong>{{ $selectedContent->title }}</strong>.
+                        @else
+                            <strong>{{ $selectedContent->title }}</strong> não faz parte dos planos disponíveis abaixo. Confira o conteúdo de cada opção antes de escolher.
+                        @endif
+                    </p>
+                @endif
                 @include('public.plans')
                 @if($compactPlans && filled($planPageIntroduction['description']))
                     <p class="mt-4 text-sm leading-relaxed text-slate-600">{{ $planPageIntroduction['description'] }}</p>

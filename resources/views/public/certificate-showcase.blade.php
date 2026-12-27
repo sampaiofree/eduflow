@@ -49,18 +49,20 @@
                                 @php($recommended = (int) $course->recommended_plan_id === (int) $plan->id)
                                 <a href="{{ $url('planos', null, ['certificado' => $certificate->id]) }}#plano-{{ $plan->id }}"
                                     data-event="certificate_click" data-subject="{{ $certificate->id }}"
-                                    @class(['flex min-h-16 items-center gap-3 rounded-xl border px-3 py-2 transition hover:border-cta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand', 'border-cta bg-cta/5 ring-1 ring-cta' => $recommended, 'border-slate-200 bg-white' => !$recommended])>
+                                    @class(['grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border px-3 py-2 transition hover:border-cta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand sm:grid-cols-[minmax(0,1fr)_auto_fit-content(45%)] sm:gap-3', 'border-cta bg-cta/5 ring-1 ring-cta' => $recommended, 'border-slate-200 bg-white' => !$recommended])>
                                     <div class="min-w-0 flex-1">
                                         <span class="block text-sm font-extrabold text-slate-950">{{ $plan->name }}</span>
                                         @if($recommended)<span class="text-xs font-semibold text-cta-ink">{{ $plan->highlight_text }}</span>@endif
                                     </div>
                                     <span class="shrink-0 text-lg font-extrabold text-slate-950">{{ $plan->formattedPrice() }}</span>
-                                    <span class="inline-flex min-h-10 shrink-0 items-center rounded-full bg-cta px-3 text-xs font-bold text-(--cta-foreground)">Ver no plano</span>
+                                    <span class="col-span-2 inline-flex min-h-11 items-center justify-center rounded-lg bg-cta px-3 py-2 text-center text-sm font-bold text-(--cta-foreground) sm:col-span-1">{{ $course->conversionText('certificate') }}</span>
                                 </a>
                             @endforeach
                         </div>
                     @else
-                        <button type="button" class="button-primary min-h-12 w-full" data-register>Cadastre-se para ver os planos com este certificado</button>
+                        <p class="text-sm text-slate-600">Cadastre-se para ver os planos com este certificado.</p>
+                        <button type="button" class="button-primary min-h-12 w-full" data-register aria-haspopup="dialog"
+                            data-certificate-plans="{{ $url('planos', null, ['certificado' => $certificate->id]) }}">{{ $course->conversionText('certificate') }}</button>
                     @endif
                     @if(filled($certificate->requirements))
                         <div class="text-sm leading-relaxed"><h3 class="font-bold">Requisitos para obtenção</h3><p class="mt-1 whitespace-pre-line text-slate-600">{{ $certificate->requirements }}</p></div>

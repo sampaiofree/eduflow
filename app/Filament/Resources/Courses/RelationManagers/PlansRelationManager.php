@@ -64,10 +64,11 @@ class PlansRelationManager extends RelationManager
             ])->columns(2)->columnSpanFull(),
             Section::make('Checkout e entrega')->schema([
                 Select::make('checkout_mode')->label('Modalidade')->options(['external' => 'Checkout externo', 'manual' => 'Matrícula manual'])->default('manual')->live()->visible(fn (): bool => $this->getOwnerRecord()->isLicensed())->required(),
-                TextInput::make('button_text')->label('Texto do botão')->default('Escolher plano')->required()->maxLength(100),
+                TextInput::make('button_text')->label('Texto do botão')->default(Plan::RECOMMENDED_TEXTS['button_text'])->required()->maxLength(100)
+                    ->helperText('Com o texto padrão, o botão inclui o nome curto do plano.'),
                 TextInput::make('checkout_url')->label('Link HTTPS do checkout')->helperText('Obrigatório para ativar o plano. Confira o preço e a entrega na plataforma externa.')->rules(['nullable', 'url:https'])->maxLength(2048)->columnSpanFull()->visible(fn (Get $get): bool => ! $this->getOwnerRecord()->isLicensed() || $get('checkout_mode') !== 'manual'),
                 Textarea::make('delivery_info')->label('Plataforma de entrega e condições comerciais')->maxLength(10000)->columnSpanFull(),
-                TextInput::make('highlight_text')->label('Texto de destaque quando recomendado')->default('Recomendado')->required()->maxLength(100),
+                TextInput::make('highlight_text')->label('Texto de destaque quando recomendado')->default(Plan::RECOMMENDED_TEXTS['highlight_text'])->required()->maxLength(100),
             ])->columns(2)->columnSpanFull(),
             Section::make('Upsell')->collapsed()->visible(fn (Get $get): bool => ! $this->getOwnerRecord()->isLicensed() || $get('checkout_mode') !== 'manual')->schema([
                 Toggle::make('upsell_enabled')->label('Ativar upsell pré-checkout')->default(false)->live(),
@@ -96,7 +97,7 @@ class PlansRelationManager extends RelationManager
                 ->schema([
                     Select::make('plans_layout')->label('Formato de exibição dos planos')
                         ->options(Course::PLANS_LAYOUTS)->required()->in(array_keys(Course::PLANS_LAYOUTS))
-                        ->helperText('Lista: um card abaixo do outro no celular. Carrossel: cards lado a lado, com rolagem horizontal. Confira na prévia pública.'),
+                        ->helperText('Recomendamos a lista vertical para comparar os planos no celular. No carrossel, o aluno desliza para os lados e vê primeiro o plano recomendado, se houver. Confira na prévia pública.'),
                 ])
                 ->action(function (array $data, Action $action): void {
                     app(CourseRecordWriter::class)->updateCourse($this->getOwnerRecord(), ['plans_layout' => $data['plans_layout']]);

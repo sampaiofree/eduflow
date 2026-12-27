@@ -17,7 +17,9 @@ class CertificateTemplateController extends Controller
     {
         Gate::authorize('update', $course);
         $record = $course->certificates()->where('school_id', $course->school_id)->findOrFail($certificate);
-        $record->template_mode = 'custom';
+        if ($record->partner_review === null || ! $request->routeIs('preview.certificate.test')) {
+            $record->template_mode = 'custom';
+        }
 
         try {
             $bytes = $request->routeIs('preview.certificate.test')
@@ -27,6 +29,10 @@ class CertificateTemplateController extends Controller
             abort(503, 'A arte está temporariamente indisponível.', ['Cache-Control' => 'private, no-store']);
         } catch (ValidationException $exception) {
             abort(422, $exception->getMessage(), ['Cache-Control' => 'private, no-store']);
+        }
+
+        if ($record->partner_review !== null && $request->routeIs('preview.certificate.test')) {
+            session(['partner_preview.'.$record->id.'.'.$side => $record->reviewRevision()]);
         }
 
         return response($bytes, 200, CertificateMedia::RESPONSE_HEADERS);

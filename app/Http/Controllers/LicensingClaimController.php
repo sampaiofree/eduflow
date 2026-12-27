@@ -2,11 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Filament\Pages\PartnerCredits;
 use App\Models\LicensingOffer;
 use App\Models\School;
 use App\Models\User;
 use App\Services\LicenseActivation;
 use App\Services\LicensingOfferWriter;
+use App\Services\PartnerPlatform;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -49,7 +51,19 @@ class LicensingClaimController extends Controller
             session(['url.intended' => route('licensing.claim.show', $token)]);
         }
 
-        return view('public.licensing-claim', ['mode' => 'activation', 'token' => $token, 'order' => $order, 'needsLogin' => $needsLogin, 'wrongAccount' => $wrongAccount, 'school' => $school, 'existing' => $user !== null, 'schools' => $user && $user->id === $authenticated?->id ? $activation->eligibleSchools($user, $order->producer_school_id) : collect()]);
+        $summary = $order ? $activation->globalCreditSummary($order->id) : null;
+        $globalCredits = $summary['credits'] ?? 0;
+        $schools = $user && $user->id === $authenticated?->id
+            ? $activation->eligibleSchools($user, $order->producer_school_id, $globalCredits > 0)
+            : collect();
+
+        return view('public.licensing-claim', [
+            'mode' => 'activation', 'token' => $token, 'order' => $order, 'needsLogin' => $needsLogin,
+            'wrongAccount' => $wrongAccount, 'school' => $school, 'existing' => $user !== null,
+            'schools' => $schools, 'globalCredits' => $globalCredits, 'bonusCredits' => $summary['bonus_credits'] ?? 0,
+            'canRegister' => $globalCredits && $schools->isEmpty() && (! $user || (! $needsLogin && ! $user->schools()->exists()))
+                && app(PartnerPlatform::class)->registrationAvailable(),
+        ]);
     }
 
     public function activate(Request $request, string $token, LicenseActivation $activation): RedirectResponse
@@ -60,6 +74,10 @@ class LicensingClaimController extends Controller
             $request->session()->regenerate();
         }
         $request->session()->put('school_context_id', $school->id);
+
+        if ($school->fresh()->partner_since) {
+            return redirect()->to(PartnerCredits::getUrl(panel: 'admin'));
+        }
 
         return redirect()->route('filament.admin.pages.my-licenses');
     }

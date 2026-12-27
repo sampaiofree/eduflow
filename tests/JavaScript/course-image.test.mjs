@@ -1,6 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { courseImage } from '../../resources/js/course-image.js';
+import { certificateGallery } from '../../resources/js/certificate-gallery.js';
+
+test('certificate navigation skips unavailable images when measuring the next slide', () => {
+    const gallery = certificateGallery();
+    let offset = 0;
+    gallery.$refs = { slides: {
+        children: [{ hidden: true, offsetLeft: 0 }, { offsetLeft: 12 }, { offsetLeft: 302 }],
+        scrollBy: ({ left }) => { offset += left; },
+    } };
+
+    gallery.step(1);
+    assert.equal(offset, 290);
+    gallery.step(-1);
+    assert.equal(offset, 0);
+});
 
 test('a completed image is ready immediately', () => {
     const component = courseImage();

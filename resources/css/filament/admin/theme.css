@@ -1,7 +1,17 @@
 @import '../../../../vendor/filament/filament/resources/css/theme.css';
+@import '../../content-list.css';
+@import '../../course-cover.css';
 
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
+@source '../../../views/public/content-list.blade.php';
+
+@font-face {
+    font-family: 'Inter';
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('../../../fonts/inter/inter-latin-wght-normal.woff2') format('woff2');
+}
 
 @layer components {
     .fi-body {
@@ -115,14 +125,43 @@
     }
 
     .fi-body .fi-sidebar-item.fi-sidebar-item-has-url > .fi-sidebar-item-btn:is(:hover, :focus-visible),
-    .fi-body .fi-sidebar-group-btn:hover,
+    .fi-body .fi-sidebar-group.fi-collapsible > .fi-sidebar-group-btn:hover,
     .fi-body .fi-sidebar-group-dropdown-trigger-btn:is(:hover, :focus-visible) {
         background-color: var(--admin-sidebar-hover);
     }
 
-    .fi-body .fi-sidebar-group.fi-active > .fi-sidebar-group-btn {
+    .fi-body .fi-sidebar-group.fi-collapsible.fi-active > .fi-sidebar-group-btn {
         @apply rounded-lg;
         background-color: var(--admin-sidebar-hover);
+    }
+
+    .fi-body .course-navigation {
+        @apply border-t border-white/15 pt-2;
+
+        & .fi-sidebar-group-label {
+            @apply line-clamp-3 font-semibold wrap-anywhere;
+        }
+    }
+
+    .fi-body .fi-sidebar-nav-groups:has(> .partner-school-group) {
+        @apply gap-3;
+
+        & > .fi-sidebar-group + .fi-sidebar-group {
+            @apply border-t border-white/15 pt-2;
+        }
+
+        & .fi-sidebar-group:not(.fi-collapsible) > .fi-sidebar-group-btn {
+            @apply min-h-0 py-1;
+        }
+
+        & .fi-sidebar-group-label {
+            @apply text-xs font-semibold;
+            color: var(--admin-sidebar-muted);
+        }
+
+        & .fi-sidebar-group:not(.fi-collapsible) .fi-sidebar-group-label {
+            @apply tracking-wider uppercase;
+        }
     }
 
     .fi-body .fi-sidebar-item.fi-active > .fi-sidebar-item-btn {
@@ -521,3 +560,63 @@
 @font-face { font-family: 'Certificate Map'; src: url('../../../fonts/DejaVuSans.ttf') format('truetype'); font-weight: 400; font-display: swap; }
 @font-face { font-family: 'Certificate Map'; src: url('../../../fonts/DejaVuSans-Bold.ttf') format('truetype'); font-weight: 700; font-display: swap; }
 .certificate-map-text { font-family: 'Certificate Map', sans-serif; }
+
+@layer components {
+    .catalog-preview-modal .fi-modal-content {
+        @apply min-h-0 gap-0! p-0!;
+    }
+    .catalog-content {
+        @apply text-gray-950 dark:text-gray-100;
+        .module-group, .content-group { @apply dark:border-gray-700 dark:bg-gray-900; }
+        .module-heading { @apply hover:bg-slate-50 dark:hover:bg-white/5; }
+        .module-heading + div { @apply dark:border-gray-700; }
+        .text-brand-ink { @apply text-blue-700 dark:text-blue-300; }
+        .text-slate-500 { @apply dark:text-gray-400; }
+    }
+    .partner {
+        @apply min-w-0 space-y-5 wrap-anywhere;
+        h1 { @apply text-3xl font-bold tracking-tight; }
+        h2 { @apply text-xl font-bold; }
+        .panel { @apply min-w-0 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7 dark:border-gray-700 dark:bg-gray-900; }
+        .notice { @apply rounded-xl bg-blue-50 px-4 py-3 text-blue-950; }
+        .attention { @apply rounded-xl border border-amber-400 bg-amber-50 px-4 py-3 text-amber-950; }
+        label { @apply block min-w-0 font-semibold; }
+        input:not([type="checkbox"],[type="radio"]), select { @apply block min-h-11 w-full min-w-0 rounded-lg border border-slate-500 bg-transparent px-3 py-2 font-normal; }
+        input[type="checkbox"],input[type="radio"] { @apply size-5 accent-blue-700; }
+        small { @apply block text-sm text-slate-600 dark:text-slate-300; }
+        button,a,summary { @apply inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 font-semibold text-[#004dda] dark:text-blue-300; }
+        .primary { @apply rounded-lg bg-[#004dda] px-5 py-2 text-white hover:bg-blue-800; }
+        button:disabled { @apply cursor-not-allowed opacity-50; }
+    }
+
+    .partner.workspace {
+        @apply space-y-4 sm:space-y-5;
+        h2 { @apply text-lg leading-snug tracking-tight sm:text-xl; }
+        .panel {
+            @apply rounded-xl border-(--admin-border) bg-(--admin-surface) p-4 shadow-(--admin-shadow-card) sm:p-6;
+        }
+        .notice { @apply bg-(--admin-primary-soft) dark:bg-blue-400/10 dark:text-blue-100; }
+        .attention { @apply dark:border-amber-400/50 dark:bg-amber-400/10 dark:text-amber-100; }
+        :is(a, button, summary) { @apply transition-colors; }
+        :is(a, button, summary):not(.primary, .secondary):hover { @apply underline underline-offset-4; }
+        .fi-link > .fi-link-label { @apply self-center; }
+        article :is(button, a, input) { @apply scroll-mb-24; }
+        .primary, .secondary {
+            @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-center font-semibold shadow-xs transition-colors;
+        }
+        .primary { @apply bg-(--admin-primary) text-white enabled:hover:bg-(--admin-primary-hover); }
+        a.primary:hover { @apply bg-(--admin-primary-hover); }
+        .secondary {
+            @apply border border-(--admin-border) bg-(--admin-surface) px-3 text-(--admin-text) hover:bg-(--admin-row-hover);
+        }
+        .badge {
+            @apply inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 dark:bg-gray-800 dark:text-gray-200;
+            &.success { @apply bg-emerald-50 text-emerald-800 dark:bg-emerald-400/15 dark:text-emerald-300; }
+        }
+        input:not([type="checkbox"], [type="radio"]), select {
+            @apply border-(--admin-input-border) bg-(--admin-surface) text-(--admin-text) placeholder:text-(--admin-muted);
+        }
+        label > :is(input:not([type="checkbox"], [type="radio"]), select):not([type="search"]) { @apply mt-1.5; }
+        label small { @apply mt-1 text-red-700 dark:text-red-300; }
+    }
+}

@@ -456,6 +456,7 @@ test('the PDF reader shows only the fixed commercial footer when an offer exists
 })->with(['public' => false, 'preview' => true]);
 
 test('the course editor previews the saved private cover through the authorized route', function (): void {
+    config(['eduflow.course_cover_upload' => true]);
     fakeSchoolStorage();
     [$course] = managedCourse();
     $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/banner.png';
@@ -484,6 +485,7 @@ test('the course editor previews the saved private cover through the authorized 
 });
 
 test('the course editor replaces and removes the cover', function (): void {
+    config(['eduflow.course_cover_upload' => true]);
     fakeSchoolStorage();
     [$course] = managedCourse();
     setAdminPanel();

@@ -27,6 +27,11 @@ test('manual checkout is limited to licensed courses and renders without a ficti
     $plan = app(CourseRecordWriter::class)->save($course, Plan::class, $data);
     expect($plan->checkout_url)->toBeNull()->and($plan->checkout_mode)->toBe('manual');
     $this->get(route('public.course', ['school' => $school->slug, 'course' => $course->slug, 'tab' => 'planos']))->assertOk()->assertSee('Matrícula diretamente com a escola');
+    $school->update(['whatsapp' => '5511999999999']);
+    $this->get(route('public.course', ['school' => $school->slug, 'course' => $course->slug, 'tab' => 'planos']))
+        ->assertOk()
+        ->assertSee('Falar com a escola pelo WhatsApp')
+        ->assertSee('https://wa.me/5511999999999?text='.rawurlencode("Olá! Quero me matricular no curso {$course->title} com o plano {$plan->name}. Como faço?"), false);
     $this->get(route('public.checkout', ['school' => $school->slug, 'course' => $course->slug, 'plan' => $plan->id]))->assertRedirect(route('public.course', ['school' => $school->slug, 'course' => $course->slug, 'tab' => 'planos']));
 });
 

@@ -8,6 +8,7 @@ use Aws\Exception\AwsException;
 use GuzzleHttp\Exception\TransferException;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -52,6 +53,9 @@ class SchoolStorageSettings
                 $this->storage->serialized($school->id, function () use ($school, $candidate, $version): void {
                     $current = $this->storage->settings($school->id);
                     $this->assertVersion($current, $version);
+                    if ($current && ($current->account_id !== $candidate->account_id || $current->bucket !== $candidate->bucket) && app(SchoolCapabilities::class)->isOfficial($school) && (DB::table('partner_media')->exists() || DB::table('partner_revisions')->exists())) {
+                        throw ValidationException::withMessages(['bucket' => 'Preserve os arquivos compartilhados antes de alterar o destino.']);
+                    }
                     $setting = $current ? clone $current : $school->storageSetting()->make();
                     $setting->fill($candidate->only(['account_id', 'bucket', 'public_url']));
                     $setting->access_key_id = $candidate->access_key_id;

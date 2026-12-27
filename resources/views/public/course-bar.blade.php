@@ -1,11 +1,11 @@
 @if($registrationBar)
-    @php($registrationHeadline = $course->conversionText('bar_headline'))
     <aside class="commercial-bar" aria-label="Cadastro para liberar materiais">
         <div class="page-width flex items-center gap-3 py-3">
-            @if($registrationHeadline !== '')
-                <p class="min-w-0 flex-1 text-sm leading-snug font-semibold">{{ $registrationHeadline }}</p>
-            @endif
-            <button type="button" @class(['button-primary ms-auto shrink-0 px-4', 'max-w-[48%]' => $registrationHeadline !== '']) data-register>
+            <p class="min-w-0 flex-1 text-sm leading-snug font-semibold">
+                {{ $course->conversionText('bar_headline') ?: 'Cadastro grátis' }}
+                <span class="block text-xs font-medium">{{ $registrationSummary }}</span>
+            </p>
+            <button type="button" class="button-primary ms-auto max-w-[48%] shrink-0 px-2 sm:px-4" data-register aria-haspopup="dialog">
                 <span class="min-w-0">{{ $course->conversionText('bar') }}</span>
             </button>
         </div>

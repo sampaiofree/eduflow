@@ -119,10 +119,23 @@ class SchoolIntegrationConnections
         }
     }
 
-    public function testChait(School $school): void
+    public function creditNotice(School $school, string $eventId, string $name, string $phone, int $credits, int $bonus = 0): array
+    {
+        $message = $bonus > 0 ? 'Você receberá '.$credits.' créditos no total, incluindo '.$bonus.' de bônus. ' : '';
+
+        return [
+            'event' => 'school.credits_approved', 'event_id' => $eventId,
+            'school' => $school->name, 'name' => $name, 'whatsapp' => $phone,
+            'credits' => $credits, 'bonus_credits' => $bonus, 'expires_in_minutes' => 30,
+            'access_instructions' => 'Pagamento aprovado. '.$message.'Abra o link enviado ao e-mail da compra em até 30 minutos e confirme a escola que receberá os créditos.',
+        ];
+    }
+
+    public function testChait(School $school, bool $credits = false): void
     {
         $this->limitTests($school, 'chait', 'chait_connection');
-        $this->sendChait($school, self::CHAIT_TEST_PAYLOAD, testing: true);
+        $sample = $credits ? $this->creditNotice($school, 'simulacao', 'Responsável de exemplo', 'telefone-ficticio', 10, 2) : self::CHAIT_TEST_PAYLOAD;
+        $this->sendChait($school, $sample, testing: true);
         DB::transaction(function () use ($school): void {
             $current = School::lockForUpdate()->findOrFail($school->id);
             if ($current->getRawOriginal('chait_webhook_url') === $school->getRawOriginal('chait_webhook_url') && $current->chait_enabled === $school->chait_enabled) {

@@ -15,6 +15,7 @@ use App\Services\LicensedMaterialMedia;
 use App\Services\LicensingOfferWriter;
 use App\Services\MaterialPages;
 use App\Services\MediaUnavailable;
+use App\Services\PartnerCatalog;
 use App\Services\SchoolStorage;
 use Aws\S3\Exception\S3Exception;
 use Illuminate\Filesystem\AwsS3V3Adapter;
@@ -46,6 +47,20 @@ class PublicAssetController extends Controller
         return $this->fileResponse($request, $record->setRelation('school', $schoolModel), $kind, (int) $id, false);
     }
 
+    public function globalCreditCover(Request $request, PartnerCatalog $catalog, int $offer): Response
+    {
+        $offer = $catalog->catalog()->findOrFail($offer);
+
+        return $this->deliver($request, $offer->producer_school_id, $offer->commercial_template['cover'] ?? null, $this->files->prefix($offer->sourceCourse));
+    }
+
+    public function partnerCover(Request $request, PartnerCatalog $catalog, int $offer): Response
+    {
+        $offer = $catalog->visibleOffer($offer);
+
+        return $this->deliver($request, $offer->producer_school_id, $offer->commercial_template['cover'] ?? null, $this->files->prefix($offer->sourceCourse));
+    }
+
     public function licensingCover(Request $request, string $publicKey): Response
     {
         $offer = LicensingOffer::where('public_key', $publicKey)->with(['producer', 'sourceCourse'])->firstOrFail();
@@ -67,7 +82,7 @@ class PublicAssetController extends Controller
     public function studentSchoolLogo(Request $request, School $studentSchool): Response
     {
         abort_unless($studentSchool->logo_path, 404, '', self::RESPONSE_HEADERS);
-        $settings = $this->storage->settings($studentSchool->id);
+        $settings = $this->storage->brand($studentSchool->id);
         abort_unless($settings, 404, 'Arquivo indisponível.', self::RESPONSE_HEADERS);
 
         return $this->deliver(
@@ -123,6 +138,15 @@ class PublicAssetController extends Controller
         return $this->materialPage($request, $record, (int) $content, (int) $page, false, $access->memberContentIds($record, $plans));
     }
 
+    public function partnerMaterialPage(Request $request, PartnerCatalog $catalog, int $offer, int $content, int $page): Response
+    {
+        $material = $catalog->previewContent($offer, $content);
+        abort_unless($material->type === 'pdf' && $material->material_format === 'images'
+            && $request->query('v') === (string) $material->file_version, 404, '', self::RESPONSE_HEADERS);
+
+        return $this->pageResponse($request, $material->course, $material, $page, false);
+    }
+
     public function previewMaterialPage(Request $request, Course $course, string $content, string $page): Response
     {
         abort_unless($request->user()?->can('update', $course), 404);
@@ -142,6 +166,12 @@ class PublicAssetController extends Controller
     private function materialPage(Request $request, Course $course, int $content, int $page, bool $preview, ?array $paidContentIds = null): Response
     {
         $material = $this->material($request, $course, $content, 'images', $preview, $paidContentIds);
+
+        return $this->pageResponse($request, $course, $material, $page, $preview);
+    }
+
+    private function pageResponse(Request $request, Course $course, Content $material, int $page, bool $preview): Response
+    {
         $record = $material->pages()->whereKey($page)->where('school_id', $course->school_id)->first();
         $size = $request->query('tamanho');
         if ($size === 'leitura' && $record?->reading_path !== null) {
@@ -176,7 +206,7 @@ class PublicAssetController extends Controller
     private function webp(Request $request, Course $course, ?string $path): Response
     {
         abort_unless($this->storage->authorizedPath($path, $this->files->prefix($course)), 404, '', self::RESPONSE_HEADERS);
-        $settings = $this->storage->settings($course->school_id);
+        $settings = app(LicensedMaterialMedia::class)->shared($path) ? $this->storage->brand($course->school_id) : $this->storage->settings($course->school_id);
         abort_unless($settings, 404, '', self::RESPONSE_HEADERS);
         $headers = self::RESPONSE_HEADERS + ['Content-Type' => 'image/webp'];
 
@@ -225,7 +255,7 @@ class PublicAssetController extends Controller
             $path = $course->cover_path;
             if ($request->query('largura') !== null) {
                 $width = filter_var($request->query('largura'), FILTER_VALIDATE_INT);
-                $settings = $this->storage->settings($course->school_id);
+                $settings = $this->storage->brand($course->school_id);
                 $path = $width !== false && $settings ? (app(CoverVariants::class)->paths($course, $settings)[$width] ?? null) : null;
             }
         }
@@ -261,7 +291,7 @@ class PublicAssetController extends Controller
     private function deliver(Request $request, int $schoolId, ?string $path, string $prefix, ?string $pdfName = null, mixed $version = null, ?SchoolStorageSetting $settings = null): Response
     {
         abort_unless($this->storage->authorizedPath($path, $prefix), 404, '', self::RESPONSE_HEADERS);
-        $settings ??= $this->storage->settings($schoolId);
+        $settings ??= $pdfName === null ? $this->storage->brand($schoolId) : $this->storage->settings($schoolId);
         abort_unless($settings, 404, 'Arquivo indisponível.', self::RESPONSE_HEADERS);
         $headers = self::RESPONSE_HEADERS;
         if ($pdfName !== null) {

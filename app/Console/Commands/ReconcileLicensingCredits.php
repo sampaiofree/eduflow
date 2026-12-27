@@ -2,9 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Models\School;
 use App\Models\SchoolLicense;
 use App\Services\CreditLedger;
 use App\Services\LicenseBalance;
+use App\Services\SchoolWallet;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -31,6 +33,15 @@ class ReconcileLicensingCredits extends Command
                         Log::warning('Divergência no extrato de licenciamento', ['license_id' => $current->id]);
                     }
                 });
+            }
+        });
+
+        School::whereNotNull('partner_since')->select('id')->chunkById(100, function ($schools) use (&$divergent): void {
+            foreach ($schools as $school) {
+                if (! app(SchoolWallet::class)->reconcile($school->id)) {
+                    $divergent = true;
+                    Log::warning('Divergência no extrato da escola', ['school_id' => $school->id]);
+                }
             }
         });
 

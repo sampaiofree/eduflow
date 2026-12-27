@@ -55,7 +55,7 @@ class CertificateMedia
         }
     }
 
-    public function write(SchoolStorageSetting $settings, string $path, #[SensitiveParameter] string $bytes): void
+    public function write(SchoolStorageSetting $settings, string $path, #[SensitiveParameter] string $bytes, bool $deferQuota = false): void
     {
         if (strlen($bytes) > self::MAX_PNG_BYTES) {
             throw ValidationException::withMessages(['layout_map' => 'O PNG excede 24 MiB. Use uma arte base mais leve.']);
@@ -69,12 +69,13 @@ class CertificateMedia
         ]))) {
             throw new MediaUnavailable;
         }
+        $this->storage->track($settings, $path, strlen($payload), str_contains($path, '/issued/') ? 'issued' : 'brand', $deferQuota);
     }
 
     public function read(Course|School $course, ?string $path, string $folder, ?SchoolStorageSetting $settings = null): string
     {
         abort_unless($this->storage->authorizedPath($path, $this->prefix($course, $folder)) && str_ends_with($path, '.enc'), 404);
-        $settings ??= $this->storage->settings(($course instanceof School ? $course->id : $course->school_id)) ?? throw new MediaUnavailable;
+        $settings ??= $this->storage->brand(($course instanceof School ? $course->id : $course->school_id)) ?? throw new MediaUnavailable;
         $disk = $this->storage->disk($settings);
         $stream = $this->storage->perform(fn () => $disk->readStream($path));
         if (! is_resource($stream)) {

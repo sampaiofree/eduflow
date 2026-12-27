@@ -35,7 +35,7 @@
         <fieldset :disabled="sending">{{ $this->form }}</fieldset>
 
         @if($this->licensedMaterial())
-            <p class="text-sm text-gray-600">Apostila licenciada. Atualizações e substituições estão disponíveis em Minhas licenças.</p>
+            <p class="text-sm text-gray-600">Apostila licenciada. As atualizações dependem da autorização do produtor.</p>
         @elseif(($data['material_format'] ?? null) === 'images')
             <section aria-labelledby="material-pages-title" class="space-y-4"
                 wire:loading.attr="inert" wire:target="sortPage,movePage,movePageToPosition,removePage,keepPage,save">
@@ -59,6 +59,8 @@
                     </label>
                 @else
                     <p class="text-sm">{{ \App\Services\SchoolStorage::SETUP_REQUIRED }}</p>
+                    <a target="_blank" rel="noopener" class="text-primary-600 underline" href="{{ \App\Filament\Resources\Schools\SchoolResource::getUrl('storage',['record'=>$this->getRecord()->school_id]) }}">Conectar armazenamento</a>
+                    <button type="button" wire:click="$refresh">Já conectei, continuar aqui</button>
                 @endif
                 <p x-show="sending" x-cloak role="status" x-text="'Preparando imagem ' + progress + '…'"></p>
                 <p x-show="message" x-cloak role="alert" x-text="message"></p>

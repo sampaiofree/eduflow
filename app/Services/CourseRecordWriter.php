@@ -41,7 +41,7 @@ class CourseRecordWriter
                 if (app(LicenseImport::class)->tooFree($record->access_level, $origin->free_ceiling)) {
                     throw ValidationException::withMessages(['access_level' => 'O produtor não autorizou este nível de acesso.']);
                 }
-                if ($record->isDirty(['video_url', 'pdf_path', 'material_format', 'type'])) {
+                if ($record->isDirty(['video_url', 'pdf_path', 'external_material_url', 'material_format', 'type'])) {
                     throw ValidationException::withMessages(['file' => 'O material licenciado só pode ser atualizado pela licença.']);
                 }
             }
@@ -52,7 +52,13 @@ class CourseRecordWriter
             if ($record->type === 'pdf') {
                 $record->video_url = null;
                 $record->material_format = $record->material_format ?? ($record->is_free ? 'images' : null);
-                $rules['material_format'] = $record->is_free ? 'required|in:images' : 'nullable|in:images';
+                $rules['material_format'] = $record->is_free ? 'required|in:images,external' : 'nullable|in:images,external';
+                if ($record->material_format === 'external') {
+                    $record->pdf_path = null;
+                    $rules['external_material_url'] = ['required', 'url:https', 'max:2048', 'not_regex:/^https:\/\/[^\/?#]*@|[\x00-\x20\\\\]/i'];
+                } else {
+                    $record->external_material_url = null;
+                }
             } else {
                 $record->pdf_path = null;
                 $record->material_format = null;
@@ -80,7 +86,7 @@ class CourseRecordWriter
             if ($record->video_url && ! app(VideoUrl::class)->embed($record->video_url)) {
                 throw ValidationException::withMessages(['video_url' => 'Use uma URL HTTPS válida do YouTube ou Vimeo.']);
             }
-            if ($record->exists && $record->isDirty(['pdf_path', 'material_format'])) {
+            if ($record->exists && $record->isDirty(['pdf_path', 'external_material_url', 'material_format'])) {
                 $record->file_version = (int) $record->getOriginal('file_version') + 1;
             }
         }
@@ -222,6 +228,20 @@ class CourseRecordWriter
                 $this->saveContent($locked, $record, $data, $material);
             } else {
                 $record->fill($data);
+                if ($record instanceof Certificate && $record->partner_review !== null) {
+                    $revision = $record->reviewRevision();
+                    if ($record->partner_review !== $revision) {
+                        $record->partner_review = 'pending';
+                        if ($record->issue_enabled) {
+                            $preview = session('partner_preview.'.$record->id, []);
+                            $template = app(CertificateTemplateResolver::class)->resolve($record);
+                            if (! ($data['confirm_review'] ?? false) || ($preview['front'] ?? null) !== $revision || ($template->template_back_path && ($preview['back'] ?? null) !== $revision)) {
+                                throw ValidationException::withMessages(['issue_enabled' => 'Salve a versão com emissão desabilitada, abra a prévia e confirme a revisão.']);
+                            }
+                            $record->partner_review = $revision;
+                        }
+                    }
+                }
                 $record->save();
             }
             if ($record instanceof Plan && $certificateIds !== null) {
@@ -253,6 +273,9 @@ class CourseRecordWriter
                 app(CoursePublishing::class)->assertPublishable($locked);
             }
             $composition->assertAcquiredContent($locked, $acquired);
+            if ($record instanceof Content && $record->status === 'published' && ($record->wasRecentlyCreated || $record->wasChanged(['video_url', 'file_version', 'status', 'title', 'description']))) {
+                app(PartnerRevisions::class)->schedule($record);
+            }
             Log::info('Registro do curso salvo', ['school_id' => $locked->school_id, 'course_id' => $locked->id, 'record_type' => $class, 'record_id' => $record->id, 'changed_fields' => array_keys($record->getChanges()), 'user_id' => auth()->id()]);
 
             return $record;
@@ -335,6 +358,9 @@ class CourseRecordWriter
         $record->template_mode = $data['template_mode'] ?? $record->template_mode;
         $record->issue_enabled = $data['issue_enabled'] ?? $record->issue_enabled;
         if ($record->template_mode === 'school_default') {
+            if ($record->partner_review && ! $record->issue_enabled) {
+                return;
+            }
             $template = app(CertificateTemplateResolver::class)->resolve($record);
             app(CertificateTemplateResolver::class)->validate($template);
             if ($record->issue_enabled) {
@@ -398,12 +424,16 @@ class CourseRecordWriter
                 if ($source instanceof Certificate) {
                     $copyFile = function (string $path) use ($locked, $storage, $files, &$settings, &$created): string {
                         $files->validatePath($path, $locked, 'image');
-                        $settings ??= $storage->requireSettings($locked->school_id);
+                        $settings ??= $storage->requireBrand($locked->school_id);
                         $disk = $storage->disk($settings);
                         $new = $files->prefix($locked).'certificates/'.Str::uuid().'.'.pathinfo($path, PATHINFO_EXTENSION);
                         $created[] = $new;
                         if (! $storage->perform(fn () => $disk->copy($path, $new))) {
                             throw new MediaUnavailable;
+                        }
+
+                        if ($settings->school_id !== $locked->school_id) {
+                            $storage->track($settings, $new, $storage->metadata($settings, $new)['size']);
                         }
 
                         return $new;
@@ -418,11 +448,14 @@ class CourseRecordWriter
                         return $image;
                     }, $source->modelImages());
                     $copy->issue_enabled = false;
+                    if ($copy->partner_review !== null) {
+                        $copy->partner_review = 'pending';
+                    }
                     foreach (['template_front_path', 'template_back_path'] as $field) {
                         if (! $source->$field) {
                             continue;
                         }
-                        $settings ??= $storage->requireSettings($locked->school_id);
+                        $settings ??= $storage->requireBrand($locked->school_id);
                         $media = app(CertificateMedia::class);
                         $bytes = $media->read($locked, $source->$field, 'templates', $settings);
                         $path = $media->path($locked, 'templates');
@@ -448,7 +481,7 @@ class CourseRecordWriter
         } catch (Throwable $exception) {
             if ($settings instanceof SchoolStorageSetting && $created !== []) {
                 try {
-                    $storage->deleteUncommitted($course->school_id, $settings->version, $created);
+                    $storage->deleteUncommitted($settings->school_id, $settings->version, $created);
                 } catch (Throwable) {
                     Log::warning('Falha ao limpar arquivos de uma cópia incompleta', ['school_id' => $course->school_id]);
                 }
@@ -494,7 +527,7 @@ class CourseRecordWriter
             $content->pages()->delete();
         }
 
-        if ($changesFormat && ($format === 'images' ? ! $content->pages()->exists() : ! $content->pdf_path)) {
+        if ($changesFormat && $format !== 'external' && ($format === 'images' ? ! $content->pages()->exists() : ! $content->pdf_path)) {
             throw ValidationException::withMessages(['pages' => 'Envie o material válido no novo formato antes de confirmar a troca.']);
         }
         $content->save();
@@ -561,25 +594,26 @@ class CourseRecordWriter
         return true;
     }
 
-    public function updateCourse(Course $course, array $data): Course
+    public function updateCourse(Course $course, array $data, bool $resetPlanTexts = false): Course
     {
         Gate::authorize('update', $course);
 
         $hasNewCover = ($data['cover_path'] ?? null) instanceof UploadedFile;
 
-        return app(CourseFiles::class)->withUploads($course, function (callable $store, callable $optimize) use ($course, $data, $hasNewCover): Course {
+        return app(CourseFiles::class)->withUploads($course, function (callable $store, callable $optimize) use ($course, $data, $hasNewCover, $resetPlanTexts): Course {
             $record = Course::lockForUpdate()->findOrFail($course->id);
             unset($data['school_id'],$data['status'],$data['requires_commercial_review']);
             if ($hasNewCover) {
                 $cover = $optimize($data['cover_path'], 'covers');
                 $data['cover_path'] = $cover['path'];
+                $data['cover_design'] = null;
                 $record->cover_variants = $cover['cover_variants'];
             }
             if (is_array($data['presentation_testimonials'] ?? null)) {
                 foreach ($data['presentation_testimonials'] as &$testimonial) {
                     $photo = $testimonial['photo'] ?? null;
                     if ($photo instanceof UploadedFile) {
-                        $testimonial['photo'] = $store($photo, 'testimonials');
+                        $testimonial['photo'] = $record->school->partner_since ? $optimize($photo, 'testimonials')['path'] : $store($photo, 'testimonials');
                     } elseif (is_string($photo) && filled($photo)) {
                         app(CourseFiles::class)->validatePath($photo, $record, 'image');
                     }
@@ -588,6 +622,9 @@ class CourseRecordWriter
             }
             $record->fill($data);
             $record->save();
+            if ($resetPlanTexts) {
+                $record->plans()->where('school_id', $record->school_id)->update(Plan::RECOMMENDED_TEXTS);
+            }
             if ($record->status === 'published') {
                 app(CoursePublishing::class)->assertPublishable($record);
             }

@@ -2,8 +2,10 @@
 
 namespace App\Providers\Filament;
 
+use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Http\Middleware\EnsureAdministratorIsActive;
+use App\Services\PartnerPlatform;
 use App\Services\SchoolContext;
 use Filament\Enums\ThemeMode;
 use Filament\Http\Middleware\Authenticate;
@@ -11,7 +13,6 @@ use Filament\Http\Middleware\AuthenticateSession;
 use Filament\Http\Middleware\DisableBladeIconComponents;
 use Filament\Http\Middleware\DispatchServingFilamentEvent;
 use Filament\Navigation\NavigationGroup;
-use Filament\Pages\Dashboard;
 use Filament\Panel;
 use Filament\PanelProvider;
 use Filament\Support\Enums\Width;
@@ -38,9 +39,17 @@ class AdminPanelProvider extends PanelProvider
             ->sidebarCollapsibleOnDesktop()
             ->maxContentWidth(Width::Full)
             ->login()
+            ->passwordReset()
+            ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER, fn () => view('filament.partner-login', ['open' => app(PartnerPlatform::class)->registrationAvailable()]))
             ->brandName('EduFlow')
             ->profile()
+            ->navigation(CourseResource::courseNavigation(...))
             ->navigationGroups([
+                NavigationGroup::make(SchoolResource::SCHOOL_NAVIGATION_GROUP)
+                    ->collapsible(false)
+                    ->extraSidebarAttributes(['class' => 'partner-school-group']),
+                NavigationGroup::make(SchoolResource::CATALOG_NAVIGATION_GROUP)->collapsible(false),
+                NavigationGroup::make(SchoolResource::FINANCE_NAVIGATION_GROUP)->collapsible(false),
                 NavigationGroup::make(SchoolResource::SETTINGS_NAVIGATION_GROUP)
                     ->collapsible()
                     ->extraSidebarAttributes([
@@ -54,9 +63,6 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
-            ->pages([
-                Dashboard::class,
-            ])
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\Filament\Widgets')
             ->widgets([
                 AccountWidget::class,

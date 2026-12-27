@@ -8,6 +8,7 @@ use App\Models\Lead;
 use App\Models\LeadCourseInterest;
 use App\Models\School;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -15,6 +16,8 @@ use Illuminate\Validation\ValidationException;
 
 class CourseAccess
 {
+    public const array FREE_MATERIAL_FORMATS = ['images', 'external'];
+
     public function resolve(string $school, string $course): Course
     {
         $owner = School::where('slug', $school)->where('status', 'active')->firstOrFail();
@@ -43,6 +46,16 @@ class CourseAccess
     public function offers(Course $course, bool $registered): bool
     {
         return true;
+    }
+
+    /**
+     * @param  Collection<int, Content>  $contents
+     * @return Collection<int, Content>
+     */
+    public function registrationMaterials(Collection $contents): Collection
+    {
+        return $contents->filter(fn (Content $content): bool => $content->access_level === 'registered'
+            && ($content->type === 'video' || in_array($content->material_format, self::FREE_MATERIAL_FORMATS, true)));
     }
 
     public function member(Request $request, School $school): ?Lead

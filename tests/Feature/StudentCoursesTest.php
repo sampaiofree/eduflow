@@ -1,8 +1,10 @@
 <?php
 
+use App\Models\Content;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\IssuedCertificate;
+use App\Models\Module;
 use App\Models\Plan;
 use App\Models\School;
 use App\Services\CourseRecordWriter;
@@ -124,5 +126,20 @@ test('course cards use the configured cover and retain a fallback when no cover 
         ->and($images->item(0)->getAttribute('src'))->toBe(route('public.asset', [
             'school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'cover', 'id' => 0,
         ]))
-        ->and($document->querySelectorAll('.student-cover-fallback'))->toHaveCount(2);
+        ->and($document->querySelectorAll('.student-cover-fallback'))->toHaveCount(1)
+        ->and($document->querySelector('.student-course-cover .course-art-title')->textContent)->toBe($withoutCover->title);
+});
+
+test('library cover totals exclude draft lessons and modules outside the student plan', function (): void {
+    $course = Course::factory()->create(['status' => 'published']);
+    $enrollment = Enrollment::factory()->for($course)->create();
+    $modules = Module::factory()->for($course)->count(2)->create(['type' => 'video']);
+    $included = Content::factory()->for($course)->freeVideo()->create(['module_id' => $modules[0]->id, 'access_level' => 'paid']);
+    $enrollment->plan->contents()->attach($included, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    Content::factory()->for($course)->freeVideo()->create(['module_id' => $modules[1]->id, 'access_level' => 'paid']);
+    Content::factory()->for($course)->freeVideo()->create();
+    Content::factory()->for($course)->freeVideo()->create(['status' => 'draft']);
+    signInToCourseLibrary($enrollment);
+
+    $this->get(route('student.courses', $course->school->slug))->assertOk()->assertSee('2 aulas  /  1 módulo');
 });

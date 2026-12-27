@@ -83,7 +83,7 @@ class EditSchool extends EditRecord
 
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        app(CourseFiles::class)->withUploads($record, function (callable $store) use ($record, $data): void {
+        app(CourseFiles::class)->withUploads($record, function (callable $store, callable $optimize) use ($record, $data): void {
             $school = School::lockForUpdate()->findOrFail($record->getKey());
             if (array_key_exists('plan_purchase_notice', $data)) {
                 $data['plan_purchase_notice'] ??= '';
@@ -93,7 +93,7 @@ class EditSchool extends EditRecord
             }
 
             if (($data['logo_path'] ?? null) instanceof UploadedFile) {
-                $data['logo_path'] = $store($data['logo_path'], 'brand');
+                $data['logo_path'] = $school->partner_since ? $optimize($data['logo_path'], 'brand')['path'] : $store($data['logo_path'], 'brand');
             }
 
             $school->fill($data);

@@ -90,8 +90,11 @@ class LicensingOfferWriter
     private function syncItems(LicensingOffer $offer, Collection $contents, array $ceilings = [], bool $explicit = false): void
     {
         $selectedIds = $contents->pluck('id')->all();
-        $stale = DB::table('licensing_items')->where('offer_id', $offer->id)->whereNull('withdrawn_at')->where(fn ($query) => $query->whereNull('content_id')->orWhereNotIn('content_id', $selectedIds));
-        $stale->update(['withdrawn_at' => now(), ...($explicit ? ['included' => false] : [])]);
+        $stale = DB::table('licensing_items')->where('offer_id', $offer->id)->where(fn ($query) => $query->whereNull('content_id')->orWhereNotIn('content_id', $selectedIds));
+        if ($explicit) {
+            (clone $stale)->where('included', true)->update(['included' => false]);
+        }
+        $stale->whereNull('withdrawn_at')->update(['withdrawn_at' => now()]);
         $existing = DB::table('licensing_items')->where('offer_id', $offer->id)->get()->keyBy('source_key');
         foreach ($contents as $content) {
             $key = 'content-'.$content->id;
@@ -153,7 +156,35 @@ class LicensingOfferWriter
         $school = $package->offer->producer;
 
         return config('eduflow.licensing.paid_provider_verified') === true && filled($school->licensing_payment_secret) && filled($school->licensing_payment_account)
-            && filled($package->checkout_url) && PaymentOfferMapping::where('school_id', $school->id)->where('purpose', 'licensing')->where('licensing_package_id', $package->id)->get()->contains(fn (PaymentOfferMapping $mapping): bool => EnrollmentWebhook::where('school_id', $school->id)->where('enabled', true)->where('identification_strategy', $mapping->external_product_id === null ? 'offer_only' : 'product_offer')->exists());
+            && filled($package->checkout_url) && PaymentOfferMapping::where('school_id', $school->id)->where('purpose', 'licensing')
+                ->where('licensing_package_id', $package->id)->whereNull('connection_id')->get()
+                ->contains(fn (PaymentOfferMapping $mapping): bool => $this->financialWebhookReady($school, $mapping->external_product_id === null ? 'offer_only' : 'product_offer'));
+    }
+
+    /** @return array<string, bool> */
+    public function globalChecks(School $school, ?int $catalogCount = null): array
+    {
+        return [
+            'Cursos no catálogo' => $catalogCount === null ? app(PartnerCatalog::class)->catalog()->exists() : $catalogCount > 0,
+            'Vendas de créditos habilitadas' => $this->settings->allowsNewSales($school),
+            'E-mail ativo e testado' => $school->smtp_enabled && $school->smtp_verified_at,
+            'Autenticação de créditos configurada' => filled($school->licensing_payment_secret) && filled($school->licensing_payment_account),
+            'Provedor de pagamento homologado' => config('eduflow.licensing.paid_provider_verified') === true,
+            'Webhook financeiro ativo por produto e oferta' => $this->financialWebhookReady($school, 'product_offer'),
+        ];
+    }
+
+    public function globalMappings(School $school, array $packageIds): Collection
+    {
+        return $school->paymentOfferMappings()->where('purpose', 'licensing')->whereNull('connection_id')
+            ->whereNotNull('external_product_id')->whereIn('licensing_package_id', $packageIds)->get()->keyBy('licensing_package_id');
+    }
+
+    private function financialWebhookReady(School $school, string $strategy): bool
+    {
+        return EnrollmentWebhook::where('school_id', $school->id)->where('enabled', true)
+            ->where(fn ($query) => $query->whereNull('provider')->orWhere('provider', '!=', 'kavoo'))
+            ->where('identification_strategy', $strategy)->exists();
     }
 
     public function publish(LicensingOffer $offer, bool $enabled): void

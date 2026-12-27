@@ -4,6 +4,7 @@ namespace App\Filament\Resources\IssuedCertificates;
 
 use App\Filament\Resources\IssuedCertificates\Pages\ListIssuedCertificates;
 use App\Filament\Resources\Leads\LeadResource;
+use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\IssuedCertificate;
 use App\Services\IssuedCertificateStatus;
 use App\Services\SchoolContext;
@@ -23,11 +24,18 @@ class IssuedCertificateResource extends Resource
 {
     protected static ?string $model = IssuedCertificate::class;
 
-    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedAcademicCap;
+    protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedDocumentCheck;
+
+    protected static ?string $navigationLabel = 'Certificados emitidos';
 
     protected static ?string $modelLabel = 'certificado emitido';
 
     protected static ?string $pluralModelLabel = 'Certificados emitidos';
+
+    public static function getNavigationGroup(): ?string
+    {
+        return SchoolResource::partnerSchoolNavigationGroup();
+    }
 
     public static function getEloquentQuery(): Builder
     {

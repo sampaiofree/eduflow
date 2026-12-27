@@ -403,9 +403,9 @@ test('a presentation video takes precedence over the cover and learning copy use
     Content::factory()->for($course)->freeVideo()->create();
     $this->get(showcaseUrl($course))->assertOk()
         ->assertSeeInOrder(['youtube-nocookie.com/embed', $course->title, 'Objetivos', 'Conheça os temas.', 'Organização', 'Comunicação'], false)
-        ->assertDontSee('class="presentation-hero"', false);
+        ->assertDontSee(['class="presentation-hero"', 'class="course-art"'], false);
     $course->update(['presentation_video_url' => null, 'presentation_benefits' => []]);
-    $this->get(showcaseUrl($course))->assertOk()->assertSee('class="presentation-hero"', false)
+    $this->get(showcaseUrl($course))->assertOk()->assertSee('class="course-art"', false)
         ->assertSee('Objetivos')->assertSee('Conheça os temas.');
     $course->update(['learning_description' => null]);
     $this->get(showcaseUrl($course))->assertOk()

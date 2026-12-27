@@ -16,6 +16,7 @@ use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
@@ -55,7 +56,7 @@ class CertificatesRelationManager extends RelationManager
             Section::make('Imagens do certificado')->schema([
                 Repeater::make('model_images')
                     ->label('Imagens do certificado')
-                    ->helperText(fn (): string => app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id) ? 'A primeira imagem será a capa. Use imagens sem dados pessoais reais. Salve o certificado para aplicar as alterações.' : SchoolStorage::SETUP_REQUIRED)
+                    ->helperText(fn (): string => app(SchoolStorage::class)->brand($this->getOwnerRecord()->school_id) ? 'A primeira imagem será a capa. Use imagens sem dados pessoais reais. Salve o certificado para aplicar as alterações.' : SchoolStorage::SETUP_REQUIRED)
                     ->defaultItems(0)
                     ->maxItems(Certificate::MAX_MODEL_IMAGES)
                     ->addActionLabel('Adicionar imagem')
@@ -69,7 +70,7 @@ class CertificatesRelationManager extends RelationManager
                             ->storeFiles(false)
                             ->fetchFileInformation(false)
                             ->uploadingMessage('Enviando imagem…')
-                            ->disabled(fn (): bool => ! app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id))
+                            ->disabled(fn (): bool => ! app(SchoolStorage::class)->brand($this->getOwnerRecord()->school_id))
                             ->saved()
                             ->getUploadedFileUsing(function (string $file, ?Certificate $record): ?array {
                                 $index = $record ? array_search($file, array_column($record->modelImages(), 'path'), true) : false;
@@ -93,6 +94,7 @@ class CertificatesRelationManager extends RelationManager
             ])->columns(2)->columnSpanFull(),
             Section::make('Emissão do certificado')->collapsed()->columnSpanFull()->schema([
                 Toggle::make('issue_enabled')->label('Habilitar emissão')->default(false),
+                Checkbox::make('confirm_review')->label('Conferi a prévia, emissor, arte, assinatura, carga horária, ementa e requisitos desta versão.')->helperText('Salve as alterações com a emissão desligada. Abra as prévias na lista e volte para confirmar.')->visible(fn (?Certificate $record): bool => $record?->partner_review !== null),
                 Select::make('template_mode')->label('Modelo de emissão')->options(function (?Certificate $record): array {
                     $resolver = app(CertificateTemplateResolver::class);
                     $available = $resolver->ready($resolver->school($this->getOwnerRecord()->school));
@@ -122,7 +124,7 @@ class CertificatesRelationManager extends RelationManager
         return FileUpload::make($attribute)->visible(fn (Get $get): bool => $get('template_mode') === 'custom')->label($label)->image()->acceptedFileTypes(CertificateMedia::TEMPLATE_MIMES)
             ->helperText('Salve a arte para posicionar os campos. Trocar a arte desativa a emissão até revisar o mapa.')
             ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))
-            ->disabled(fn (): bool => ! app(SchoolStorage::class)->settings($this->getOwnerRecord()->school_id))->saved()
+            ->disabled(fn (): bool => ! app(SchoolStorage::class)->brand($this->getOwnerRecord()->school_id))->saved()
             ->getUploadedFileUsing(function (string $file, ?Certificate $record) use ($attribute, $side): ?array {
                 return $file === $record?->$attribute
                     ? ['type' => 'image/png'] + app(CourseFiles::class)->previewFile($file, route('preview.certificate.template', [$this->getOwnerRecord(), $record->id, $side]))
@@ -145,6 +147,8 @@ class CertificatesRelationManager extends RelationManager
                     'plan_ids' => $record->plans()->pluck('plans.id')->all(),
                 ]))
                 ->using(fn (Certificate $record, array $data): Certificate => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Certificate::class, $data, $record)),
+            Action::make('reviewFront')->label('Prévia da frente')->visible(fn (Certificate $record): bool => $record->partner_review !== null)->url(fn (Certificate $record): string => route('preview.certificate.test', [$record->course_id, $record->id, 'front']))->openUrlInNewTab(),
+            Action::make('reviewBack')->label('Prévia do verso')->visible(fn (Certificate $record): bool => $record->partner_review !== null && filled(app(CertificateTemplateResolver::class)->resolve($record)->template_back_path))->url(fn (Certificate $record): string => route('preview.certificate.test', [$record->course_id, $record->id, 'back']))->openUrlInNewTab(),
             Action::make('duplicate')->label('Duplicar')->icon('heroicon-o-document-duplicate')
                 ->modalHeading('Duplicar certificado')
                 ->modalDescription('A cópia será criada em rascunho, com as mesmas imagens e planos vinculados.')

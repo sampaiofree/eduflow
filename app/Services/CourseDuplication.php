@@ -4,7 +4,6 @@ namespace App\Services;
 
 use App\Models\Course;
 use App\Models\Plan;
-use App\Models\SchoolStorageSetting;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -36,6 +35,9 @@ class CourseDuplication
                 $copy->cover_path = null;
                 $copy->requires_commercial_review = true;
                 $copy->save();
+                if ($source->school->partner_since && (app(SchoolWallet::class)->blocked($source->courseLicenses()->with('schoolLicense.offer')->get()->pluck('schoolLicense'), true) || app(SchoolWallet::class)->balance($source->school_id) < 0)) {
+                    throw ValidationException::withMessages(['course' => 'Duplicação bloqueada pela licença ou saldo devedor.']);
+                }
                 $licenseLinks = [];
                 foreach ($source->courseLicenses()->get() as $link) {
                     $newLink = $link->replicate();
@@ -45,7 +47,7 @@ class CourseDuplication
                     $newLink->save();
                     $licenseLinks[$link->id] = $newLink->id;
                 }
-                $copyFile = function (?string $path, bool $optional = false, string $folder = 'copies') use ($source, $copy, $files, $storage, &$settings, &$created): ?string {
+                $copyFile = function (?string $path, bool $optional = false, string $folder = 'copies', bool $ownMaterial = false) use ($source, $copy, $files, $storage, &$settings, &$created): ?string {
                     if (! $path) {
                         return null;
                     }
@@ -53,15 +55,25 @@ class CourseDuplication
                         throw ValidationException::withMessages(['file' => 'O arquivo não pertence ao curso de origem.']);
                     }
 
-                    $settings ??= $storage->requireSettings($source->school_id);
+                    if (app(LicensedMaterialMedia::class)->shared($path)) {
+                        abort_unless(app(LicensedMaterialMedia::class)->authorized($source, $path), 403);
+
+                        return $files->prefix($copy).substr($path, strlen($files->prefix($source)));
+                    }
+                    $settings = $ownMaterial ? $storage->requireSettings($source->school_id) : $storage->requireBrand($source->school_id);
                     $disk = $storage->disk($settings);
                     if ($optional && ! $storage->perform(fn () => $disk->fileExists($path))) {
                         return null;
                     }
                     $new = $files->prefix($copy).$folder.'/'.Str::uuid().'.'.pathinfo($path, PATHINFO_EXTENSION);
-                    $created[] = $new;
+                    $created[$settings->school_id]['version'] = $settings->version;
+                    $created[$settings->school_id]['paths'][] = $new;
                     if (! $storage->perform(fn () => $disk->copy($path, $new))) {
                         throw new MediaUnavailable;
+                    }
+
+                    if ($settings->school_id !== $source->school_id) {
+                        $storage->track($settings, $new, $storage->metadata($settings, $new)['size']);
                     }
 
                     return $new;
@@ -80,7 +92,7 @@ class CourseDuplication
                     $item = $content->replicate();
                     $item->course_id = $copy->id;
                     $item->module_id = $content->module_id ? $moduleIds[$content->module_id] : null;
-                    $item->pdf_path = $copyFile($content->pdf_path);
+                    $item->pdf_path = $copyFile($content->pdf_path, ownMaterial: true);
                     if ($content->material_format === 'images') {
                         $item->status = 'draft';
                     }
@@ -88,9 +100,9 @@ class CourseDuplication
                     $contentCopies[$content->id] = $item;
                     foreach ($content->pages as $page) {
                         $pageCopy = $page->replicate();
-                        $pageCopy->image_path = $copyFile($page->image_path);
-                        $pageCopy->thumbnail_path = $page->thumbnail_path === $page->image_path ? $pageCopy->image_path : $copyFile($page->thumbnail_path);
-                        $pageCopy->reading_path = $copyFile($page->reading_path, optional: true);
+                        $pageCopy->image_path = $copyFile($page->image_path, ownMaterial: true);
+                        $pageCopy->thumbnail_path = $page->thumbnail_path === $page->image_path ? $pageCopy->image_path : $copyFile($page->thumbnail_path, ownMaterial: true);
+                        $pageCopy->reading_path = $copyFile($page->reading_path, optional: true, ownMaterial: true);
                         $item->pages()->save($pageCopy);
                     }
                     if ($licensed = $content->licensedCopy()) {
@@ -113,6 +125,9 @@ class CourseDuplication
                         return $image;
                     }, $certificate->modelImages());
                     $item->issue_enabled = false;
+                    if ($item->partner_review !== null) {
+                        $item->partner_review = 'pending';
+                    }
                     $item->template_front_path = $copyFile($certificate->template_front_path, folder: 'certificate-issuance/templates');
                     $item->template_back_path = $copyFile($certificate->template_back_path, folder: 'certificate-issuance/templates');
                     if ($item->template_front_path || $item->template_back_path) {
@@ -146,7 +161,7 @@ class CourseDuplication
                     }
                     $contentCopies[$content->id]->plans()->sync($links);
                 }
-                $copy->cover_path = $copyFile($source->cover_path);
+                $copy->cover_path = $source->coverDesign() ? null : $copyFile($source->cover_path);
                 if ($copy->cover_path && $settings) {
                     $variants = [];
                     $dimensions = array_column($source->cover_variants['files'] ?? [], null, 'path');
@@ -169,9 +184,9 @@ class CourseDuplication
                 return $copy->unsetRelations();
             });
         } catch (Throwable $exception) {
-            if ($settings instanceof SchoolStorageSetting && $created !== []) {
+            foreach ($created as $schoolId => $group) {
                 try {
-                    $storage->deleteUncommitted($source->school_id, $settings->version, $created);
+                    $storage->deleteUncommitted($schoolId, $group['version'], $group['paths']);
                 } catch (Throwable) {
                     Log::warning('Falha ao limpar arquivos de uma cópia incompleta', ['school_id' => $source->school_id]);
                 }

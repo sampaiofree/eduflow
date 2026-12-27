@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Course;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 
@@ -13,6 +14,8 @@ class PlanContentTotals
     {
         $freeCounts = $course->contents()->where('school_id', $course->school_id)
             ->where('status', 'published')->whereIn('access_level', ['public', 'registered'])
+            ->where(fn (Builder $query): Builder => $query->where('type', 'video')
+                ->orWhereIn('material_format', CourseAccess::FREE_MATERIAL_FORMATS))
             ->select('type')->selectRaw('COUNT(DISTINCT id) as total')->groupBy('type')->pluck('total', 'type');
 
         $paidCounts = DB::table('plans')

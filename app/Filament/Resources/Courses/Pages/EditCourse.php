@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Courses\Pages;
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Leads\LeadResource;
+use App\Models\Course;
 use App\Models\LicensingOffer;
 use App\Models\Plan;
 use App\Services\CourseDuplication;
@@ -13,22 +14,29 @@ use App\Services\CourseRecordWriter;
 use App\Services\LicenseBalance;
 use App\Services\LicensingContext;
 use App\Services\LicensingSettings;
+use App\Services\PartnerCatalog;
 use App\Services\SchoolCapabilities;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Filament\Schemas\Schema;
 use Filament\Support\Components\Attributes\Unexposed;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Livewire\Attributes\Locked;
 
 class EditCourse extends EditRecord
 {
     use ReportsDomainErrors;
 
     protected static string $resource = CourseResource::class;
+
+    #[Locked]
+    public bool $applySalesTextsOnSave = false;
 
     protected ?string $subheading = 'Gerencie os dados, conteúdos e planos deste curso.';
 
@@ -47,34 +55,56 @@ class EditCourse extends EditRecord
                     'published' => 'Publicado', 'archived' => 'Arquivado', default => 'Rascunho'
                 };
 
-                return 'Venda ao aluno · '.$sales.' | Licenciamento · '.($offer?->enabled ? 'Vitrine habilitada' : 'Vitrine desabilitada');
+                $inCatalog = $offer?->catalog_status === 'available' && $this->record->status !== 'archived'
+                    && app(LicensingSettings::class)->producerEnabled($this->record->school)
+                    && app(PartnerCatalog::class)->items()->where('i.offer_id', $offer->id)->exists();
+
+                return 'Alunos · '.$sales.' | Escolas · '.($inCatalog ? 'Na vitrine' : 'Fora da vitrine');
             }
         }
 
         return $this->subheading;
     }
 
-    #[Unexposed]
-    public function hasCombinedRelationManagerTabsWithContent(): bool
+    protected function getAllRelationManagers(): array
     {
-        return true;
+        return Arr::only(parent::getAllRelationManagers(), $this->activeRelationManager ?? '');
+    }
+
+    protected function hasUnsavedDataChangesAlert(): bool
+    {
+        return blank($this->activeRelationManager);
     }
 
     #[Unexposed]
-    public function getContentTabLabel(): string
+    public function content(Schema $schema): Schema
     {
-        return 'Dados do curso';
+        return $schema->components([
+            $this->getCachedRelationManagers() === []
+                ? $this->getFormContentComponent()
+                : $this->getRelationManagersContentComponent(),
+        ]);
     }
 
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        return app(CourseRecordWriter::class)->updateCourse($record, $data);
+        if ($this->applySalesTextsOnSave) {
+            $data += Course::RECOMMENDED_SALES_TEXTS;
+        }
+
+        return app(CourseRecordWriter::class)->updateCourse($record, $data, resetPlanTexts: $this->applySalesTextsOnSave);
     }
 
     protected function afterSave(): void
     {
+        $this->applySalesTextsOnSave = false;
+        $previousTitle = $this->record->title;
         $this->record->refresh();
-        $this->refreshFormData(['cover_path', 'presentation_testimonials']);
+        $this->refreshFormData(['cover_design', 'cover_path', 'presentation_testimonials']);
+
+        if ($this->record->title !== $previousTitle) {
+            $this->dispatch('refresh-sidebar');
+        }
     }
 
     protected function getHeaderActions(): array
@@ -102,7 +132,7 @@ class EditCourse extends EditRecord
                     });
                     Notification::make()->title('Plano manual criado')->success()->send();
                 }),
-            Action::make('licensing')->label('Licenciamento')->visible(fn (): bool => app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $this->record->school) && app(LicensingSettings::class)->producerEnabled($this->record->school) && ! $this->record->isLicensed() && app(LicensingContext::class)->allows(auth()->user(), $this->record->school_id))->url(fn (): string => CourseResource::getUrl('licensing', ['record' => $this->record])),
+            Action::make('licensing')->label('Vitrine e créditos')->visible(fn (): bool => app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $this->record->school) && app(LicensingSettings::class)->producerEnabled($this->record->school) && ! $this->record->isLicensed() && app(LicensingContext::class)->allows(auth()->user(), $this->record->school_id))->url(fn (): string => CourseResource::getUrl('licensing', ['record' => $this->record])),
             Action::make('preview')->label('Prévia')->color('gray')->outlined()->url(fn (): string => route('preview.course', $this->record))->openUrlInNewTab(),
             Action::make('copyPublicLink')->label('Copiar link público')
                 ->color('gray')->outlined()
@@ -111,7 +141,7 @@ class EditCourse extends EditRecord
                 ->schema([TextInput::make('url')->label('Link público')->readOnly()->copyable()])
                 ->modalSubmitAction(false)->modalCancelActionLabel('Fechar'),
             Action::make('public')->label('Abrir página')->color('gray')->outlined()->url(fn (): string => route('public.course', ['school' => $this->record->school->slug, 'course' => $this->record->slug, 'tab' => 'estudar']))->openUrlInNewTab()->visible(fn (): bool => $this->record->status === 'published'),
-            Action::make('publish')->label('Publicar')->color('primary')->requiresConfirmation()->visible(fn (): bool => $this->record->status !== 'published')->action(function (): void {
+            Action::make('publish')->label('Publicar para alunos')->color('primary')->requiresConfirmation()->visible(fn (): bool => $this->record->status !== 'published')->action(function (): void {
                 app(CoursePublishing::class)->publish($this->record);
                 $this->record->refresh();
                 $this->refreshFormData(['status']);

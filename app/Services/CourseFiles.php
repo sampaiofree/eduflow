@@ -47,11 +47,12 @@ class CourseFiles
 
         try {
             if ($type === 'material-page' && $owner instanceof Course && app(LicensedMaterialMedia::class)->protectedPath($path)) {
-                app(LicensedMaterialMedia::class)->read($owner, $path, $this->storage->requireSettings($schoolId));
+                $media = app(LicensedMaterialMedia::class);
+                $media->read($owner, $path, $media->shared($path) ? $this->storage->requireBrand($schoolId) : $this->storage->requireSettings($schoolId));
 
                 return;
             }
-            $metadata = $this->storage->metadata($this->storage->requireSettings($schoolId), $path);
+            $metadata = $this->storage->metadata($type === 'image' ? $this->storage->requireBrand($schoolId) : $this->storage->requireSettings($schoolId), $path);
             $mimeTypes = match ($type) {
                 'pdf' => ['application/pdf'],
                 'material-page' => ['image/webp'],
@@ -96,7 +97,7 @@ class CourseFiles
             return $this->storage->serialized($schoolId, function () use ($schoolId, $owner, $operation, &$settings, &$paths): mixed {
                 $store = function (UploadedFile $file, string $folder) use ($schoolId, $owner, &$settings, &$paths): string {
                     try {
-                        $settings ??= $this->storage->requireSettings($schoolId);
+                        $settings ??= $folder === 'pdfs' ? $this->storage->requireSettings($schoolId) : $this->storage->requireBrand($schoolId);
                         $type = $folder === 'pdfs' ? 'pdf' : 'image';
                         $this->validateFile($file, $type);
                         $mime = $file->getMimeType();
@@ -109,6 +110,7 @@ class CourseFiles
                         $path = $this->prefix($owner).($owner instanceof Course ? $folder.'/' : '').Str::uuid().'.'.$extension;
                         $paths[] = $path;
                         $this->upload($settings, $file, $path, $mime);
+                        $this->storage->track($settings, $path, $file->getSize(), deferQuota: true);
 
                         return $path;
                     } finally {
@@ -118,7 +120,7 @@ class CourseFiles
                     }
                 };
                 $optimize = function (UploadedFile|string $source, string $folder, bool $intermediateCoverOnly = false) use ($schoolId, $owner, &$settings, &$paths): array {
-                    $settings ??= $this->storage->requireSettings($schoolId);
+                    $settings ??= $this->storage->requireBrand($schoolId);
                     $disk = $this->storage->disk($settings);
                     try {
                         if ($source instanceof UploadedFile) {
@@ -141,12 +143,17 @@ class CourseFiles
                             fclose($stream);
                         }
                         $variants = [];
-                        foreach (app(CourseImageEncoder::class)->encode($bytes, $folder === 'certificates', $intermediateCoverOnly) as $width => $encoded) {
+                        $images = app(CourseImageEncoder::class)->encode($bytes, $folder === 'certificates', $intermediateCoverOnly);
+                        if (($owner instanceof School && $owner->partner_since) || ($owner instanceof Course && $folder === 'testimonials' && $owner->school->partner_since)) {
+                            $images = array_slice($images, -1, 1, true);
+                        }
+                        foreach ($images as $width => $encoded) {
                             $path = $this->prefix($owner).$folder.'/'.Str::uuid().'.webp';
                             $paths[] = $path;
                             if (! $this->storage->perform(fn () => $disk->put($path, $encoded, ['ContentType' => 'image/webp', 'CacheControl' => SchoolStorage::PUBLIC_CACHE_CONTROL]))) {
                                 throw new MediaUnavailable;
                             }
+                            $this->storage->track($settings, $path, strlen($encoded), deferQuota: true);
                             $variants[] = ['width' => $width, 'height' => getimagesizefromstring($encoded)[1], 'path' => $path];
                         }
                         if ($variants === []) {
@@ -165,12 +172,12 @@ class CourseFiles
 
                 $storeCertificateTemplate = function (Course|School $course, UploadedFile $file) use ($schoolId, &$settings, &$paths): string {
                     $media = app(CertificateMedia::class);
-                    $settings ??= $this->storage->requireSettings($schoolId);
+                    $settings ??= $this->storage->requireBrand($schoolId);
                     $bytes = $media->templateBytes($file);
                     app(CertificateRenderer::class)->image($bytes);
                     $path = $media->path($course, 'templates');
                     $paths[] = $path;
-                    $media->write($settings, $path, $bytes);
+                    $media->write($settings, $path, $bytes, deferQuota: true);
                     if ($file instanceof TemporaryUploadedFile) {
                         $file->delete();
                     }
@@ -178,12 +185,17 @@ class CourseFiles
                     return $path;
                 };
 
-                return $operation($store, $optimize, $storeCertificateTemplate);
+                $result = $operation($store, $optimize, $storeCertificateTemplate);
+                if (($owner instanceof School ? $owner : $owner->school)->partner_since) {
+                    $this->storage->reconcileBrand($owner, $paths !== [] && $settings->school_id !== $schoolId);
+                }
+
+                return $result;
             });
         } catch (Throwable $exception) {
             if ($paths !== []) {
                 try {
-                    $this->storage->deleteUncommitted($schoolId, $settings->version, $paths);
+                    $this->storage->deleteUncommitted($settings->school_id, $settings->version, $paths);
                 } catch (Throwable) {
                     Log::warning('Falha ao limpar upload incompleto', ['school_id' => $schoolId]);
                 }

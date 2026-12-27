@@ -14,6 +14,7 @@ use App\Models\SchoolStorageSetting;
 use App\Models\User;
 use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
+use App\Services\CreditLedger;
 use App\Services\EnrollmentWriter;
 use App\Services\LicenseActivation;
 use App\Services\LicenseBalance;
@@ -26,7 +27,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 
-test('a new school claims five credits imports a private workbook publishes manually and recovers one cancelled enrollment', function (bool $exclusive): void {
+test('a new school claims five credits imports a private workbook and cancels an enrollment under the free package policy', function (bool $exclusive, bool $recoverable, int $balance): void {
     config(['eduflow.licensing.legacy_test_mode' => ! $exclusive]);
     fakeSchoolStorage(false);
     Http::preventStrayRequests();
@@ -45,11 +46,19 @@ test('a new school claims five credits imports a private workbook publishes manu
     ContentPage::factory()->for($pdf)->create();
     $pdf->update(['status' => 'published']);
     $writer = app(LicensingOfferWriter::class);
-    $offer = $writer->save($source, ['headline' => 'Administração com sua marca', 'selection_mode' => 'all']);
+    $offer = $writer->save($source, [
+        'headline' => 'Administração com sua marca', 'selection_mode' => 'all',
+        'recovery_policy' => $recoverable ? ['enabled' => true, 'days' => 10, 'limit' => 1, 'free' => true, 'block_certificate' => true] : null,
+    ]);
     $package = $writer->savePackage($offer, ['label' => '5 gratuitos', 'quantity' => 5, 'price_cents' => 0, 'is_free' => true, 'enabled' => true]);
     $writer->publish($offer, true);
     auth()->logout();
-    $this->get(route('licensing.show', $offer->public_key))->assertOk()->assertSee('5 créditos');
+    $page = $this->get(route('licensing.show', $offer->public_key))->assertOk()->assertSee('5 créditos');
+    if ($recoverable) {
+        $page->assertDontSee('Créditos de uso único');
+    } else {
+        $page->assertSee('Créditos de uso único');
+    }
     $this->post(route('licensing.free.request', [$offer->public_key, $package->id]), ['name' => 'Escola Fictícia', 'email' => 'school@example.test', 'phone' => '27999990000', 'document' => '52998224725'])->assertRedirect();
     expect(SchoolLicense::count())->toBe(0);
     $token = app(LicenseActivation::class)->issue(DB::table('licensing_orders')->sole()->id);
@@ -86,9 +95,11 @@ test('a new school claims five credits imports a private workbook publishes manu
     $content = $course->contents()->sole();
     $page = $content->pages()->sole();
     $this->get(route('student.study.page', ['studentSchool' => $school->slug, 'course' => $course->slug, 'content' => $content->id, 'page' => $page->id, 'v' => $content->file_version]))->assertOk()->assertHeader('Content-Type', 'image/webp');
+    expect(app(CreditLedger::class)->recoveryPreview($enrollment)[0]['eligible'])->toBe($recoverable);
     $enrollments->cancel($admin, $enrollment, 'Solicitação de teste');
-    expect(app(LicenseBalance::class)->balance($license))->toBe(5)->and($enrollment->fresh()->status)->toBe('cancelled');
+    expect(app(LicenseBalance::class)->balance($license))->toBe($balance);
+    expect($enrollment->fresh()->status)->toBe('cancelled');
     Queue::assertPushed(SendLicensingClaim::class);
     Queue::assertPushed(SendEnrollmentNotice::class, 2);
     Http::assertNothingSent();
-})->with(['legacy' => false, 'exclusive pilot' => true]);
+})->with(['legacy with recovery' => [false, true, 5], 'exclusive pilot with recovery' => [true, true, 5], 'single use by default' => [true, false, 4]]);

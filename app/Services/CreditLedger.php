@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Enrollment;
 use App\Models\IssuedCertificate;
+use App\Models\School;
 use App\Models\SchoolLicense;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -65,6 +66,11 @@ class CreditLedger
     {
         DB::transaction(function () use ($enrollment): void {
             $licenses = $this->lockEnrollmentLicenses($enrollment);
+            if (School::whereKey($enrollment->school_id)->whereNotNull('partner_since')->exists()) {
+                app(SchoolWallet::class)->consume($enrollment, $licenses);
+
+                return;
+            }
             $units = [];
             foreach ($licenses as $license) {
                 if (DB::table('license_credit_uses')->where('enrollment_id', $enrollment->id)->where('license_id', $license->id)->exists()) {
@@ -90,6 +96,9 @@ class CreditLedger
 
     public function recoveryPreview(Enrollment $enrollment): array
     {
+        if (DB::table('school_credit_uses')->where('enrollment_id', $enrollment->id)->exists()) {
+            return app(SchoolWallet::class)->recovery($enrollment);
+        }
         $issued = IssuedCertificate::where('enrollment_id', $enrollment->id)->finalized()->exists();
 
         return DB::table('license_credit_uses')->where('enrollment_id', $enrollment->id)->orderBy('license_id')->get()->map(function (stdClass $use) use ($issued): array {
@@ -111,7 +120,8 @@ class CreditLedger
     {
         return match (true) {
             $use->outcome !== 'consumed' || (int) $unit->current_use_id !== (int) $use->id => 'Uso já encerrado',
-            ! $policy['enabled'] || ($lot->is_free && ! $policy['free']) => 'Política do pacote',
+            $lot->is_free && ! $policy['free'] => 'Crédito gratuito de uso único',
+            ! $policy['enabled'] => 'Política do pacote',
             now()->gte(Carbon::parse($use->recovery_deadline, 'UTC')) => 'Prazo encerrado',
             $unit->recovery_count >= $policy['limit'] => 'Limite de recuperação atingido',
             $policy['block_certificate'] && $issued => 'Certificado emitido',
@@ -122,6 +132,9 @@ class CreditLedger
     public function recover(Enrollment $enrollment): array
     {
         return DB::transaction(function () use ($enrollment): array {
+            if (DB::table('school_credit_uses')->where('enrollment_id', $enrollment->id)->exists()) {
+                return app(SchoolWallet::class)->recovery($enrollment, true);
+            }
             $licenses = $this->lockEnrollmentLicenses($enrollment)->keyBy('id');
             $issued = IssuedCertificate::where('enrollment_id', $enrollment->id)->finalized()->exists();
             $results = [];
@@ -184,6 +197,9 @@ class CreditLedger
     public function reverse(int $itemId): void
     {
         DB::transaction(function () use ($itemId): void {
+            if (app(SchoolWallet::class)->refundPurchase($itemId)) {
+                return;
+            }
             $lot = DB::table('license_credit_lots')->where('order_item_id', $itemId)->first();
             if (! $lot || $lot->reversed_at) {
                 return;

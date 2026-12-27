@@ -43,9 +43,9 @@ class SchoolTransactionalEmail
             'email' => $enrollment->lead->email,
             'password' => $password,
             'warning' => $firstAccess ? 'Sua senha temporária vale por 24 horas a partir da criação. Não envie sua senha para ninguém. Se não funcionar, toque em “Esqueci minha senha” na página de entrada.' : null,
-            'note' => $firstAccess ? null : 'Esqueceu sua senha? Toque em “Esqueci minha senha” na página de entrada.',
+            'note' => $firstAccess ? null : 'Use sua senha atual. Se precisar, recupere o acesso em '.$this->url($school, 'recover'),
             'helpTitle' => $firstAccess ? 'Não conseguiu entrar?' : 'Precisa de ajuda?',
-        ]);
+        ], student: true);
     }
 
     public function recovery(SchoolIntegrationConnections $connections, School $school, string $recipient, #[SensitiveParameter] string $code): void
@@ -68,11 +68,29 @@ class SchoolTransactionalEmail
             'warning' => 'O código vale por 10 minutos a partir da solicitação. Se vencer, peça outro código. Não envie este código para ninguém.',
             'note' => 'Não pediu para trocar a senha? Pode ignorar este e-mail.',
             'helpTitle' => 'Precisa de ajuda?',
-        ]);
+        ], student: true);
     }
 
-    public function licensingClaim(SchoolIntegrationConnections $connections, School $school, string $recipient, #[SensitiveParameter] string $url): void
+    public function licensingClaim(SchoolIntegrationConnections $connections, School $school, string $recipient, #[SensitiveParameter] string $url, int $credits = 0, int $bonus = 0): void
     {
+        if ($credits > 0) {
+            $quantity = $credits === 1 ? '1 crédito global' : number_format($credits, 0, ',', '.').' créditos globais';
+            if ($bonus > 0) {
+                $quantity .= ' ('.($credits - $bonus).' + '.$bonus.' de bônus)';
+            }
+            $this->send($connections, $school, $recipient, [
+                'subject' => 'Ative seus créditos globais — '.$school->name,
+                'preheader' => 'Pagamento aprovado. Confirme a escola que receberá o saldo.',
+                'title' => 'Pagamento aprovado',
+                'intro' => "Sua compra de {$quantity} foi aprovada. Entre com o e-mail da compra e confirme a escola parceira que receberá o saldo.",
+                'action' => 'ATIVAR CRÉDITOS', 'url' => $url,
+                'warning' => 'Este link vale por 30 minutos. Se expirar, abra o link para solicitar outro.',
+                'note' => 'Depois da confirmação, consulte o saldo e o extrato em Financeiro → Créditos.',
+            ]);
+
+            return;
+        }
+
         $this->send($connections, $school, $recipient, [
             'subject' => 'Ative sua licença — '.$school->name,
             'preheader' => 'Seus créditos aguardam a confirmação da sua conta.',
@@ -103,7 +121,7 @@ class SchoolTransactionalEmail
     }
 
     /** @param array{subject: string, preheader: string, title: string, intro: string, greeting?: string, course?: string, plan?: string, action?: string, url?: string, stepsTitle?: string, steps?: list<string>, email?: string, password?: ?string, code?: string, warning?: ?string, note?: ?string, helpTitle?: string, footer?: string} $content */
-    private function send(SchoolIntegrationConnections $connections, School $school, string $recipient, #[SensitiveParameter] array $content): void
+    private function send(SchoolIntegrationConnections $connections, School $school, string $recipient, #[SensitiveParameter] array $content, bool $student = false): void
     {
         $data = $content + [
             'school' => $school,
@@ -117,7 +135,7 @@ class SchoolTransactionalEmail
         ];
 
         $connections->sendEmail(
-            $school, $recipient, $content['subject'],
+            $student ? app(PartnerPlatform::class)->transport($school) : $school, $recipient, $content['subject'],
             html_entity_decode(view('emails.text.school', $data)->render(), ENT_QUOTES | ENT_HTML5, 'UTF-8'),
             view('emails.school', $data)->render(),
         );

@@ -28,7 +28,9 @@ class School extends Model
         'default_plan_variant' => 'completos',
     ];
 
-    protected $attributes = ['primary_color' => '#06498F', 'cta_color' => '#087E30', 'status' => 'active', 'licensing_producer_enabled' => false] + self::DEFAULT_LAYOUTS;
+    public const array RECOMMENDED_COLORS = ['primary_color' => '#06498F', 'cta_color' => '#087E30'];
+
+    protected $attributes = ['status' => 'active', 'licensing_producer_enabled' => false] + self::RECOMMENDED_COLORS + self::DEFAULT_LAYOUTS;
 
     protected function casts(): array
     {

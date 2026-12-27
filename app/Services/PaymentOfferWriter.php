@@ -27,6 +27,12 @@ class PaymentOfferWriter
                 abort_unless(app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $school), 403);
             }
             $input['purpose'] ??= 'enrollment';
+            $connection = $input['connection_id'] ?? $mapping->connection_id;
+            if ($connection !== null) {
+                abort_unless($school->partner_since && $input['purpose'] === 'enrollment' && $school->enrollmentWebhooks()->where('provider', 'kavoo')->whereKey($connection)->exists() && (! $mapping->exists || $mapping->connection_id === $connection), 403);
+                $input['identification_strategy'] = 'product_offer';
+                $mapping->connection_id = $connection;
+            }
             $input['external_product_id'] = ($input['external_product_id'] ?? null) === '' ? null : ($input['external_product_id'] ?? null);
             if (($input['identification_strategy'] ?? null) === 'offer_only') {
                 $input['external_product_id'] = null;
@@ -58,8 +64,8 @@ class PaymentOfferWriter
                 return $mapping;
             }
             $this->assertIdentityChange($mapping, $data, null);
-            $plan = Plan::where('school_id', $school->id)->where('course_id', $data['course_id'])->where('status', 'active')
-                ->whereHas('course', fn ($query) => $query->where('school_id', $school->id)->publiclyVisible())->sharedLock()->find($data['plan_id']);
+            $plan = Plan::where('school_id', $school->id)->where('course_id', $data['course_id'])->when(! $connection, fn ($query) => $query->where('status', 'active'))
+                ->whereHas('course', fn ($query) => $query->where('school_id', $school->id)->when($connection, fn ($q) => $q->where('status', '!=', 'archived')->where('licensing_import_pending', false), fn ($q) => $q->publiclyVisible()))->sharedLock()->find($data['plan_id']);
             if (! $plan) {
                 throw ValidationException::withMessages(['plan_id' => 'Selecione um plano ativo de um curso publicado desta escola.']);
             }

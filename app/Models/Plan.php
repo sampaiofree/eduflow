@@ -12,7 +12,9 @@ class Plan extends CourseRecord
 {
     use HasFactory;
 
-    protected $attributes = ['checkout_mode' => 'external', 'status' => 'inactive', 'sort_order' => 0, 'button_text' => 'Escolher plano', 'highlight_text' => 'Recomendado', 'benefits' => '[]'];
+    public const array RECOMMENDED_TEXTS = ['button_text' => 'Escolher plano', 'highlight_text' => 'Recomendado'];
+
+    protected $attributes = ['checkout_mode' => 'external', 'status' => 'inactive', 'sort_order' => 0, ...self::RECOMMENDED_TEXTS, 'benefits' => '[]'];
 
     protected function casts(): array
     {

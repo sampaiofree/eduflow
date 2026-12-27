@@ -33,6 +33,15 @@ class SchoolContext
         return $schools->firstWhere('id', session('school_context_id'));
     }
 
+    public function currentPartner(): ?School
+    {
+        $school = $this->current();
+
+        return $school?->partner_since && $school->status === 'active' && app(SchoolCapabilities::class)->isLicensed($school)
+            ? $school
+            : null;
+    }
+
     public function requireCurrent(): School
     {
         $school = $this->current();

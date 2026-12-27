@@ -11,13 +11,13 @@ class LicensingOffer extends Model
 {
     use HasFactory;
 
-    public const array DEFAULT_RECOVERY_POLICY = ['enabled' => true, 'days' => 10, 'limit' => 1, 'free' => true, 'block_certificate' => true, 'timezone' => 'America/Sao_Paulo'];
+    public const array DEFAULT_RECOVERY_POLICY = ['enabled' => true, 'days' => 10, 'limit' => 1, 'free' => false, 'block_certificate' => true, 'timezone' => 'America/Sao_Paulo'];
 
     protected $attributes = ['enabled' => false, 'selection_mode' => 'all', 'revision' => 1];
 
     protected function casts(): array
     {
-        return ['enabled' => 'boolean', 'recovery_policy' => 'array', 'revision' => 'integer'];
+        return ['commercial_template' => 'array', 'enabled' => 'boolean', 'recovery_policy' => 'array', 'revision' => 'integer'];
     }
 
     public function sourceCourse(): BelongsTo
@@ -32,7 +32,7 @@ class LicensingOffer extends Model
 
     public function packages(): HasMany
     {
-        return $this->hasMany(LicensingPackage::class, 'offer_id');
+        return $this->hasMany(LicensingPackage::class, 'offer_id')->where('global_credits', false);
     }
 
     public function licenses(): HasMany

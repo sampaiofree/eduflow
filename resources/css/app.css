@@ -1,4 +1,7 @@
 @import 'tailwindcss' source(none);
+@import './content-list.css';
+@import './course-cover.css';
+@import './global-credits.css';
 @source '../views/public/**/*.blade.php';
 @source '../views/welcome.blade.php';
 @source '../js/**/*.js';
@@ -49,10 +52,6 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .support-link-on-cover { @apply border-white/40 text-white; }
     .support-link-on-cover svg { @apply text-white; }
     .image-loader { animation: show-image-loader 0s 150ms both; }
-    .content-group, .module-group { @apply overflow-hidden rounded-xl border border-slate-200 bg-white; }
-    .module-heading { @apply flex min-h-18 list-none items-center justify-between gap-3 p-4; }
-    .module-heading::-webkit-details-marker { display: none; }
-    .module-group[open] .module-chevron { transform: rotate(180deg); }
     .content-row { @apply flex min-h-21 items-center gap-3 border-b border-slate-100 px-4 py-4 transition last:border-b-0 hover:bg-slate-50; }
     .content-icon { @apply flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand/7 text-brand-ink; }
     .content-icon svg { @apply size-5; }
@@ -70,10 +69,34 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
         .plans-carousel > .plan-card { flex-basis: calc((100% - 2.5rem) / 3); }
     }
     .recommended-plan { @apply border-2 border-cta; }
-    .recommendation-label { @apply absolute top-0 left-1/2 flex max-w-[90%] -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-2 rounded-full bg-cta px-4 py-2 text-center text-xs font-bold; color: var(--cta-foreground, #fff); overflow-wrap: anywhere; }
+    .recommendation-label { @apply -mt-11 mb-3 flex max-w-full self-center items-center sm:-mt-12 justify-center gap-2 rounded-full bg-cta px-4 py-2 text-center text-xs font-bold; color: var(--cta-foreground, #fff); overflow-wrap: anywhere; }
     .matching-plan { @apply outline-2 outline-offset-4 outline-brand; }
     .site-footer { @apply fixed right-0 bottom-0 left-0 z-30; padding-bottom: env(safe-area-inset-bottom, 0px); background: white; box-shadow: 0 -3px 20px #0f172a08; }
-    .commercial-bar { @apply bg-brand; color: var(--brand-foreground, #fff); }
+    .sales-intro {
+        background: linear-gradient(160deg, color-mix(in srgb, var(--school-primary) 8%, white), white 85%);
+    }
+    @media (width < 40rem) {
+        .sales-intro .course-art { aspect-ratio: 2.15; }
+        .sales-intro .course-art-summary { font-size: 2.9cqw; bottom: 7%; }
+        .sales-intro .course-art-category { top: 7%; }
+    }
+    body[data-course-key]:not(.student-area) .button-primary {
+        @apply rounded-xl font-bold;
+        box-shadow: inset 0 0 0 1px #0f172a26, 0 3px 6px #0f172a0e;
+    }
+    .commercial-bar { @apply border-t border-slate-200 bg-white text-slate-900; box-shadow: 0 -4px 18px #0f172a0a; }
+    .commercial-bar .button-primary { @apply min-h-12; }
+    .sales-plans .recommended-plan {
+        border-color: var(--school-primary-ink);
+        background: linear-gradient(175deg, color-mix(in srgb, var(--school-primary) 5%, white), white 40%);
+        box-shadow: 0 5px 18px color-mix(in srgb, var(--school-primary) 10%, transparent);
+    }
+    .sales-plans .recommendation-label { @apply bg-brand text-(--brand-foreground); }
+    .sales-plans .matching-plan { @apply outline-offset-2 outline-brand-ink; }
+    .sales-plans .plan-card:target { @apply ring-2 ring-brand-ink ring-offset-2; }
+    @media (width < 48rem) {
+        .sales-plans .plans-carousel:not(.single-plan) > .plan-card { flex-basis: 94%; align-self: flex-start; }
+    }
     .bottom-navigation { @apply border-t border-slate-200 bg-white; }
     .nav-item { @apply relative flex min-h-17 min-w-0 flex-col items-center justify-center gap-1.5 px-1 py-3 text-[11px] font-semibold text-slate-500 md:text-xs; }
     .nav-item svg { @apply size-5; }
@@ -84,6 +107,9 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .empty-state h2 { @apply mb-2 text-base font-bold text-slate-900; }
     .model-dialog { @apply m-auto w-[94vw] max-w-4xl border-0 bg-transparent p-0; }
     .model-dialog::backdrop { background: #0f172acc; }
+    .certificate-slides { display: flex; }
+    .certificate-slides:not(:has(> :not([hidden]))),
+    .certificate-slides:has(> :not([hidden])) + p { display: none; }
     .preview-info { @apply border-b border-amber-200 bg-amber-50 text-amber-900; }
     .preview-option { @apply rounded-md border border-amber-300 px-2 py-1; }
     .preview-option[aria-current="true"] { @apply border-amber-600 bg-amber-200 font-bold; }
@@ -190,6 +216,9 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     ::view-transition-new(*) { animation: none !important; }
 }
 
+body[data-catalog-preview] { padding-bottom: 0; }
+[data-catalog-preview] .material-reader { height: 100dvh; min-height: 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+[data-catalog-preview] .material-stage { flex: 1; height: auto; min-height: 0; }
 .reader-fullscreen { padding-bottom: 0; overflow: hidden; }
 .reader-fullscreen .site-footer { display: none; }
 .reader-fullscreen .material-reader {
@@ -216,24 +245,8 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     background: linear-gradient(90deg, color-mix(in srgb, var(--school-primary) 20%, #0f172a) 0%, color-mix(in srgb, var(--school-primary) 20%, #0f172a) 43%, #0f172a33 100%);
 }
 
-@media (width >= 64rem) {
-    .presentation-hero-with-registration {
-        position: static;
-        overflow: visible;
-    }
-
-    .presentation-hero-with-registration > picture,
-    .presentation-hero-with-registration > .presentation-hero-shade {
-        z-index: -1;
-    }
-
-    .presentation-hero-with-registration {
-        background: transparent;
-    }
-
-    section:has(.presentation-hero-with-registration) {
-        background: color-mix(in srgb, var(--school-primary) 30%, #0f172a);
-    }
+.sales-intro .presentation-hero {
+    min-height: clamp(11rem, 48vw, 20rem);
 }
 
 /* Shared visual language for the authenticated learning area. */
@@ -250,6 +263,7 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .student-welcome-icon svg { @apply size-7; }
     .student-course-card { @apply flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-md shadow-slate-900/7 transition hover:border-brand/40 hover:shadow-lg; }
     .student-course-cover { @apply relative aspect-21/9 overflow-hidden bg-brand/10; }
+    .student-course-cover:has(.course-art) { @apply aspect-video; }
     .student-cover-fallback { @apply flex size-full items-center gap-4 p-6 text-xl font-extrabold sm:text-2xl; background: var(--school-primary); color: var(--brand-foreground); }
     .student-cover-fallback svg { @apply shrink-0; }
     .student-plan-badge { @apply inline-flex max-w-full items-center gap-1.5 rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-800; }
@@ -295,7 +309,7 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .student-area *, .student-area *::before, .student-area *::after { scroll-behavior: auto; transition: none; }
 }
 
-.student-owned-plan > .recommendation-label { background: #047857; color: white; }
+.student-owned-plan .recommendation-label { background: #047857; color: white; }
 @media (width < 40rem) {
     .student-header-authenticated { position: sticky; top: 0; z-index: 40; }
     .student-header-authenticated > div { min-height: 3.5rem; flex-wrap: nowrap; justify-content: space-between; gap: .5rem; padding-block: .5rem; }

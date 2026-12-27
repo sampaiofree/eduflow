@@ -165,6 +165,16 @@ export function initializeWhatsAppMask(input) {
     });
 }
 
+export function registrationDestination({ start_url: startUrl, unlocked }, trigger = {}) {
+    if (trigger.certificatePlans) {
+        return { href: trigger.certificatePlans, label: 'Ver planos com este certificado' };
+    }
+    if (!startUrl) return null;
+    const selected = trigger.return && unlocked[trigger.media] > 0;
+    const video = selected ? trigger.media === 'video' : unlocked.video > 0;
+    return { href: selected ? trigger.return : startUrl, label: video ? 'Assistir à aula' : 'Abrir apostila' };
+}
+
 export function initializeCourseRegistration(tracking) {
     const dialog = document.querySelector('#course-registration');
     if (!dialog) return;
@@ -243,6 +253,8 @@ export function initializeCourseRegistration(tracking) {
         }
         const data = new FormData(form);
         submit.disabled = true;
+        submit.querySelector('[data-submit-label]').hidden = true;
+        submit.querySelector('[data-submitting]').hidden = false;
         if (close) close.disabled = true;
         form.setAttribute('aria-busy', 'true');
         try {
@@ -270,7 +282,8 @@ export function initializeCourseRegistration(tracking) {
             }
             if (!response.ok) throw new Error();
 
-            const { message, unlocked } = await response.json();
+            const result = await response.json();
+            const { message, unlocked } = result;
             confirmation.querySelector('[data-registration-message]').textContent = message;
             for (const item of confirmation.querySelectorAll('[data-unlocked]')) {
                 const count = unlocked[item.dataset.unlocked];
@@ -278,6 +291,7 @@ export function initializeCourseRegistration(tracking) {
                 item.querySelector('span').textContent = count + ' ' + (count === 1 ? item.dataset.singular : item.dataset.plural);
             }
             const materials = confirmation.querySelector('[data-open-materials]');
+            const destination = registrationDestination(result, trigger?.dataset);
             if (reader && bar) {
                 materials.href = location.href;
                 materials.textContent = 'Continuar lendo';
@@ -287,18 +301,16 @@ export function initializeCourseRegistration(tracking) {
                     dialog.close();
                 }, { once: true });
                 refreshReaderBar();
-            } else if (dialog.dataset.studyUrl) {
-                materials.href = dialog.dataset.studyUrl;
-                materials.textContent = 'Continuar estudando';
+            } else if (destination) {
+                materials.href = destination.href;
+                materials.textContent = destination.label;
                 materials.hidden = false;
-            } else if (unlocked.pdf || unlocked.video) {
-                materials.href = trigger?.dataset.return || (unlocked.pdf ? materials.dataset.pdfUrl : materials.dataset.videoUrl);
-                materials.hidden = false;
+                if (trigger?.dataset.certificatePlans) confirmation.querySelector('[data-registration-plans]')?.remove();
             }
 
             completed = true;
             const title = dialog.querySelector('#registration-title');
-            title.textContent = 'Parabéns!';
+            title.textContent = 'Cadastro concluído!';
             dialog.querySelector('[data-registration-description]').hidden = true;
             form.hidden = true;
             confirmation.hidden = false;
@@ -309,6 +321,8 @@ export function initializeCourseRegistration(tracking) {
             errorMessage.hidden = false;
         } finally {
             submit.disabled = false;
+            submit.querySelector('[data-submit-label]').hidden = false;
+            submit.querySelector('[data-submitting]').hidden = true;
             if (close) close.disabled = false;
             form.removeAttribute('aria-busy');
         }

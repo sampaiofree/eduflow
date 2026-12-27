@@ -33,7 +33,7 @@ class CreateCourse extends CreateRecord
         abort_unless(! app(SchoolCapabilities::class)->exclusive() || ($this->originalSchoolId === $school->id && app(SchoolCapabilities::class)->createOriginal(auth()->user(), $school)), 403, 'O contexto mudou. Recarregue a página.');
         unset($data['school_id'],$data['status']);
 
-        return Course::create($data + ['school_id' => $school->id, 'status' => 'draft', 'presentation_enabled' => true]);
+        return Course::create($data + Course::RECOMMENDED_SALES_TEXTS + ['school_id' => $school->id, 'status' => 'draft', 'presentation_enabled' => true]);
     }
 
     protected function getRedirectUrl(): string

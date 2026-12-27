@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { initializeWhatsAppMask } from '../../resources/js/course-registration.js';
+import { initializeWhatsAppMask, registrationDestination } from '../../resources/js/course-registration.js';
+
+test('registration opens the selected lesson or booklet and otherwise starts with the first unlocked video', () => {
+    const result = { start_url: '/aulas/1', unlocked: { video: 2, pdf: 1 } };
+    assert.deepEqual(registrationDestination(result), { href: '/aulas/1', label: 'Assistir à aula' });
+    assert.deepEqual(registrationDestination(result, { return: '/aulas/2', media: 'video' }), { href: '/aulas/2', label: 'Assistir à aula' });
+    assert.deepEqual(registrationDestination(result, { return: '/apostilas/4', media: 'pdf' }), { href: '/apostilas/4', label: 'Abrir apostila' });
+    assert.deepEqual(registrationDestination({ start_url: '/apostilas/4', unlocked: { pdf: 1, video: 0 } }),
+        { href: '/apostilas/4', label: 'Abrir apostila' });
+});
+
+test('certificate registration preserves the selected certificate even without free materials', () => {
+    const result = { start_url: null, unlocked: { video: 0, pdf: 0 } };
+    assert.equal(registrationDestination(result), null);
+    assert.deepEqual(registrationDestination(result, { certificatePlans: '/planos?certificado=3' }),
+        { href: '/planos?certificado=3', label: 'Ver planos com este certificado' });
+});
 
 function phoneField() {
     const input = new EventTarget();

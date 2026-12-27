@@ -12,7 +12,9 @@ use App\Filament\Resources\Courses\RelationManagers\CertificatesRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\PdfsRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\VideosRelationManager;
+use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\Course;
+use App\Services\CourseCover;
 use App\Services\CourseFiles;
 use App\Services\LicenseBalance;
 use App\Services\LicensingSettings;
@@ -20,6 +22,7 @@ use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
 use App\Services\SchoolStorage;
 use BackedEnum;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\FileUpload;
@@ -27,6 +30,11 @@ use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ViewField;
+use Filament\Navigation\NavigationBuilder;
+use Filament\Navigation\NavigationGroup;
+use Filament\Navigation\NavigationItem;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Section;
@@ -36,11 +44,21 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
+use function Filament\Support\original_request;
+
 class CourseResource extends Resource
 {
+    private const RELATION_ICONS = [
+        PdfsRelationManager::class => Heroicon::OutlinedBookOpen,
+        VideosRelationManager::class => Heroicon::OutlinedPlayCircle,
+        CertificatesRelationManager::class => Heroicon::OutlinedAcademicCap,
+        PlansRelationManager::class => Heroicon::OutlinedBanknotes,
+    ];
+
     protected static ?string $model = Course::class;
 
     protected static string|BackedEnum|null $navigationIcon = Heroicon::OutlinedAcademicCap;
@@ -67,9 +85,71 @@ class CourseResource extends Resource
             Section::make('Dados básicos')->schema([
                 TextInput::make('title')->label('Nome do curso')->required()->maxLength(255)->live(onBlur: true)->afterStateUpdated(fn ($state, $set, $operation) => $operation === 'create' ? $set('slug', Str::slug($state)) : null),
                 TextInput::make('certificate_title')->label('Nome padrão para certificados')->maxLength(255)->helperText('Em branco, utiliza o nome comercial do curso.'),
-                TextInput::make('slug')->required()->maxLength(150)->rules(fn (?Course $record): array => ['regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses', 'slug')->where('school_id', app(SchoolContext::class)->current()?->id)->ignore($record?->id)]),
+                TextInput::make('slug')->label('Endereço do curso')->helperText('Use letras minúsculas, números e hífens. O endereço é sugerido a partir do nome.')->required()->maxLength(150)->rules(fn (?Course $record): array => ['regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses', 'slug')->where('school_id', app(SchoolContext::class)->current()?->id)->ignore($record?->id)]),
                 Textarea::make('description')->label('Descrição curta')->maxLength(3000)->columnSpanFull(),
             ])->columns(2)->columnSpanFull(),
+            Section::make('Textos de venda')
+                ->description(fn (CreateCourse|EditCourse $livewire): string => match (true) {
+                    $livewire instanceof CreateCourse => 'O curso já começa com as frases recomendadas. Você pode personalizá-las abaixo.',
+                    $livewire->applySalesTextsOnSave => 'Textos preenchidos. Salve o curso para atualizar também os títulos das páginas e os botões e destaques de todos os planos.',
+                    default => 'Personalize o cadastro e os botões abaixo. Nas abas Planos e Certificados, use “Editar texto da página” para ajustar os títulos e as descrições.',
+                })
+                ->schema([
+                    Action::make('applyRecommendedTexts')
+                        ->label('Usar textos recomendados')->icon(Heroicon::OutlinedSparkles)
+                        ->requiresConfirmation()
+                        ->modalHeading('Usar textos recomendados?')
+                        ->modalDescription(fn (string $operation): string => $operation === 'create'
+                            ? 'Vamos preencher novamente os botões, os rótulos e as mensagens de cadastro. Você pode ajustar as frases antes de criar o curso.'
+                            : 'Ao salvar, você substituirá as mensagens de cadastro, os rótulos, a barra comercial, o título da seção de benefícios, os textos das páginas de planos e certificados e os botões e destaques de todos os planos. O aviso de compra volta a seguir o padrão da escola. Preços, links e condições de entrega serão mantidos.')
+                        ->modalSubmitActionLabel('Preencher textos')
+                        ->action(function (CreateCourse|EditCourse $livewire): void {
+                            $livewire->data = array_replace($livewire->data, Course::RECOMMENDED_SALES_TEXTS);
+                            if ($livewire instanceof EditCourse) {
+                                $livewire->applySalesTextsOnSave = true;
+                            }
+                            Notification::make()->success()->title('Textos preenchidos')->body('Revise e salve o curso para aplicar as alterações.')->send();
+                        }),
+                    Toggle::make('capture_enabled')->label('Ativar captação')->default(false)
+                        ->helperText('O cadastro libera os materiais marcados para acesso após cadastro. Os planos continuam públicos.')->visibleOn('edit'),
+                    Section::make('Botões e rótulos')->collapsed()->schema([
+                        self::salesText('register', 'Cadastro na apresentação', 48),
+                        self::salesText('plans', 'Acesso aos planos e preços', 48),
+                        self::salesText('certificate', 'Botão do certificado', 80),
+                        self::salesText('available', 'Conteúdo disponível', 80),
+                        self::salesText('paid', 'Conteúdo pago', 80),
+                        self::salesText('locked', 'Conteúdo antes do cadastro', 80),
+                        self::salesText('unlocked', 'Conteúdo após o cadastro', 80),
+                    ])->columns(2),
+                    Section::make('Mensagens de cadastro')->collapsed()->schema([
+                        self::salesText('bar_headline', 'Chamada ao lado do botão', 80)
+                            ->helperText('A quantidade de aulas e apostilas é exibida automaticamente.'),
+                        self::salesText('bar', 'Botão da barra de cadastro', 48),
+                        self::salesText('title', 'Título do cadastro', 120),
+                        self::salesText('submit', 'Botão do formulário', 48),
+                        Textarea::make('conversion_texts.description')->label('Descrição do cadastro')->maxLength(500)
+                            ->default(Course::RECOMMENDED_SALES_TEXTS['conversion_texts']['description'])->placeholder(Course::CONVERSION_TEXTS['description']),
+                        self::salesText('success', 'Confirmação do cadastro', 255),
+                    ])->columns(2),
+                ])->columnSpanFull(),
+            Section::make('Capa do curso')->schema([
+                ViewField::make('cover_design')->hiddenLabel()->label('Personalizar capa')
+                    ->view('filament.resources.courses.cover-editor')
+                    ->default(CourseCover::DEFAULT_DESIGN)
+                    ->afterStateHydrated(function (ViewField $component, ?Course $record): void {
+                        if ($record && ! $record->cover_path && $component->getState() === null) {
+                            $component->state(CourseCover::DEFAULT_DESIGN);
+                        }
+                    })
+                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                        if (validator(['cover_design' => $value], CourseCover::rules())->fails()) {
+                            $fail('Confira o fundo, o ícone e a categoria da capa.');
+                        }
+                    })
+                    ->viewData(fn (?Course $record): array => [
+                        'coverSummary' => $record ? CourseCover::editorSummary($record) : '',
+                    ]),
+            ])->columnSpanFull(),
             Section::make('Apresentação')->schema([
                 FileUpload::make('cover_path')->label('Capa horizontal (opcional)')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
                     ->aboveContent([
@@ -85,15 +165,15 @@ class CourseResource extends Resource
                         ? app(CourseFiles::class)->previewFile($file, route('preview.asset', [$record, 'cover', 0]))
                         : null)
                     ->helperText(fn (?Course $record): string => 'Recomendado: 960 × 540 px (16:9), em formato horizontal. Aceita JPG, PNG ou WebP estático de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
-                        .($record && ! app(SchoolStorage::class)->settings($record->school_id)
+                        .($record && ! app(SchoolStorage::class)->brand($record->school_id)
                             ? ' '.SchoolStorage::SETUP_REQUIRED
                             : ' Clique em Salvar alterações para aplicar a capa. A imagem aparece inteira na variante comercial. Se quiser exibir a logo da escola no banner, inclua-a na própria arte.'))
-                    ->disabled(fn (?Course $record): bool => $record && ! app(SchoolStorage::class)->settings($record->school_id))
-                    ->visibleOn('edit'),
+                    ->disabled(fn (?Course $record): bool => $record && ! app(SchoolStorage::class)->brand($record->school_id))
+                    ->visible(fn (string $operation): bool => $operation === 'edit' && config('eduflow.course_cover_upload')),
 
                 Textarea::make('presentation_description')->label('Descrição comercial')->maxLength(3000)->columnSpanFull(),
                 TextInput::make('presentation_video_url')->label('Vídeo de apresentação')->url()->maxLength(2048),
-                TextInput::make('learning_title')->label('Título da seção de benefícios')->placeholder('O que você vai aprender')->maxLength(255),
+                TextInput::make('learning_title')->label('Título da seção de benefícios')->placeholder(Course::RECOMMENDED_SALES_TEXTS['learning_title'])->maxLength(255),
                 Textarea::make('learning_description')->label('Descrição da seção de benefícios')->maxLength(3000)->columnSpanFull(),
                 Repeater::make('presentation_benefits')->label('Benefícios profissionais')->simple(TextInput::make('benefit')->required()->maxLength(500))
                     ->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull(),
@@ -124,39 +204,11 @@ class CourseResource extends Resource
                         Toggle::make('authorized')->label('Publicação autorizada')->default(false),
                     ])->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull(),
             ])->columns(2)->columnSpanFull()->visibleOn('edit'),
-            Section::make('Captação')->description('Quando ativa, exige cadastro para liberar materiais após cadastro e prioriza a inscrição no rodapé. Os planos continuam públicos.')->schema([
-                Toggle::make('capture_enabled')->label('Ativar captação')->default(false)->live(),
-                Section::make('Textos personalizados')->collapsed()->schema([
-                    TextInput::make('conversion_texts.title')->label('Título do cadastro')->maxLength(120)->placeholder(Course::CONVERSION_TEXTS['title'])
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                    Textarea::make('conversion_texts.description')->label('Descrição do cadastro')->maxLength(500)->placeholder(Course::CONVERSION_TEXTS['description'])
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                    TextInput::make('conversion_texts.bar_headline')->label('Texto ao lado do botão de cadastro')->maxLength(80)
-                        ->helperText('Deixe em branco para mostrar somente o botão.')
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                    TextInput::make('conversion_texts.bar')->label('Botão da barra de cadastro')->maxLength(48)->placeholder(Course::CONVERSION_TEXTS['bar'])
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                    TextInput::make('conversion_texts.submit')->label('Botão do formulário')->maxLength(48)->placeholder(Course::CONVERSION_TEXTS['submit'])
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                    TextInput::make('conversion_texts.locked')->label('Rótulo bloqueado antes do cadastro')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['locked'])
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                    TextInput::make('conversion_texts.unlocked')->label('Rótulo após cadastro')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['unlocked'])
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                    TextInput::make('conversion_texts.success')->label('Confirmação do cadastro')->maxLength(255)->placeholder(Course::CONVERSION_TEXTS['success'])
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                    TextInput::make('conversion_texts.available')->label('Rótulo disponível')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['available'])
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                    TextInput::make('conversion_texts.paid')->label('Rótulo de conteúdo pago')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['paid'])
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                    TextInput::make('conversion_texts.certificate')->label('Botão do certificado')->maxLength(80)->placeholder(Course::CONVERSION_TEXTS['certificate'])
-                        ->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-                ])->columns(2)->columnSpanFull()->visible(fn ($get): bool => (bool) $get('capture_enabled')),
-            ])->columns(2)->columnSpanFull()->visibleOn('edit'),
             Section::make('Barra comercial')->description('O preço acompanha o plano selecionado. A captação tem prioridade antes do cadastro. O botão leva à página pública de planos.')->schema([
                 Toggle::make('commercial_bar_enabled')->label('Exibir barra comercial')->default(true)->live()->columnSpanFull(),
-                TextInput::make('bar_headline')->label('Chamada acima do preço')->maxLength(80)->placeholder(Course::DEFAULT_BAR_HEADLINE)->helperText('Até 80 caracteres. Deixe em branco para usar a chamada padrão.')
+                TextInput::make('bar_headline')->label('Chamada acima do preço')->maxLength(80)->default(Course::RECOMMENDED_SALES_TEXTS['bar_headline'])->placeholder(Course::DEFAULT_BAR_HEADLINE)->helperText('Até 80 caracteres. Deixe em branco para usar a chamada padrão.')
                     ->visible(fn ($get): bool => (bool) $get('commercial_bar_enabled')),
-                TextInput::make('bar_button_text')->label('Texto do botão')->maxLength(32)->placeholder(Course::DEFAULT_BAR_BUTTON_TEXT)->helperText('Até 32 caracteres. Deixe em branco para usar “Ver planos”.')
+                TextInput::make('bar_button_text')->label('Texto do botão')->maxLength(32)->default(Course::RECOMMENDED_SALES_TEXTS['bar_button_text'])->placeholder(Course::DEFAULT_BAR_BUTTON_TEXT)->helperText('Até 32 caracteres. Deixe em branco para usar “Ver planos”.')
                     ->visible(fn ($get): bool => (bool) $get('commercial_bar_enabled')),
             ])->columns(2)->columnSpanFull(),
             Section::make('Rastreamento')->collapsed()->schema([
@@ -173,14 +225,110 @@ class CourseResource extends Resource
         ]);
     }
 
+    private static function salesText(string $key, string $label, int $limit): TextInput
+    {
+        return TextInput::make('conversion_texts.'.$key)->label($label)->maxLength($limit)
+            ->default(Course::RECOMMENDED_SALES_TEXTS['conversion_texts'][$key])
+            ->placeholder(Course::CONVERSION_TEXTS[$key]);
+    }
+
     public static function table(Table $table): Table
     {
-        return $table->columns([TextColumn::make('title')->label('Curso')->searchable(), TextColumn::make('slug'), TextColumn::make('licensing')->label('Licenciamento')->state(fn (Course $record): ?string => $record->course_licenses_exists ? 'Licenciado · '.app(LicenseBalance::class)->capacity($record).' matrículas' : null)->visible(fn (): bool => app(LicensingSettings::class)->enabled() || app(SchoolCapabilities::class)->exclusive())->badge(), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => ['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado'][$state])->badge(), TextColumn::make('updated_at')->label('Atualizado em')->dateTime('d/m/Y H:i')])->filters([SelectFilter::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado'])])->recordActions([EditAction::make(), Action::make('preview')->label('Prévia')->icon('heroicon-o-eye')->url(fn (Course $record): string => route('preview.course', $record))->openUrlInNewTab()])->emptyStateHeading('Nenhum curso nesta escola')->emptyStateDescription(fn (): string => ($school = app(SchoolContext::class)->current()) && app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->isLicensed($school) ? 'Escolha um curso do EduFlow para começar.' : 'Selecione uma escola no topo do painel ou crie seu primeiro curso.');
+        $school = app(SchoolContext::class)->current();
+        $canLicense = $school && app(LicensingSettings::class)->producerEnabled($school)
+            && app(SchoolCapabilities::class)->manageLicensing(auth()->user(), $school);
+
+        return $table->columns([
+            TextColumn::make('title')->label('Curso')->searchable(),
+            TextColumn::make('slug')->label('Endereço'),
+            TextColumn::make('licensing')->label('Licenciamento')
+                ->state(fn (Course $record): ?string => $record->course_licenses_exists
+                    ? 'Licenciado · '.app(LicenseBalance::class)->capacity($record).' matrículas'
+                    : ($canLicense ? 'Vitrine e créditos' : null))
+                ->url(fn (Course $record): ?string => $canLicense && ! $record->course_licenses_exists
+                    ? static::getUrl('licensing', ['record' => $record]) : null)
+                ->visible(fn (): bool => app(LicensingSettings::class)->enabled() || app(SchoolCapabilities::class)->exclusive())
+                ->badge(),
+            TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => ['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado'][$state])->badge(),
+            TextColumn::make('updated_at')->label('Atualizado em')->dateTime('d/m/Y H:i'),
+        ])->filters([
+            SelectFilter::make('status')->options(['draft' => 'Rascunho', 'published' => 'Publicado', 'archived' => 'Arquivado']),
+        ])->recordActions([
+            EditAction::make(),
+            Action::make('preview')->label('Prévia')->icon('heroicon-o-eye')->url(fn (Course $record): string => route('preview.course', $record))->openUrlInNewTab(),
+        ])->emptyStateHeading('Nenhum curso nesta escola')->emptyStateDescription(fn (): string => $school && app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->isLicensed($school) ? 'Escolha um curso do EduFlow para começar.' : 'Selecione uma escola no topo do painel ou crie seu primeiro curso.');
     }
 
     public static function getRelations(): array
     {
-        return [PdfsRelationManager::class, VideosRelationManager::class, CertificatesRelationManager::class, PlansRelationManager::class];
+        return array_keys(self::RELATION_ICONS);
+    }
+
+    public static function plansUrl(Course $course): string
+    {
+        return static::getUrl('edit', [
+            'record' => $course,
+            'relation' => array_search(PlansRelationManager::class, static::getRelations(), true),
+        ]);
+    }
+
+    public static function courseNavigation(): NavigationBuilder|bool
+    {
+        $request = original_request();
+        if (! $request->routeIs(static::getNavigationItemActiveRoutePattern()) || ! $request->route('record')) {
+            return true;
+        }
+
+        return once(fn (): NavigationBuilder|bool => static::buildCourseNavigation($request));
+    }
+
+    private static function buildCourseNavigation(Request $request): NavigationBuilder|bool
+    {
+        $course = static::resolveRecordRouteBinding($request->route('record'));
+        if (! $course || ! static::canEdit($course)) {
+            return true;
+        }
+
+        $relations = array_filter(static::getRelations(), fn (string $manager): bool => $manager::canViewForRecord($course, EditCourse::class));
+        $active = match ($request->route()->getControllerClass()) {
+            EditMaterial::class => PdfsRelationManager::class,
+            ImportContents::class => $request->query('type') === 'pdf' ? PdfsRelationManager::class : VideosRelationManager::class,
+            EditCourse::class => $relations[$request->query('relation', '')] ?? EditCourse::class,
+            default => null,
+        };
+
+        $items = [
+            NavigationItem::make('Dados do curso')
+                ->icon(Heroicon::OutlinedDocumentText)
+                ->activeWhen(fn (): bool => $active === EditCourse::class)
+                ->url(static::getUrl('edit', ['record' => $course])),
+        ];
+        foreach ($relations as $key => $manager) {
+            $items[] = NavigationItem::make($manager::getTitle($course, EditCourse::class))
+                ->icon(self::RELATION_ICONS[$manager])
+                ->activeWhen(fn (): bool => $active === $manager)
+                ->url(static::getUrl('edit', ['record' => $course, 'relation' => $key]));
+        }
+
+        return (new NavigationBuilder)
+            ->item(NavigationItem::make('Voltar aos cursos')->icon(Heroicon::OutlinedArrowLeft)->url(static::getUrl()))
+            ->group(NavigationGroup::make($course->title)->collapsible(false)->items($items)
+                ->extraSidebarAttributes(['class' => 'course-navigation']));
+    }
+
+    public static function getNavigationGroup(): ?string
+    {
+        return SchoolResource::partnerSchoolNavigationGroup();
+    }
+
+    public static function getNavigationSort(): ?int
+    {
+        return app(SchoolContext::class)->current()?->partner_since ? -6 : parent::getNavigationSort();
+    }
+
+    public static function getNavigationLabel(): string
+    {
+        return app(SchoolContext::class)->current()?->partner_since ? 'Meus cursos' : parent::getNavigationLabel();
     }
 
     public static function getPages(): array

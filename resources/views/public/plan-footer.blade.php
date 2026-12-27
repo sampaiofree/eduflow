@@ -1,9 +1,17 @@
 <div class="mx-auto mt-8 max-w-3xl text-center">
-    @if($plans->isNotEmpty())
-        <section aria-labelledby="secure-purchase-title" class="px-2 py-6">
-            <i data-lucide="shield-check" class="mx-auto mb-3 size-8 text-emerald-700" aria-hidden="true"></i>
-            <h2 id="secure-purchase-title" class="text-xl font-semibold">Compra segura</h2>
-            <p class="mx-auto mt-2 max-w-xl text-base leading-relaxed text-slate-500">Receba seu acesso por e-mail após a confirmação do pagamento.</p>
+    @if($plans->isNotEmpty() && ($preview || $newEnrollmentsAvailable))
+        @php($hasManualEnrollment = $plans->contains('checkout_mode', 'manual'))
+        <section aria-labelledby="secure-purchase-title" class="flex items-start gap-3 rounded-2xl bg-white p-4 text-left sm:p-5">
+            <i data-lucide="{{ $hasManualEnrollment ? 'headset' : 'shield-check' }}" class="size-6 shrink-0 text-brand-ink" aria-hidden="true"></i>
+            <div class="grid gap-1">
+                @if($hasManualEnrollment)
+                    <h2 id="secure-purchase-title" class="font-bold">Como fazer sua matrícula</h2>
+                    <p class="text-sm leading-relaxed text-slate-600">Nos planos com matrícula pela escola, fale com a equipe para combinar o pagamento e receber as instruções de acesso.</p>
+                @else
+                    <h2 id="secure-purchase-title" class="font-bold">Compra segura</h2>
+                    <p class="text-sm leading-relaxed text-slate-600">Confira o plano, o valor e seu e-mail antes de pagar. Receba seu acesso por e-mail após a confirmação do pagamento.</p>
+                @endif
+            </div>
         </section>
     @endif
     @php($studyTabs = array_intersect_key($tabs, array_flip(['apostilas', 'aulas', 'certificados'])))

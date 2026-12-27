@@ -46,6 +46,11 @@ class MyLicenses extends Page
         return app(SchoolCapabilities::class)->exclusive() ? app(SchoolContext::class)->current()?->name : null;
     }
 
+    public static function shouldRegisterNavigation(): bool
+    {
+        return ! app(SchoolContext::class)->current()?->partner_since && parent::shouldRegisterNavigation();
+    }
+
     public static function canAccess(): bool
     {
         $school = app(SchoolContext::class)->current();
@@ -79,6 +84,11 @@ class MyLicenses extends Page
     {
         $school = app(SchoolContext::class)->requireCurrent();
         abort_unless(static::canAccess(), 403);
+        if ($school->partner_since) {
+            $licenses = SchoolLicense::where('licensee_school_id', $school->id)->with('offer')->orderBy('id')->paginate(12);
+
+            return compact('school', 'licenses');
+        }
         $licenses = SchoolLicense::where('licensee_school_id', $school->id)->with(['offer', 'producer', 'courseLicenses.course'])->addSelect([
             'unit_balance' => DB::table('license_credit_units')->selectRaw('COUNT(*)')->whereColumn('license_id', 'school_licenses.id')->where('state', 'available')->where(fn ($query) => $query->where('school_licenses.state', 'suspended')->orWhereNull('expires_at')->orWhere('expires_at', '>', now())),
             'debt_count' => DB::table('license_credit_debts')->selectRaw('COUNT(*)')->whereColumn('license_id', 'school_licenses.id')->where('resolution', 'open'),
@@ -156,9 +166,13 @@ class MyLicenses extends Page
 
                 return $items->mapWithKeys(fn ($item) => [$item->id => ($contents->get($item->content_id)?->type === 'video' ? 'Aula' : 'Apostila').' · '.$contents->get($item->content_id)?->title])->all();
             }),
-            Checkbox::make('confirm')->label('Confirmo o vínculo permanente. Cada matrícula utiliza um crédito de cada licença vinculada ao curso.')->accepted()->required()->helperText(function (Get $get) use ($arguments): string {
+            Checkbox::make('confirm')->label('Confirmo o vínculo permanente. Cada matrícula usa um crédito por origem do curso.')->accepted()->required()->helperText(function (Get $get) use ($arguments): string {
                 $license = $this->license((int) $arguments['id']);
                 $ids = DB::table('course_licenses')->where('licensee_school_id', $license->licensee_school_id)->where('course_id', $get('target_id'))->pluck('school_license_id')->push($license->id)->unique();
+
+                if (app(SchoolContext::class)->current()?->partner_since) {
+                    return 'Custo por matrícula: '.$ids->count().' crédito(s) do saldo da escola.';
+                }
 
                 return 'Custo por matrícula: '.SchoolLicense::where('licensee_school_id', $license->licensee_school_id)->whereIn('id', $ids)->with('offer')->get()->map(fn ($origin) => '1 crédito de '.$origin->offer->headline)->join(' + ').'.';
             }),

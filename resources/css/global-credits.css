@@ -1,0 +1,23 @@
+@layer components {
+    .credit-sales {
+        --footer-height: 0px;
+        --school-cta: #1949d5;
+        --school-primary-ink: #1949d5;
+        color: #102442;
+
+        .page-width { @apply max-w-7xl px-5 sm:px-8 lg:px-12; }
+        .button-primary { @apply min-h-13 gap-3 rounded-xl px-6 text-base hover:brightness-90; }
+        #planos .button-primary { @apply bg-emerald-700 text-white; }
+        .eyebrow { @apply mb-4 flex items-center gap-3 tracking-[.14em]; }
+        .eyebrow::before { content: ''; @apply h-0.5 w-6 bg-current; }
+        h2 { @apply text-3xl leading-[1.1] font-bold tracking-[-.045em] text-balance sm:text-4xl lg:text-[2.75rem]; }
+
+        details summary {
+            @apply flex min-h-16 list-none items-center justify-between gap-5 py-5 text-base font-semibold sm:text-lg;
+            &::-webkit-details-marker { display: none; }
+            &::after { content: '+'; @apply text-2xl leading-none font-normal text-brand-ink; }
+        }
+        details[open] summary::after { content: '−'; }
+        details p { @apply pb-6 leading-relaxed text-slate-600; }
+    }
+}

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Course;
 use App\Models\School;
 use App\Models\SchoolStorageSetting;
 use Aws\CommandInterface;
@@ -24,6 +25,58 @@ class SchoolStorage
     public function settings(int $schoolId): ?SchoolStorageSetting
     {
         return SchoolStorageSetting::where('school_id', $schoolId)->whereNotNull('verified_at')->first();
+    }
+
+    public function brand(int $schoolId): ?SchoolStorageSetting
+    {
+        if (School::whereKey($schoolId)->whereNotNull('partner_since')->exists()) {
+            $official = app(SchoolCapabilities::class)->officialSchoolId();
+
+            return $official ? $this->settings($official) : null;
+        }
+
+        return $this->settings($schoolId);
+    }
+
+    public function requireBrand(int $schoolId): SchoolStorageSetting
+    {
+        return $this->brand($schoolId) ?? throw ValidationException::withMessages(['storage' => self::SETUP_REQUIRED]);
+    }
+
+    public function track(SchoolStorageSetting $settings, string $path, int $bytes, string $purpose = 'brand', bool $deferQuota = false): void
+    {
+        if (! preg_match('~^schools/(\d+)/~', $path, $match) || (int) $match[1] === $settings->school_id) {
+            return;
+        }
+        $school = (int) $match[1];
+        if ($purpose === 'brand' && ! $deferQuota) {
+            $limit = (int) app(PartnerPlatform::class)->options()['quota'] * 1024 * 1024;
+            if (DB::table('partner_media')->where('school_id', $school)->where('purpose', 'brand')->sum('bytes') + $bytes > $limit) {
+                throw ValidationException::withMessages(['file' => 'Limite de personalização atingido. Escolha uma imagem menor.']);
+            }
+        }
+        DB::table('partner_media')->insert(['school_id' => $school, 'path' => $path, 'bytes' => $bytes, 'storage_version' => $settings->version, 'purpose' => $purpose, 'created_at' => now()]);
+    }
+
+    public function reconcileBrand(Course|School $owner, bool $uploaded): void
+    {
+        $school = $owner instanceof School ? $owner->id : $owner->school_id;
+        $media = DB::table('partner_media')->where('school_id', $school)->whereIn('purpose', ['retained', 'brand']);
+        if ($owner instanceof School) {
+            $references = $owner->fresh()->only(['logo_path', 'certificate_template_front_path', 'certificate_template_back_path']);
+            $media->where(function ($q) use ($school): void {
+                $q->where('path', 'like', "schools/$school/brand/%")->orWhere('path', 'like', "schools/$school/certificate-issuance/templates/%");
+            });
+        } else {
+            $references = [$owner->fresh()->only(['cover_path', 'cover_variants', 'presentation_testimonials']), $owner->certificates()->get()->map(fn ($certificate) => $certificate->only(['model_image_path', 'model_images', 'template_front_path', 'template_back_path']))->all()];
+            $media->where('path', 'like', "schools/$school/courses/$owner->id/%");
+        }
+        $paths = collect($references)->flatten()->filter(fn ($path) => is_string($path) && str_starts_with($path, "schools/$school/"))->unique();
+        (clone $media)->whereNotIn('path', $paths)->where('purpose', 'brand')->update(['purpose' => 'retained']);
+        (clone $media)->whereIn('path', $paths)->where('purpose', 'retained')->update(['purpose' => 'brand']);
+        if ($uploaded && DB::table('partner_media')->where('school_id', $school)->where('purpose', 'brand')->sum('bytes') > (int) app(PartnerPlatform::class)->options()['quota'] * 1024 * 1024) {
+            throw ValidationException::withMessages(['file' => 'Limite de personalização atingido. Escolha uma imagem menor.']);
+        }
     }
 
     public function requireSettings(int $schoolId): SchoolStorageSetting

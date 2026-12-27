@@ -9,7 +9,6 @@ use App\Services\CourseRecordWriter;
 use App\Services\MaterialPages;
 use App\Services\SchoolStorage;
 use Filament\Forms\Components\Checkbox;
-use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -78,7 +77,7 @@ class EditMaterial extends Page
             ]),
         ])->all() ?? [];
         $this->initialOrder = $this->pages === [];
-        $this->form->fill($content ? $content->only(['title', 'access_level', 'description', 'status', 'module_id']) + ['material_format' => 'images', 'plan_ids' => $content->plans()->pluck('plans.id')->all()] : null);
+        $this->form->fill($content ? $content->only(['title', 'access_level', 'description', 'status', 'module_id', 'external_material_url']) + ['material_format' => $content->material_format === 'external' ? 'external' : 'images', 'plan_ids' => $content->plans()->pluck('plans.id')->all()] : null);
     }
 
     public function form(Schema $schema): Schema
@@ -95,7 +94,8 @@ class EditMaterial extends Page
                     ->options(fn (): array => $this->getRecord()->plans()->orderBy('name')->pluck('name', 'id')->all())
                     ->visible(fn (Get $get): bool => $get('access_level') === 'paid'),
                 Select::make('status')->label('Status')->options(['draft' => 'Rascunho', 'published' => 'Publicado'])->default('draft')->required(),
-                Hidden::make('material_format')->default('images'),
+                Select::make('material_format')->label('Apostila própria')->options(['external' => 'Usar link externo', 'images' => 'Enviar arquivos'])->default('images')->required()->live()->visible(fn (): bool => ! $this->licensedMaterial()),
+                TextInput::make('external_material_url')->label('Endereço da apostila')->helperText('O material abre fora da plataforma. Sua escola controla as permissões e a disponibilidade do link.')->required()->rule('url:https')->maxLength(2048)->visible(fn (Get $get): bool => $get('material_format') === 'external' && ! $this->licensedMaterial()),
                 Checkbox::make('confirmFormatChange')->label('Confirmo a substituição do conteúdo atual da apostila.')
                     ->visible(fn (Get $get): bool => $this->originalFormat !== null && $get('material_format') !== $this->originalFormat)
                     ->accepted(),

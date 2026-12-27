@@ -86,6 +86,7 @@ abstract class ContentsRelationManager extends RelationManager
     {
         return $table->modifyQueryUsing(fn (Builder $query) => $query->where('type', $this->contentType)->with('plans')->withExists(['pages', 'plans']))->recordTitleAttribute('title')->defaultSort('sort_order')->reorderable('sort_order', fn (): bool => filled($this->getTableFilterState('module_group')['value'] ?? null))->paginated(false)
             ->extraAttributes(['class' => 'course-contents-table'])
+            ->emptyStateDescription($this->contentType === 'video' ? 'Crie uma aula ou importe videoaulas para começar.' : 'Crie uma apostila ou importe materiais para começar.')
             ->description('Expanda os módulos para ver os conteúdos. Selecione módulos ou itens para vincular a planos.')
             ->searchPlaceholder($this->contentType === 'video' ? 'Buscar aula…' : 'Buscar apostila…')
             ->content(fn (): ?View => $this->isTableReordering() ? null : view('filament.resources.courses.contents-table', [

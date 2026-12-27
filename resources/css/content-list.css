@@ -1,0 +1,6 @@
+@layer components {
+    .content-group, .module-group { @apply overflow-hidden rounded-xl border border-slate-200 bg-white; }
+    .module-heading { @apply flex min-h-18 cursor-pointer list-none items-center justify-between gap-3 p-4; }
+    .module-heading::-webkit-details-marker { display: none; }
+    .module-group[open] .module-chevron { transform: rotate(180deg); }
+}

@@ -2,8 +2,9 @@ export function certificateGallery() {
     return {
         step(direction) {
             const track = this.$refs.slides;
-            const distance = track.children.length > 1
-                ? track.children[1].offsetLeft - track.children[0].offsetLeft
+            const slides = [...track.children].filter(slide => !slide.hidden);
+            const distance = slides.length > 1
+                ? slides[1].offsetLeft - slides[0].offsetLeft
                 : track.clientWidth;
             track.scrollBy({ left: direction * distance });
         },

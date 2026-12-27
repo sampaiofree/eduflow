@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Lead;
 use App\Models\School;
+use App\Services\PartnerPlatform;
 use App\Services\SchoolIntegrationConnections;
 use App\Services\SchoolTransactionalEmail;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
@@ -38,7 +39,7 @@ class SendStudentRecoveryCode implements ShouldBeEncrypted, ShouldQueue
         }
 
         try {
-            if ($this->channel === 'email' && $school->smtp_enabled && $lead->email) {
+            if ($this->channel === 'email' && app(PartnerPlatform::class)->emailReady($school) && $lead->email) {
                 app(SchoolTransactionalEmail::class)->recovery($connections, $school, $lead->email, $this->code);
             }
             if ($this->channel === 'chait' && $school->chait_enabled) {

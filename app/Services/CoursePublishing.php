@@ -22,7 +22,7 @@ class CoursePublishing
         foreach ($active as $plan) {
             app(CourseRecordWriter::class)->validateRecord($plan);
         }
-        if ($publishing && $course->cover_path) {
+        if ($publishing && ! $course->coverDesign()) {
             app(CourseFiles::class)->validatePath($course->cover_path, $course, 'image');
         }
         foreach ($course->certificates->where('status', 'published') as $certificate) {
@@ -37,7 +37,7 @@ class CoursePublishing
             $errors['status'] = 'Cadastre ao menos um conteúdo publicado ou plano ativo.';
         }
         $preparingLicensedPlan = app(LicensedCourseComposition::class)->required($course) && $published->where('access_level', 'paid')->every(fn ($content): bool => $content->plans()->where('status', 'inactive')->exists());
-        if ($published->contains('access_level', 'paid') && $active->isEmpty() && ! $preparingLicensedPlan && ! $course->plans()->whereHas('enrollments', fn ($query) => $query->where('status', 'active'))->exists()) {
+        if ($published->contains('access_level', 'paid') && $active->isEmpty() && ! $preparingLicensedPlan && ! $course->school->partner_since && ! $course->plans()->whereHas('enrollments', fn ($query) => $query->where('status', 'active'))->exists()) {
             $errors['plans'] = 'Conteúdo premium publicado exige pelo menos um plano ativo.';
         }
         foreach ($published as $content) {
@@ -64,10 +64,12 @@ class CoursePublishing
     {
         Gate::authorize('update', $course);
         app(SchoolStorage::class)->serialized($course->school_id, function () use ($course): void {
-            if (app(LicensedCourseComposition::class)->required($course) && ! app(SchoolStorage::class)->settings($course->school_id)) {
+            if (! $course->school->partner_since && app(LicensedCourseComposition::class)->required($course) && ! app(SchoolStorage::class)->settings($course->school_id)) {
                 Log::info('Publicação licenciada bloqueada por armazenamento', ['school_id' => $course->school_id, 'course_id' => $course->id]);
             }
-            app(SchoolStorage::class)->requireSettings($course->school_id);
+            if (! $course->school->partner_since) {
+                app(SchoolStorage::class)->requireSettings($course->school_id);
+            }
             $locked = Course::lockForUpdate()->findOrFail($course->id);
             $this->assertPublishable($locked, true);
             $locked->forceFill(['status' => 'published', 'first_published_at' => $locked->first_published_at ?? now()])->save();

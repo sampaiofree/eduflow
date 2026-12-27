@@ -11,8 +11,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 
-#[Fillable(['school_id', 'course_id', 'module_id', 'type', 'title', 'description', 'is_free', 'access_level', 'status', 'sort_order', 'pdf_path', 'material_format', 'file_version', 'video_url'])]
-#[Hidden(['pdf_path', 'video_url'])]
+#[Fillable(['school_id', 'course_id', 'module_id', 'type', 'title', 'description', 'is_free', 'access_level', 'status', 'sort_order', 'external_material_url', 'pdf_path', 'material_format', 'file_version', 'video_url'])]
+#[Hidden(['external_material_url', 'pdf_path', 'video_url'])]
 class Content extends CourseRecord
 {
     use HasFactory;

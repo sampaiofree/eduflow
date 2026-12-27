@@ -2,9 +2,12 @@
 
 use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\CertificateVerificationController;
+use App\Http\Controllers\GlobalCreditsController;
 use App\Http\Controllers\LicensingClaimController;
 use App\Http\Controllers\LicensingOfferController;
 use App\Http\Controllers\MaterialFailureController;
+use App\Http\Controllers\PartnerCatalogPreviewController;
+use App\Http\Controllers\PartnerRegistrationController;
 use App\Http\Controllers\PreviewCourseController;
 use App\Http\Controllers\PublicAssetController;
 use App\Http\Controllers\PublicCourseController;
@@ -23,8 +26,23 @@ use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
 use Illuminate\View\Middleware\ShareErrorsFromSession;
 
+Route::prefix('admin/escola')->name('partner.')->controller(PartnerRegistrationController::class)->group(function (): void {
+    Route::get('cadastro', 'create')->name('create');
+    Route::post('cadastro', 'store')->middleware('throttle:5,1')->name('store');
+    Route::get('verificar', 'check')->name('check');
+    Route::post('reenviar', 'resend')->middleware('throttle:3,1')->name('resend');
+    Route::get('confirmar/{token}', 'show')->name('confirm');
+    Route::post('confirmar/{token}', 'confirm')->middleware('throttle:5,1')->name('activate');
+});
+
 Route::view('/', 'welcome')->name('home');
+Route::get('/creditos-globais', [GlobalCreditsController::class, 'show'])->name('global-credits.show');
+Route::get('/creditos-globais/entrar', [GlobalCreditsController::class, 'login'])->name('global-credits.login');
+Route::get('/creditos-globais/capas/{offer}', [PublicAssetController::class, 'globalCreditCover'])->whereNumber('offer')->name('global-credits.cover');
 Route::middleware(['auth', EnsureAdministratorIsActive::class])->group(function (): void {
+    Route::get('/admin/catalogo/{offer}/capa', [PublicAssetController::class, 'partnerCover'])->whereNumber('offer')->name('partner.cover');
+    Route::get('/admin/catalogo/{offer}/conteudos/{content}', PartnerCatalogPreviewController::class)->whereNumber(['offer', 'content'])->name('partner.preview');
+    Route::get('/admin/catalogo/{offer}/conteudos/{content}/paginas/{page}', [PublicAssetController::class, 'partnerMaterialPage'])->whereNumber(['offer', 'content', 'page'])->name('partner.preview.page');
     Route::post('/admin/context', SchoolContextController::class)->name('admin.context');
     Route::get('/admin/preview/{course}/certificado/{certificate}/arte/{side}', CertificateTemplateController::class)->whereNumber('certificate')->whereIn('side', ['front', 'back'])->name('preview.certificate.template');
     Route::get('/admin/preview/{course}/certificado/{certificate}/teste/{side}', CertificateTemplateController::class)->whereNumber('certificate')->whereIn('side', ['front', 'back'])->middleware('throttle:20,1')->name('preview.certificate.test');

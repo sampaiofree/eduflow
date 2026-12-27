@@ -6,6 +6,7 @@ use App\Filament\Resources\Leads\Pages\ListLeads;
 use App\Filament\Resources\Leads\Pages\ViewLead;
 use App\Filament\Resources\Leads\RelationManagers\EnrollmentsRelationManager;
 use App\Filament\Resources\Leads\RelationManagers\IssuedCertificatesRelationManager;
+use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\Lead;
@@ -16,7 +17,9 @@ use App\Services\CourseTracking;
 use App\Services\EnrollmentWriter;
 use App\Services\LeadDeletion;
 use App\Services\LicenseBalance;
+use App\Services\PartnerPlatform;
 use App\Services\SchoolContext;
+use App\Services\SchoolWallet;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
@@ -176,7 +179,7 @@ class LeadResource extends Resource
                     ->disableOptionWhen(fn (string $value, Lead $record): bool => ! in_array($value,
                         $school ? EnrollmentWriter::availableChannels($school, $record) : [], true))
                     ->descriptions(fn (Lead $record): array => [
-                        'email' => ! $school?->smtp_enabled ? 'E-mail não habilitado nesta escola.'
+                        'email' => ! $school || ! app(PartnerPlatform::class)->emailReady($school) ? 'E-mail não habilitado nesta escola.'
                             : (blank($record->email) ? 'Aluno sem e-mail cadastrado.' : 'Enviar para '.$record->email),
                         'chait' => ! $school?->chait_enabled ? 'Chait não habilitado nesta escola.'
                             : (blank($record->whatsapp_normalized) ? 'Aluno sem WhatsApp cadastrado.' : 'Enviar para +'.$record->whatsapp_normalized),
@@ -268,6 +271,13 @@ class LeadResource extends Resource
                         }
                         $licenses = SchoolLicense::whereIn('id', $course->courseLicenses()->select('school_license_id'))->with('offer')->get();
 
+                        if ($course->school->partner_since) {
+                            $cost = $licenses->count();
+                            $balance = app(SchoolWallet::class)->balance($course->school_id);
+
+                            return 'Esta matrícula usa '.$cost.($cost === 1 ? ' crédito. ' : ' créditos. ').($balance >= $cost ? 'Você ficará com '.($balance - $cost).'.' : 'Faltam '.($cost - $balance).' crédito(s).');
+                        }
+
                         return 'Vai usar 1 crédito de cada licença: '.$licenses->map(fn ($license) => $license->offer->headline.' (saldo '.app(LicenseBalance::class)->available($license).')')->join(', ').'.';
                     }),
             ])
@@ -294,6 +304,21 @@ class LeadResource extends Resource
     public static function getRelations(): array
     {
         return [EnrollmentsRelationManager::class, IssuedCertificatesRelationManager::class];
+    }
+
+    public static function getNavigationGroup(): ?string
+    {
+        return SchoolResource::partnerSchoolNavigationGroup();
+    }
+
+    public static function getNavigationSort(): ?int
+    {
+        return app(SchoolContext::class)->current()?->partner_since ? -4 : parent::getNavigationSort();
+    }
+
+    public static function getNavigationLabel(): string
+    {
+        return app(SchoolContext::class)->current()?->partner_since ? 'Alunos e matrículas' : parent::getNavigationLabel();
     }
 
     public static function getPages(): array

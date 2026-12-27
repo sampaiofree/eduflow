@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\PartnerPlatform;
 use App\Services\SchoolCapabilities;
 use Filament\Models\Contracts\FilamentUser;
 use Filament\Panel;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 #[Fillable(['name', 'email', 'password', 'is_superadmin', 'status'])]
@@ -60,6 +62,6 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->status === 'active' && ($this->is_superadmin || $this->schools()->exists());
+        return $this->status === 'active' && ($this->is_superadmin || $this->schools()->exists() || app(PartnerPlatform::class)->open() || DB::table('partner_registrations')->where('email', $this->email)->where('invitation', true)->whereNull('revoked_at')->whereNull('used_at')->where('expires_at', '>', now())->exists());
     }
 }

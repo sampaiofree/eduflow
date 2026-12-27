@@ -3,7 +3,9 @@
 namespace App\Http\Controllers;
 
 use App\Models\LicensingOffer;
+use App\Services\CourseCover;
 use App\Services\LicensingOfferWriter;
+use App\Services\PartnerPlatform;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 
@@ -32,8 +34,10 @@ class LicensingOfferController extends Controller
     private function page(LicensingOffer $offer, LicensingOfferWriter $writer, bool $preview = false): View
     {
         $items = $writer->items($offer);
-        $counts = $offer->sourceCourse->contents()->whereIn('id', $items->pluck('content_id'))->get()->countBy('type');
+        $contents = $offer->sourceCourse->contents()->whereIn('id', $items->pluck('content_id'))->get(['type', 'module_id']);
 
-        return view('public.licensing-offer', ['offer' => $offer, 'school' => $offer->producer, 'counts' => $counts, 'packages' => $preview ? $offer->packages()->where('enabled', true)->get() : $writer->packages($offer, true), 'preview' => $preview]);
+        return view('public.licensing-offer', ['offer' => $offer, 'school' => $offer->producer, 'counts' => $contents->countBy('type'), 'coverSummary' => CourseCover::contentSummary($contents), 'packages' => $preview ? $offer->packages()->where('enabled', true)->get() : $writer->packages($offer, true), 'preview' => $preview,
+            'globalPackages' => app(PartnerPlatform::class)->options()['packages'],
+        ]);
     }
 }

@@ -84,7 +84,7 @@ class StudentAccessController extends Controller
                 'firstName' => Str::of($lead->name ?? '')->trim()->explode(' ')->first(),
                 'courses' => $studentSchool->courses()->publiclyVisible()->whereIn('id', $lead->enrollments()
                     ->where('school_id', $studentSchool->id)->where('status', 'active')->select('course_id'))
-                    ->orderBy('title')->get(['id', 'slug', 'title', 'cover_path']),
+                    ->select(['id', 'slug', 'title', 'cover_path', 'cover_design'])->withCoverCounts($lead)->orderBy('title')->get(),
                 'acquiredPlans' => $lead->enrollments()->where('school_id', $studentSchool->id)->where('status', 'active')
                     ->with('plan:id,name')->get(['id', 'course_id', 'plan_id'])->groupBy('course_id'),
                 'issuedCertificates' => $lead->issuedCertificates()->finalized()->where('school_id', $studentSchool->id)

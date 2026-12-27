@@ -12,10 +12,12 @@ use App\Filament\Resources\Schools\Pages\ManageIntegrations;
 use App\Filament\Resources\Schools\Pages\ManageStorage;
 use App\Models\School;
 use App\Services\CourseFiles;
+use App\Services\PartnerRegistration;
 use App\Services\SchoolContext;
 use App\Services\SchoolLegalDocuments;
 use App\Services\SchoolStorage;
 use BackedEnum;
+use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\FileUpload;
@@ -25,6 +27,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Navigation\NavigationItem;
+use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
@@ -32,13 +35,18 @@ use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 
 use function Filament\Support\original_request;
 
 class SchoolResource extends Resource
 {
+    public const string SCHOOL_NAVIGATION_GROUP = 'Minha escola';
+
+    public const string CATALOG_NAVIGATION_GROUP = 'Catálogo EduFlow';
+
+    public const string FINANCE_NAVIGATION_GROUP = 'Financeiro';
+
     public const string SETTINGS_NAVIGATION_GROUP = 'Configurações da escola';
 
     protected static ?string $model = School::class;
@@ -50,6 +58,11 @@ class SchoolResource extends Resource
     protected static ?string $pluralModelLabel = 'Escolas';
 
     protected static ?string $recordTitleAttribute = 'name';
+
+    public static function partnerSchoolNavigationGroup(): ?string
+    {
+        return once(fn (): ?string => app(SchoolContext::class)->current()?->partner_since ? self::SCHOOL_NAVIGATION_GROUP : null);
+    }
 
     public static function getNavigationItems(): array
     {
@@ -71,7 +84,7 @@ class SchoolResource extends Resource
         }
 
         return [
-            ...$items,
+            ...($school->partner_since && ! auth()->user()->is_superadmin ? [] : $items),
             NavigationItem::make('Dados da escola')
                 ->icon(Heroicon::OutlinedBuildingLibrary)
                 ->group(self::SETTINGS_NAVIGATION_GROUP)
@@ -79,7 +92,7 @@ class SchoolResource extends Resource
                 ->isActiveWhen(fn (): bool => $recordPageIsActive('edit'))
                 ->url(static::getUrl('edit', ['record' => $school])),
             NavigationItem::make('Modelo de certificado')
-                ->icon(Heroicon::OutlinedAcademicCap)->group(self::SETTINGS_NAVIGATION_GROUP)->sort(4)
+                ->icon(Heroicon::OutlinedDocumentText)->group(self::SETTINGS_NAVIGATION_GROUP)->sort(4)
                 ->isActiveWhen(fn (): bool => $recordPageIsActive('certificate-template'))
                 ->url(static::getUrl('certificate-template', ['record' => $school])),
             NavigationItem::make('Armazenamento')
@@ -108,19 +121,29 @@ class SchoolResource extends Resource
     public static function form(Schema $schema): Schema
     {
         return $schema->components([
-            TextInput::make('name')->label('Nome')->required()->maxLength(255)->live(onBlur: true)->afterStateUpdated(fn ($state, $set, $operation) => $operation === 'create' ? $set('slug', Str::slug($state)) : null),
-            TextInput::make('slug')->required()->maxLength(100)->unique(ignoreRecord: true)->rules(['regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::notIn(config('eduflow.reserved_slugs'))]),
+            TextInput::make('name')->label('Nome')->required()->maxLength(255)->live(onBlur: true)->afterStateUpdated(fn ($state, $set, $operation) => $operation === 'create' ? $set('slug', app(PartnerRegistration::class)->address((string) $state)) : null),
+            TextInput::make('slug')->label('Endereço da escola')->helperText(fn (?School $record): string => $record ? 'Use este endereço para seus alunos entrarem na escola. '.route('student.login', $record->slug) : 'Geramos uma sugestão disponível a partir do nome.')->required()->maxLength(100)->unique(ignoreRecord: true)->rules(['regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::notIn(config('eduflow.reserved_slugs'))]),
             FileUpload::make('logo_path')->label('Logotipo')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
                 ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->preventFilePathTampering()
                 ->getUploadedFileUsing(fn (string $file, ?School $record): ?array => $record?->logo_path === $file
                     ? app(CourseFiles::class)->previewFile($file, route('preview.school-logo', $record))
                     : null)
                 ->helperText(fn (?School $record): string => 'Recomendado: 600 × 200 px, em formato horizontal. Prefira PNG com fundo transparente. Aceita JPG, PNG ou WebP de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
-                    .($record && ! app(SchoolStorage::class)->settings($record->id) ? ' '.SchoolStorage::SETUP_REQUIRED : ''))
-                ->disabled(fn (?School $record): bool => $record && ! app(SchoolStorage::class)->settings($record->id))
+                    .($record && ! app(SchoolStorage::class)->brand($record->id) ? ' '.SchoolStorage::SETUP_REQUIRED : ''))
+                ->disabled(fn (?School $record): bool => $record && ! app(SchoolStorage::class)->brand($record->id))
                 ->visibleOn('edit'),
-            ColorPicker::make('primary_color')->label('Cor principal')->default('#06498F')->required(),
-            ColorPicker::make('cta_color')->label('Cor dos botões comerciais')->default('#087E30')->required(),
+            Section::make('Visual das páginas de venda')
+                ->description('O azul destaca a escola e o verde identifica as ações de cadastro e matrícula. Ao salvar, a paleta vale para todos os cursos da escola.')
+                ->schema([
+                    ColorPicker::make('primary_color')->label('Cor principal')->default(School::RECOMMENDED_COLORS['primary_color'])->required(),
+                    ColorPicker::make('cta_color')->label('Cor dos botões comerciais')->default(School::RECOMMENDED_COLORS['cta_color'])->required(),
+                    Action::make('applyRecommendedColors')
+                        ->label('Usar cores recomendadas')->icon(Heroicon::OutlinedSwatch)
+                        ->action(function (CreateSchool|EditSchool $livewire): void {
+                            $livewire->data = array_replace($livewire->data, School::RECOMMENDED_COLORS);
+                            Notification::make()->title('Paleta preenchida')->body('Confira as cores e salve a escola para aplicar.')->success()->send();
+                        }),
+                ])->columns(2)->columnSpanFull(),
             TextInput::make('whatsapp')->label('WhatsApp')->helperText('Código do país e número, somente dígitos. Ex.: 5511999999999')->rules(['nullable', 'regex:/^[1-9][0-9]{9,14}$/']),
             Textarea::make('legal_info')->label('Dados legais do vendedor')->columnSpanFull(),
             Textarea::make('footer_notice')->label('Aviso sobre acesso, compra e certificação')->maxLength(10000)->columnSpanFull(),

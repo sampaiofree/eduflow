@@ -52,8 +52,20 @@ class EnrollmentWriter
     }
 
     /** @return array{purchase_id: int, status: string, processing_status: string, created: bool, results: array, enrollment_id: ?int} */
-    public function createFromWebhook(EnrollmentWebhook $webhook, #[SensitiveParameter] string $keyHash, #[SensitiveParameter] string $json): array
+    public function createFromWebhook(EnrollmentWebhook $webhook, #[SensitiveParameter] string $keyHash, #[SensitiveParameter] string $json, #[SensitiveParameter] ?string $signature = null): array
     {
+        if ($webhook->provider === 'kavoo') {
+            app(KavooEnrollment::class)->verify($webhook, $json, $signature);
+        } elseif ($webhook->school->partner_since) {
+            $event = app(EnrollmentWebhookPayload::class)->decode($json);
+            $approved = ['SALE_APPROVED', 'approved'];
+            $status = $event->status->code ?? $event->status ?? $event->event ?? null;
+            if (! in_array($status, $approved, true) || ! in_array($event->event ?? $status, $approved, true)
+                || ($event->test ?? false) !== false || ($event->is_test ?? false) !== false || ($event->sandbox ?? false) !== false) {
+
+                throw ValidationException::withMessages(['payment' => 'O evento não confirma uma venda aprovada.']);
+            }
+        }
         $data = app(EnrollmentWebhookPayload::class)->interpret($json, $webhook->mapping ?? [], $webhook->identification_strategy);
 
         $items = $webhook->identification_strategy === 'product_offer' ? $data['commercial_items'] : array_map(fn ($code) => ['offer_id' => $code, 'product_id' => null], $data['external_offer_ids']);
@@ -111,6 +123,13 @@ class EnrollmentWriter
                 ->where('reference', $purchaseReference)->lockForUpdate()->first();
             if ($purchase) {
                 $previous = $purchase->data;
+                if ($current->provider === 'kavoo') {
+                    $prior = $previous['commercial_items'];
+                    sort($prior);
+                    $incoming = $items;
+                    sort($incoming);
+                    abort_unless($incoming === $prior, 409, 'Conferir itens da compra existente.');
+                }
                 abort_unless($previous['name'] === $data['name'] && Str::lower(trim($previous['email'])) === Str::lower(trim($data['email']))
                     && $this->access->whatsapp($previous['whatsapp']) === $this->access->whatsapp($data['whatsapp']), 409, 'Referência já utilizada com dados diferentes.');
                 $data['external_offer_ids'] = array_values(array_unique([...$previous['external_offer_ids'], ...$data['external_offer_ids']], SORT_STRING));
@@ -154,7 +173,7 @@ class EnrollmentWriter
                     $planId = $existing->plan_id;
                     $courseId = $existing->course_id;
                 } else {
-                    $offer = PaymentOfferMapping::where('school_id', $school->id)->where('purpose', 'enrollment')->where('external_product_id', $product)->where('external_offer_id', $code)->sharedLock()->first();
+                    $offer = PaymentOfferMapping::where('school_id', $school->id)->where('purpose', 'enrollment')->where('connection_id', $current->provider === 'kavoo' ? $current->id : null)->where('external_product_id', $product)->where('external_offer_id', $code)->sharedLock()->first();
                     $plan = $offer ? Plan::where('school_id', $school->id)->where('status', 'active')->whereHas('course', fn ($query) => $query
                         ->where('school_id', $school->id)->publiclyVisible())->find($offer->plan_id) : null;
                     if (! $plan) {
@@ -184,7 +203,7 @@ class EnrollmentWriter
             }
             if ($createdEnrollments !== []) {
                 $ids = array_map(fn (Enrollment $enrollment): int => $enrollment->id, $createdEnrollments);
-                $notice = $purchase->notice_enrollment_id === null ? $createdEnrollments[0] : null;
+                $notice = $school->partner_since || $purchase->notice_enrollment_id === null ? $createdEnrollments[0] : null;
                 foreach ($createdEnrollments as $enrollment) {
                     $delivery = $enrollment->delivery;
                     foreach ($delivery as &$attempt) {
@@ -288,7 +307,7 @@ class EnrollmentWriter
             if ($licensed && ! app(LicensingSettings::class)->allowsNewLicensedEnrollments()) {
                 throw ValidationException::withMessages(['plan_id' => 'Novas matrículas licenciadas estão temporariamente bloqueadas.']);
             }
-            if ($licensed && $source === 'manual' && ! (($currentSchool->smtp_enabled && $currentSchool->smtp_verified_at) || ($currentSchool->chait_enabled && $currentSchool->chait_verified_at && filled($currentSchool->chait_webhook_url)))) {
+            if ($licensed && ($source === 'manual' || $currentSchool->partner_since) && ! (app(PartnerPlatform::class)->emailReady($currentSchool, true) || ($currentSchool->chait_enabled && $currentSchool->chait_verified_at && filled($currentSchool->chait_webhook_url)))) {
                 Log::info('Matrícula licenciada bloqueada por entrega', ['school_id' => $school->id, 'course_id' => $course->id]);
                 throw ValidationException::withMessages(['plan_id' => 'Configure o e-mail ou o Chait da sua escola antes de matricular.']);
             }
@@ -313,6 +332,9 @@ class EnrollmentWriter
             }
 
             if ($licensed && Enrollment::where('school_id', $school->id)->where('lead_id', $lead->id)->where('plan_id', $plan->id)->whereIn('status', ['active', 'revoked'])->exists()) {
+                if ($currentSchool->partner_since && $webhook) {
+                    throw ValidationException::withMessages(['plan_id' => 'Conferir matrícula existente. Confirme se a referência pertence à mesma compra.']);
+                }
                 throw ValidationException::withMessages(['plan_id' => 'Já existe uma matrícula para este aluno e plano. Confira a concessão anterior.']);
             }
             if ($reference === null) {
@@ -447,7 +469,7 @@ class EnrollmentWriter
     public static function availableChannels(School $school, Lead $lead): array
     {
         return array_values(array_filter(['email', 'chait'], fn (string $channel): bool => $channel === 'email'
-            ? $school->smtp_enabled && filled($lead->email)
+            ? app(PartnerPlatform::class)->emailReady($school) && filled($lead->email)
             : $school->chait_enabled && filled($lead->whatsapp_normalized)));
     }
 

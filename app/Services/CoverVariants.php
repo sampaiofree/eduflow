@@ -65,7 +65,7 @@ class CoverVariants
                 $record->save();
                 $count++;
             } elseif ($record->cover_path) {
-                $settings = $this->storage->requireSettings($record->school_id);
+                $settings = $this->storage->requireBrand($record->school_id);
                 $variants = $record->cover_variants;
                 $source = $this->files->imageSourceVersion($record->cover_path, $settings);
                 $refreshSource = ($variants['source'] ?? null) !== $source;

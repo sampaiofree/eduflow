@@ -14,6 +14,6 @@ class SchoolContextController extends Controller
         abort_unless($context->available($request->user())->contains('id', (int) $data['school_id']), 404);
         $request->session()->put('school_context_id', (int) $data['school_id']);
 
-        return redirect()->route('filament.admin.resources.courses.index');
+        return redirect()->route($context->current()?->partner_since ? 'filament.admin.pages.dashboard' : 'filament.admin.resources.courses.index');
     }
 }

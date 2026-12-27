@@ -48,12 +48,15 @@ class LicensedCourseComposition
         $storage = app(SchoolStorage::class);
         $files = app(CourseFiles::class);
         $prefix = $files->prefix($content->course);
-        if ($pages->isEmpty() || ! $storage->settings($content->school_id)) {
+        if ($pages->isEmpty() || ! (app(LicensedMaterialMedia::class)->shared($pages->first()?->image_path) ? $storage->brand($content->school_id) : $storage->settings($content->school_id))) {
             return false;
         }
         foreach ($pages as $page) {
             if ($page->school_id !== $content->school_id || ! $storage->authorizedPath($page->image_path, $prefix)
                 || ($content->isLicensed() && ! app(LicensedMaterialMedia::class)->protectedPath($page->image_path))) {
+                return false;
+            }
+            if (app(LicensedMaterialMedia::class)->shared($page->image_path) && ! app(LicensedMaterialMedia::class)->authorized($content->course, $page->image_path)) {
                 return false;
             }
             if ($verifyFiles) {

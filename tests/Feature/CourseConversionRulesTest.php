@@ -16,6 +16,44 @@ function conversionUrl(Course $course, ?string $tab = null): string
     return route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => $tab]);
 }
 
+test('the public registration promise counts only unlocked materials and starts with the first registered lesson', function (): void {
+    $course = Course::factory()->create(['status' => 'published', 'capture_enabled' => true, 'commercial_bar_enabled' => false]);
+    Content::factory()->for($course)->freeVideo()->create();
+    Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered', 'status' => 'draft']);
+    Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered', 'sort_order' => 5]);
+    $lesson = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered', 'sort_order' => 2]);
+    Content::factory()->for($course)->create(['type' => 'pdf', 'status' => 'published', 'material_format' => 'external',
+        'external_material_url' => 'https://example.test/apostila', 'access_level' => 'registered']);
+    Plan::factory()->for($course)->active()->create();
+    $this->get(conversionUrl($course))->assertOk()
+        ->assertSeeTextInOrder(['Comece grátis com 2 aulas e 1 apostila', 'Fazer cadastro grátis', 'Ver planos e preços'])
+        ->assertSeeText('Acesso grátis a 2 aulas e 1 apostila')->assertSee('data-registration-plans', false)
+        ->assertSee('name="commercial_contact_allowed" type="checkbox" required', false);
+    $this->get(conversionUrl($course, 'aulas'))->assertOk()->assertSeeText('Ver planos e preços')
+        ->assertSee('data-return="'.route('public.course', [$course->school->slug, $course->slug, 'aulas', $lesson->id]).'"', false);
+    $this->postJson(route('public.registration.store', [$course->school->slug, $course->slug]), [
+        'name' => 'Visitante', 'whatsapp' => '11999999999', 'commercial_contact_allowed' => true,
+    ])->assertOk()->assertJsonPath('unlocked.video', 2)->assertJsonPath('unlocked.pdf', 1)
+        ->assertJsonPath('start_url', route('public.course', [$course->school->slug, $course->slug, 'aulas', $lesson->id]));
+});
+
+test('paid lessons lead to matching plans without promising unlinked or foreign content', function (): void {
+    $course = Course::factory()->create(['status' => 'published']);
+    $lesson = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'paid']);
+    $unlinked = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'paid']);
+    $foreign = Content::factory()->freeVideo()->create(['access_level' => 'paid', 'title' => 'Outra escola privada']);
+    $plan = Plan::factory()->for($course)->active()->create(['name' => 'Avançado']);
+    $lesson->plans()->attach($plan, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    Plan::factory()->for($course)->active()->create(['button_text' => 'Quero este acesso']);
+    $plans = conversionUrl($course, 'planos').'?conteudo=';
+    $this->get(conversionUrl($course, 'aulas'))->assertOk()->assertSee($plans.$lesson->id);
+    $this->get($plans.$lesson->id)->assertOk()->assertViewHas('matchingPlanIds', [$plan->id])
+        ->assertSeeText('Inclui a aula selecionada')->assertSeeText('Escolher Avançado')->assertSeeText('Quero este acesso');
+    $this->get($plans.$unlinked->id)->assertOk()->assertSeeText('não faz parte dos planos disponíveis')
+        ->assertDontSee('data-matching-plan', false);
+    $this->get($plans.$foreign->id)->assertOk()->assertDontSeeText($foreign->title)->assertDontSee('data-matching-plan', false);
+});
+
 test('presentation is permanent and capture alone controls registered lessons', function (bool $capture): void {
     $course = Course::factory()->create(['status' => 'published', 'presentation_enabled' => false, 'capture_enabled' => $capture]);
     $lesson = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);

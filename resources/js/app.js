@@ -2,7 +2,7 @@ import { plansCarousel } from './plans-carousel';
 import { initializePlanUpsell } from './plan-upsell';
 import { initializeCourseNavigation } from './course-navigation';
 import Alpine from 'alpinejs';
-import { createIcons, BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, Maximize, Check, ExternalLink, X, Star, ShieldCheck, Mail, Tag, UserRound, LogOut, Eye, EyeOff, KeyRound, GraduationCap } from 'lucide';
+import { createIcons, BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, CircleX, Maximize, Check, ExternalLink, X, Star, ShieldCheck, Mail, Tag, UserRound, LogOut, Eye, EyeOff, KeyRound, GraduationCap } from 'lucide';
 import { registerMaterialReader } from './material-reader-bootstrap';
 import { courseDescription } from './course-description';
 import { certificateGallery } from './certificate-gallery';
@@ -23,7 +23,7 @@ Alpine.data('courseImage', courseImage);
 window.Alpine = Alpine;
 registerMaterialReader(Alpine, document.querySelector('[data-material-reader]')?.dataset.materialReader)
     .then(() => Alpine.start());
-const icons = { BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, Maximize, Check, ExternalLink, X, Star, ShieldCheck, Mail, Tag, UserRound, LogOut, Eye, EyeOff, KeyRound, GraduationCap };
+const icons = { BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, CircleX, Maximize, Check, ExternalLink, X, Star, ShieldCheck, Mail, Tag, UserRound, LogOut, Eye, EyeOff, KeyRound, GraduationCap };
 createIcons({ icons });
 document.addEventListener('course:bar-updated', () => createIcons({ icons }));
 document.addEventListener('course:certificate-image-mounted', () => createIcons({ icons }));
@@ -37,6 +37,12 @@ const footer = window.document.querySelector('.site-footer');
 if (footer) {
     const syncFooter = () => window.document.documentElement.style.setProperty('--footer-height', `${footer.getBoundingClientRect().height + 20}px`);
     new ResizeObserver(syncFooter).observe(footer); syncFooter();
+    const primaryAction = document.querySelector('[data-intro-actions] .button-primary');
+    if (primaryAction && footer.querySelector('.commercial-bar') && 'IntersectionObserver' in window) {
+        new IntersectionObserver(([entry]) => {
+            footer.style.visibility = entry.intersectionRatio >= 0.8 && !footer.contains(document.activeElement) ? 'hidden' : '';
+        }, { threshold: 0.8 }).observe(primaryAction);
+    }
 }
 const matchingPlan = window.document.querySelector('[data-matching-plan]');
 const requestedPlan = /^#plano-\d+$/.test(location.hash) ? document.getElementById(location.hash.slice(1)) : null;

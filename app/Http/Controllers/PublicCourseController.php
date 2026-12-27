@@ -124,10 +124,18 @@ class PublicCourseController extends Controller
             $data['contents']->loadExists('pages');
         }
         $materialUnavailable = fn ($item): bool => $item->type === 'pdf'
-            ? $item->material_format !== 'images' || ! $item->pages_exists
+            ? ($item->material_format === 'external' ? blank($item->external_material_url) : ($item->material_format !== 'images' || ! $item->pages_exists))
             : ! app(VideoUrl::class)->embed($item->video_url);
         $unavailableItem = false;
-        $registrationBar = $showRegistration && $data['contents']->contains(fn ($content) => $content->access_level === 'registered' && ($content->type !== 'pdf' || $content->material_format === 'images'));
+        $registrationCounts = $showRegistration ? $access->registrationMaterials($data['contents'])->countBy('type') : collect();
+        $registrationBar = $registrationCounts->isNotEmpty();
+        $registrationSummary = collect([
+            'video' => ['aula', 'aulas'], 'pdf' => ['apostila', 'apostilas'],
+        ])->map(function (array $labels, string $type) use ($registrationCounts): ?string {
+            $count = $registrationCounts->get($type, 0);
+
+            return $count ? $count.' '.$labels[$count === 1 ? 0 : 1] : null;
+        })->filter()->join(' e ');
         $materialAvailable = fn ($content): bool => ($preview && $content->access_level === 'paid' && ! $materialUnavailable($content)) || $access->material($content, $course, $registered, $paidContentIds);
         if ($presentation) {
             $tab = 'apresentacao';
@@ -149,7 +157,7 @@ class PublicCourseController extends Controller
             abort_unless(in_array($tab, ['apostilas', 'aulas'], true), 404);
             $item = $data['contents']->firstWhere('id', (int) $content);
             abort_unless($item && $item->type === ($tab === 'apostilas' ? 'pdf' : 'video'), 404);
-            if ($item->type === 'pdf' && $item->access_level !== 'paid' && $item->material_format !== 'images') {
+            if ($item->type === 'pdf' && $item->access_level !== 'paid' && ! in_array($item->material_format, ['images', 'external'], true)) {
                 Log::notice('Apostila indisponível', ['school_id' => $course->school_id, 'course_id' => $course->id, 'content_id' => $item->id, 'reason' => 'pdf_desativado']);
             } elseif (! $materialAvailable($item)) {
                 if ($item->access_level === 'paid' && $offers) {
@@ -167,7 +175,7 @@ class PublicCourseController extends Controller
         $selectedCertificate = $data['certificates']->firstWhere('id', $request->integer('certificado'));
         $storage = app(SchoolStorage::class);
         $files = app(CourseFiles::class);
-        $imageSettings = fn () => once(fn () => $storage->settings($course->school_id));
+        $imageSettings = fn () => once(fn () => $storage->brand($course->school_id));
         $coursePrefix = $files->prefix($course);
         $asset = function (string $kind, ?int $id = null, array $query = [], ?string $imagePath = null) use ($course, $preview, $imageSettings, $storage, $files, $coursePrefix, $member): string {
             if ($member && $kind === 'certificate') {
@@ -229,10 +237,11 @@ class PublicCourseController extends Controller
                 })->all();
             }
         }
-        $hasCourseCover = $presentation ? filled($course->cover_path) : (! $item && $tab !== 'planos' && $homeVariant === 'comercial' && filled($course->cover_path));
+        $hasCourseCover = $presentation || (! $item && $tab !== 'planos' && $homeVariant === 'comercial');
+        $usesCoverImage = $hasCourseCover && ! $course->coverDesign();
         $coverSources = [];
         $coverDimensions = null;
-        if ($hasCourseCover && $course->cover_variants && ($settings = $imageSettings())) {
+        if ($usesCoverImage && $course->cover_variants && ($settings = $imageSettings())) {
             $coverVariants = app(CoverVariants::class);
             $coverDimensions = $coverVariants->dimensions($course, $settings);
             foreach ($coverVariants->paths($course, $settings) as $width => $path) {
@@ -251,7 +260,7 @@ class PublicCourseController extends Controller
         };
         $schoolPixelId = $course->meta_pixel_id ?? $data['school']->meta_pixel_id;
         $metaPixelId = $trackingAllowed && is_string($schoolPixelId) && preg_match(School::META_PIXEL_ID_PATTERN, $schoolPixelId) ? $schoolPixelId : null;
-        $mediaOrigin = ! $preview && ($hasCourseCover || $materialReader || filled($course->school->logo_path) || $data['certificates']->isNotEmpty())
+        $mediaOrigin = ! $preview && ($usesCoverImage || $materialReader || filled($course->school->logo_path) || $data['certificates']->isNotEmpty())
             ? $imageSettings()?->public_url
             : null;
         $canIssueCertificate = fn (Certificate $certificate): bool => (bool) $imageSettings() && app(CertificateIssuer::class)->configured($certificate);
@@ -273,10 +282,32 @@ class PublicCourseController extends Controller
 
         $eligiblePlanIds = app(LicensedCourseComposition::class)->eligiblePlanIds($course);
         $commercialPlans = $course->plans->whereIn('id', $eligiblePlanIds);
+        if ($presentation) {
+            $certificateIds = $commercialPlans->flatMap(fn (Plan $plan): array => $plan->certificates->modelKeys());
+            $data['certificates'] = $data['certificates']->whereIn('id', $certificateIds);
+        }
+        $selectedContent = null;
+        $matchingPlanIds = [];
+        if (! $memberStudy && $tab === 'planos') {
+            if (! $selectedCertificate && $request->integer('conteudo')) {
+                $selectedContent = $data['contents']->where('access_level', 'paid')->firstWhere('id', $request->integer('conteudo'));
+                if ($selectedContent) {
+                    $matchingPlanIds = $selectedContent->plans()->wherePivot('school_id', $course->school_id)
+                        ->wherePivot('course_id', $course->id)->whereIn('plans.id', $commercialPlans->modelKeys())
+                        ->pluck('plans.id')->all();
+                }
+            }
+            if ($course->plan_page_description === null && $course->school->plan_purchase_notice === null
+                && $data['plans']->contains('checkout_mode', 'manual')) {
+                $data['planPageIntroduction']['description'] = 'Confira o que cada plano inclui e como fazer sua matrícula.';
+            }
+        }
         $data['certificateOptions'] = ! $memberStudy && $tab === 'certificados'
             ? app(CertificateShowcase::class)->options($course, $data['certificates'], $commercialPlans) : collect();
 
         $newEnrollmentsAvailable = app(LicenseBalance::class)->admitsNewEnrollments($course);
+        $data += compact('selectedContent', 'matchingPlanIds', 'registrationSummary');
+        $data['showPlanLink'] = ! $memberStudy && $offers && $newEnrollmentsAvailable && $commercialPlans->isNotEmpty();
         if (! $newEnrollmentsAvailable || ($data['barPlan'] && ! in_array($data['barPlan']->id, $eligiblePlanIds, true))) {
             $data['barPlan'] = null;
         }

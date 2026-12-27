@@ -24,19 +24,21 @@ class LicenseImport
 {
     public function __construct(private LicensingOfferWriter $offers, private LicensingSettings $settings, private LicenseBalance $balance, private SchoolStorage $storage, private LicensedMaterialMedia $media) {}
 
-    public function prepare(SchoolLicense $license, string $commandId, ?int $targetId = null, ?array $itemIds = null, bool $confirm = false, bool $update = false): int
+    public function prepare(SchoolLicense $license, string $commandId, ?int $targetId = null, ?array $itemIds = null, bool $confirm = false, bool $update = false, bool $template = false, ?int $revision = null): int
     {
         Gate::authorize('view', $license);
         $actor = auth()->user();
         if (! preg_match('/\A[a-zA-Z0-9_-]{1,64}\z/', $commandId)) {
             throw ValidationException::withMessages(['command_id' => 'Identificador de importação inválido.']);
         }
-        $fingerprint = hash('sha256', json_encode([$license->id, $targetId, $itemIds, $confirm, $update], JSON_THROW_ON_ERROR));
+        $fingerprint = hash('sha256', json_encode([$license->id, $targetId, $itemIds, $confirm, $update, ...($template || $revision !== null ? [$template, $revision] : [])], JSON_THROW_ON_ERROR));
 
-        return DB::transaction(function () use ($license, $commandId, $targetId, $itemIds, $confirm, $update, $actor, $fingerprint): int {
+        return DB::transaction(function () use ($license, $commandId, $targetId, $itemIds, $confirm, $update, $actor, $fingerprint, $template, $revision): int {
             $this->lockSchools($license);
             $previous = DB::table('licensing_imports')->where('licensee_school_id', $license->licensee_school_id)->where('command_id', $commandId)->lockForUpdate()->first();
-            if ($previous) {
+            $fromCatalog = $revision !== null && $commandId === 'catalog-'.$license->offer_id;
+            $rebuild = $previous && $previous->state === 'failed' && $fromCatalog;
+            if ($previous && ! $rebuild) {
                 abort_unless(hash_equals($this->manifest($previous)['fingerprint'], $fingerprint), 409, 'Comando já utilizado com outra seleção.');
 
                 return $previous->id;
@@ -44,6 +46,9 @@ class LicenseImport
             $current = SchoolLicense::lockForUpdate()->findOrFail($license->id);
             Gate::authorize('view', $current);
             $this->assertAvailable($current);
+            if ($template && (! $current->licensee->partner_since || ! $current->offer->commercial_template || $revision !== $current->offer->revision || $targetId !== null || $itemIds !== null)) {
+                throw ValidationException::withMessages(['template' => 'Revise o modelo antes de importar.']);
+            }
             $selected = $this->offers->items($current->offer);
             if ($itemIds !== null) {
                 $selected = $selected->whereIn('id', $itemIds);
@@ -55,15 +60,29 @@ class LicenseImport
                 throw ValidationException::withMessages(['items' => 'Escolha pelo menos um conteúdo.']);
             }
             $new = $targetId === null;
-            $target = $new ? new Course : Course::where('school_id', $current->licensee_school_id)->where('licensing_import_pending', false)->lockForUpdate()->findOrFail($targetId);
-            if ($new) {
-                $target->forceFill(['school_id' => $current->licensee_school_id, 'title' => $current->offer->sourceCourse->title, 'description' => $current->offer->sourceCourse->description, 'slug' => Str::limit($current->offer->sourceCourse->slug, 115, '').'-'.Str::lower((string) Str::ulid()), 'status' => 'draft', 'licensing_import_pending' => true])->save();
+            $target = $new ? new Course(Course::RECOMMENDED_SALES_TEXTS) : Course::where('school_id', $current->licensee_school_id)->where('licensing_import_pending', false)->lockForUpdate()->findOrFail($targetId);
+            if ($rebuild) {
+                $target = Course::where('school_id', $current->licensee_school_id)->where('licensing_import_pending', true)->lockForUpdate()->findOrFail($previous->course_id);
+            } elseif ($new) {
+                $target->forceFill(['school_id' => $current->licensee_school_id, 'title' => $current->offer->sourceCourse->title, 'description' => $current->licensee->partner_since ? null : $current->offer->sourceCourse->description, 'slug' => Str::limit($current->offer->sourceCourse->slug, 115, '').'-'.Str::lower((string) Str::ulid()), 'status' => 'draft', 'licensing_import_pending' => true])->save();
             }
             $links = $this->assertDestination($target, $current, $confirm || $new);
             $selection = $selected->map(fn ($item): array => ['id' => $item->id, 'content_id' => $item->content_id, 'source_key' => $item->source_key, 'revision' => $item->revision, 'free_ceiling' => $item->free_ceiling])->values()->all();
-            $manifest = ['fingerprint' => $fingerprint, 'items' => $selection, 'links' => $links, 'new' => $new, 'update' => $update];
-            $id = DB::table('licensing_imports')->insertGetId(['licensee_school_id' => $current->licensee_school_id, 'course_id' => $target->id, 'school_license_id' => $current->id, 'actor_id' => $actor->id, 'command_id' => $commandId, 'manifest' => Crypt::encryptString(json_encode($manifest, JSON_THROW_ON_ERROR)), 'state' => 'pending', 'created_at' => now(), 'updated_at' => now()]);
-            CopyLicensedCourse::dispatch($id)->afterCommit();
+            $manifest = ['fingerprint' => $fingerprint, 'items' => $selection, 'links' => $links, 'new' => $new, 'update' => $update, 'template' => $template, 'revision' => $revision];
+            $attributes = ['licensee_school_id' => $current->licensee_school_id, 'course_id' => $target->id, 'school_license_id' => $current->id, 'actor_id' => $actor->id, 'command_id' => $commandId, 'manifest' => Crypt::encryptString(json_encode($manifest, JSON_THROW_ON_ERROR)), 'state' => 'pending', 'created_at' => now(), 'updated_at' => now()];
+            if ($rebuild) {
+                $id = $previous->id;
+                DB::table('licensing_imports')->where('id', $id)->update($attributes);
+            } else {
+                $id = DB::table('licensing_imports')->insertGetId($attributes);
+            }
+            if ($fromCatalog && app()->environment('local') && config('queue.default') === 'database') {
+                DB::afterCommit(static function () use ($id): void {
+                    CopyLicensedCourse::dispatch($id)->onConnection('deferred');
+                });
+            } else {
+                CopyLicensedCourse::dispatch($id)->afterCommit();
+            }
 
             return $id;
         }, 3);
@@ -88,8 +107,11 @@ class LicenseImport
         School::whereIn('id', [$license->producer_school_id, $license->licensee_school_id])->orderBy('id')->lockForUpdate()->get();
     }
 
-    private function assertAvailable(SchoolLicense $license): void
+    public function assertAvailable(SchoolLicense $license): void
     {
+        if ($license->licensee->partner_since && (app(SchoolWallet::class)->blocked(collect([$license]), true) || app(SchoolWallet::class)->balance($license->licensee_school_id) < 0 || $license->offer->sourceCourse->status === 'archived')) {
+            throw ValidationException::withMessages(['license' => 'Importação indisponível. Confira a autorização e o saldo da escola.']);
+        }
         if (! $this->settings->allowsImports($license->producer) || ! app(SchoolCapabilities::class)->importLicensed($license->licensee) || $license->state !== 'active' || $this->balance->debt($license) > 0) {
             throw ValidationException::withMessages(['license' => 'A licença está indisponível para importação.']);
         }
@@ -134,13 +156,17 @@ class LicenseImport
             $license = SchoolLicense::with(['producer', 'licensee', 'offer.sourceCourse'])->findOrFail($import->school_license_id);
             $target = Course::where('school_id', $license->licensee_school_id)->findOrFail($import->course_id);
             $actor = User::findOrFail($import->actor_id);
-            abort_unless($actor->canManageSchool($target->school_id), 403);
+            abort_unless($actor->canManageSchool($target->school_id) && (! isset($manifest['previous']) || $actor->is_superadmin), 403);
             $this->assertAvailable($license);
             $source = $license->offer->sourceCourse;
             $contents = $source->contents()->whereIn('id', array_column($manifest['items'], 'content_id'))->with(['pages', 'module'])->get()->keyBy('id');
             $hasFiles = $contents->contains('type', 'pdf');
             $sourceStorage = $hasFiles ? $this->storage->settings($source->school_id) : null;
-            $destinationStorage = $hasFiles ? $this->storage->settings($target->school_id) : null;
+            $shared = (bool) $license->licensee->partner_since;
+            $destinationStorage = $shared ? $sourceStorage : ($hasFiles ? $this->storage->settings($target->school_id) : null);
+            if (($manifest['template'] ?? false) && ! empty($license->offer->commercial_template['cover'])) {
+                $destinationStorage = $this->storage->requireBrand($target->school_id);
+            }
             if ($hasFiles && (! $sourceStorage || ! $destinationStorage)) {
                 DB::table('licensing_imports')->where('id', $id)->update(['state' => 'failed', 'failure_code' => 'storage_required', 'updated_at' => now()]);
 
@@ -170,6 +196,11 @@ class LicenseImport
                         $row['original_filename'] = 'pagina-'.$page->sort_order.'.webp';
                         foreach (['image_path', 'thumbnail_path', 'reading_path'] as $field) {
                             $path = $page->$field;
+                            if ($shared && $path) {
+                                $row[$field] = $this->media->share($source, $target, $sourceStorage, $path, $selection);
+
+                                continue;
+                            }
                             if ($path && ! isset($paths[$path])) {
                                 $paths[$path] = $this->media->destination($target, $path, $id);
                                 $this->media->copy($source, $target, $sourceStorage, $destinationStorage, $path, $id);
@@ -181,20 +212,33 @@ class LicenseImport
                 }
                 $copied[] = ['selection' => $selection, 'content' => $content, 'pages' => $pages, 'existing' => $existing];
             }
-            DB::transaction(function () use ($id, $import, $manifest, $license, $target, $source, $actor, $sourceStorage, $destinationStorage, $copied): void {
+            DB::transaction(function () use ($id, $import, $manifest, $license, $target, $source, $actor, $sourceStorage, $destinationStorage, $copied, $shared, &$paths): void {
                 $this->lockSchools($license);
                 $target = Course::lockForUpdate()->findOrFail($target->id);
                 $license = SchoolLicense::lockForUpdate()->findOrFail($license->id);
-                abort_unless($actor->fresh()->canManageSchool($target->school_id), 403);
+                abort_unless($actor->fresh()->canManageSchool($target->school_id) && (! isset($manifest['previous']) || $actor->fresh()->is_superadmin), 403);
                 $this->assertAvailable($license);
-                if ($this->assertDestination($target, $license, true) !== $manifest['links'] || ($sourceStorage && ($this->storage->settings($source->school_id)?->version !== $sourceStorage->version || $this->storage->settings($target->school_id)?->version !== $destinationStorage->version))) {
+                if ($this->assertDestination($target, $license, true) !== $manifest['links'] || ($sourceStorage && ($this->storage->settings($source->school_id)?->version !== $sourceStorage->version || (! $shared && $this->storage->settings($target->school_id)?->version !== $destinationStorage->version)))) {
                     throw ValidationException::withMessages(['import' => 'A configuração ou o custo mudou. Revise e tente novamente.']);
+                }
+                $pending = DB::table('licensing_imports')->lockForUpdate()->find($id);
+                if ($pending->state === 'complete' || $pending->manifest !== $import->manifest) {
+                    return;
+                }
+                if (isset($manifest['revision']) && $manifest['revision'] !== $license->offer->revision) {
+                    throw ValidationException::withMessages(['offer' => 'Revise o modelo alterado.']);
                 }
                 $currentItems = $this->offers->items($license->offer)->keyBy('id');
                 foreach ($manifest['items'] as $selection) {
                     $current = $currentItems->get($selection['id']);
                     if (! $current || $current->revision !== $selection['revision']) {
                         throw ValidationException::withMessages(['items' => 'A origem foi alterada. Revise a seleção.']);
+                    }
+                }
+                if (isset($manifest['previous'])) {
+                    $prior = DB::table('licensed_contents')->where('course_id', $target->id)->where('content_id', $manifest['content'])->lockForUpdate()->first();
+                    if (! $prior || $prior->source_revision !== $manifest['previous'] || $prior->source_key !== $manifest['items'][0]['source_key'] || $prior->free_ceiling !== $manifest['items'][0]['free_ceiling']) {
+                        throw ValidationException::withMessages(['items' => 'Confira as permissões e a versão antes de atualizar.']);
                     }
                 }
                 if ($copied !== []) {
@@ -206,6 +250,9 @@ class LicenseImport
                     foreach ($copied as $copy) {
                         $this->materialize($target, $link, $copy, $manifest['new']);
                     }
+                }
+                if ($manifest['template'] ?? false) {
+                    app(CommercialTemplate::class)->apply($license->offer, $target, $copied, $paths);
                 }
                 if ($target->status === 'published') {
                     app(LicensedCourseComposition::class)->assertPublishable($target);
@@ -239,10 +286,13 @@ class LicenseImport
         $existing = $copy['existing'];
         if ($existing) {
             $content = $target->contents()->findOrFail($existing->content_id);
+            if ($source->type !== $content->type) {
+                throw ValidationException::withMessages(['items' => 'A substituição exige revisão.']);
+            }
             if ($this->tooFree($content->access_level, $selection['free_ceiling'])) {
                 throw ValidationException::withMessages(['items' => 'Restrinja o acesso local antes de atualizar o conteúdo.']);
             }
-            DB::table('contents')->where('id', $content->id)->update(['video_url' => $source->video_url, 'file_version' => $content->file_version + 1, 'updated_at' => now()]);
+            DB::table('contents')->where('id', $content->id)->update([...($target->school->partner_since ? $source->only(['title', 'description']) : []), 'video_url' => $source->video_url, 'file_version' => $content->file_version + 1, 'updated_at' => now()]);
             $content->pages()->delete();
         } else {
             $module = null;
@@ -259,6 +309,9 @@ class LicenseImport
             $content->pages()->create(['school_id' => $target->school_id] + $page);
         }
         DB::table('licensed_contents')->updateOrInsert(['content_id' => $content->id], ['course_license_id' => $link->id, 'course_id' => $target->id, 'source_key' => $selection['source_key'], 'source_revision' => $selection['revision'], 'free_ceiling' => $selection['free_ceiling'], 'imported_at' => now()]);
+        if ($target->school->partner_since) {
+            DB::table('partner_revisions')->insert(['content_id' => $content->id, 'source_key' => $selection['source_key'], 'revision' => $selection['revision'], 'snapshot' => Crypt::encryptString(json_encode(['pages' => $copy['pages'], 'title' => $source->title, 'description' => $source->description, 'video_url' => $source->video_url, 'ceiling' => $selection['free_ceiling']], JSON_THROW_ON_ERROR)), 'created_at' => now()]);
+        }
         if ($new && ! $existing) {
             DB::table('contents')->where('id', $content->id)->update(['status' => 'published']);
         }

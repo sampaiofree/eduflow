@@ -214,7 +214,7 @@ class EditEnrollmentWebhook extends Page
             if ($destination?->purpose === 'licensing') {
                 $available = $destination->licensingPackage?->enabled && $destination->licensingPackage?->offer?->producer_school_id === $webhook->school_id;
             }
-            $destinations[] = ['product' => $sample['product'], 'offer' => $sample['offer'], 'course' => $destination?->plan?->course?->title ?? $destination?->licensingPackage?->offer?->sourceCourse?->title,
+            $destinations[] = ['product' => $sample['product'], 'offer' => $sample['offer'], 'course' => $destination?->licensingPackage?->global_credits ? 'Créditos globais' : ($destination?->plan?->course?->title ?? $destination?->licensingPackage?->offer?->sourceCourse?->title),
                 'plan' => $destination?->plan?->name ?? $destination?->licensingPackage?->label, 'status' => $available ? 'Vinculada' : ($destination ? 'Indisponível' : 'Não vinculada')];
         }
 

@@ -48,7 +48,8 @@ class ReconcileLicensingOperations extends Command
             $query->orWhere(function ($verified): void {
                 $verified->whereNotNull('verified_at')->whereExists(function ($item): void {
                     $item->selectRaw('1')->from('licensing_order_items')->whereColumn('order_id', 'licensing_orders.id')->where('state', 'approved')
-                        ->whereNotExists(fn ($license) => $license->selectRaw('1')->from('school_licenses')->whereColumn('offer_id', 'licensing_order_items.offer_id')->whereColumn('licensee_school_id', 'licensing_orders.target_school_id')->where('state', 'suspended'));
+                        ->where(fn ($eligible) => $eligible->whereNotNull('snapshot->partner_policy')
+                            ->orWhereNotExists(fn ($license) => $license->selectRaw('1')->from('school_licenses')->whereColumn('offer_id', 'licensing_order_items.offer_id')->whereColumn('licensee_school_id', 'licensing_orders.target_school_id')->where('state', 'suspended')));
                 });
             });
         })->select('id')->chunkById(100, function ($rows): void {

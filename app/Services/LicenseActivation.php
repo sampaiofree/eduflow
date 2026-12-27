@@ -45,7 +45,7 @@ class LicenseActivation
         return $data;
     }
 
-    private function document(#[SensitiveParameter] string $document): array
+    public function document(#[SensitiveParameter] string $document): array
     {
         $digits = preg_replace('/[.\/-]/', '', trim($document));
         $length = strlen($digits);
@@ -88,17 +88,44 @@ class LicenseActivation
 
     public function paidPackageAvailable(LicensingPackage $package): bool
     {
+        if ($package->global_credits) {
+            $producer = $package->offer->producer;
+
+            return $package->enabled && $package->published_at && filled($package->checkout_url)
+                && app(SchoolCapabilities::class)->isOfficial($producer) && ! in_array(false, $this->offers->globalChecks($producer), true)
+                && $this->offers->globalMappings($producer, [$package->id])->isNotEmpty();
+        }
+
         return $package->enabled && $package->published_at && $this->offers->paidReady($package) && $this->offers->available($package->offer);
     }
 
     public function snapshot(LicensingPackage $package): array
     {
-        return ['label' => $package->label, 'quantity' => $package->quantity, 'price_cents' => $package->price_cents, 'validity_days' => $package->validity_days, 'is_free' => $package->is_free, 'recovery_policy' => $package->offer->recovery_policy];
+        $options = app(PartnerPlatform::class)->options();
+        $partner = ! $package->is_free && ($package->global_credits || in_array($package->id, $options['packages'], true)) && $package->offer->producer_school_id === app(SchoolCapabilities::class)->officialSchoolId();
+
+        $bonus = $partner && $package->global_credits ? $package->bonus_credits : 0;
+
+        return [
+            ...($partner ? ['partner_policy' => $options['policy'], 'bonus_credits' => $bonus] : []),
+            'label' => $package->label, 'quantity' => $package->quantity + $bonus,
+            'price_cents' => $package->price_cents, 'validity_days' => $package->validity_days,
+            'is_free' => $package->is_free, 'recovery_policy' => $package->offer->recovery_policy,
+        ];
     }
 
-    public function addItem(int $orderId, string $itemKey, LicensingPackage $package, string $state = 'approved'): int
+    public function addItem(int $orderId, string $itemKey, LicensingPackage $package, string $state = 'approved', ?string $offerCode = null, ?string $productCode = null): int
     {
-        return DB::table('licensing_order_items')->insertGetId(['order_id' => $orderId, 'item_key' => $itemKey, 'offer_id' => $package->offer_id, 'package_id' => $package->id, 'quantity' => $package->quantity, 'snapshot' => json_encode($this->snapshot($package), JSON_THROW_ON_ERROR), 'state' => $state]);
+        $snapshot = $this->snapshot($package);
+        if ($offerCode !== null) {
+            $snapshot['offer_code'] = $offerCode;
+            $snapshot['product_code'] = $productCode;
+        }
+
+        return DB::table('licensing_order_items')->insertGetId([
+            'order_id' => $orderId, 'item_key' => $itemKey, 'offer_id' => $package->offer_id, 'package_id' => $package->id,
+            'quantity' => $snapshot['quantity'], 'snapshot' => json_encode($snapshot, JSON_THROW_ON_ERROR), 'state' => $state,
+        ]);
     }
 
     public function encrypt(#[SensitiveParameter] array $contact): string
@@ -139,11 +166,26 @@ class LicenseActivation
         return $claim ? DB::table('licensing_orders')->find($claim->order_id) : null;
     }
 
-    public function eligibleSchools(User $user, int $producer): Collection
+    public function globalCredits(int $orderId): int
+    {
+        return $this->globalCreditSummary($orderId)['credits'];
+    }
+
+    /** @return array{credits: int, bonus_credits: int} */
+    public function globalCreditSummary(int $orderId): array
+    {
+        $items = DB::table('licensing_order_items')->where('order_id', $orderId)->where('state', 'approved')
+            ->whereNotNull('snapshot->partner_policy')->get(['quantity', 'snapshot->bonus_credits as bonus_credits']);
+
+        return ['credits' => (int) $items->sum('quantity'), 'bonus_credits' => (int) $items->sum('bonus_credits')];
+    }
+
+    public function eligibleSchools(User $user, int $producer, bool $global = false): Collection
     {
         $capabilities = app(SchoolCapabilities::class);
 
         return $user->schools()->where('schools.status', 'active')->where('schools.id', '!=', $producer)
+            ->when($global, fn ($query) => $query->whereNotNull('schools.partner_since'))
             ->when($capabilities->exclusive(), fn ($query) => $query->where('schools.operating_mode', 'licensed')->where('schools.id', '!=', $capabilities->officialSchoolId() ?? 0))
             ->orderBy('schools.name')->get(['schools.id', 'schools.name', 'schools.slug']);
     }
@@ -157,6 +199,8 @@ class LicenseActivation
 
         return DB::transaction(function () use ($token, $pending, $buyer, $authenticated, $input): array {
             $existingUser = User::where('email', $buyer['email'])->lockForUpdate()->first();
+            $global = $this->globalCredits($pending->id) > 0;
+            abort_if($global && ! $existingUser, 403, 'Cadastre sua escola com o e-mail da compra antes de ativar os créditos.');
             if ($existingUser) {
                 abort_unless($authenticated?->id === $existingUser->id && $existingUser->status === 'active', 403, 'Entre com a conta correspondente ao convite.');
                 $user = $existingUser;
@@ -166,8 +210,10 @@ class LicenseActivation
                 $user = User::create(['name' => $buyer['name'], 'email' => $buyer['email'], 'password' => $data['password'], 'is_superadmin' => false, 'status' => 'active']);
                 $user->forceFill(['email_verified_at' => now()])->save();
             }
-            $schools = $this->eligibleSchools($user, $pending->producer_school_id);
+            $schools = $this->eligibleSchools($user, $pending->producer_school_id, $global);
             if ($schools->isEmpty()) {
+                abort_if($global, 403, 'Use uma conta vinculada a uma escola parceira ativa.');
+                abort_if(DB::table('platform_settings')->whereNotNull('partner_options')->exists(), 403, 'Use o cadastro de escolas autorizado antes de ativar este pedido.');
                 abort_if($user->schools()->exists(), 403, 'Nenhuma escola elegível. Entre em contato com o produtor.');
                 $school = School::create(['name' => $buyer['name'], 'slug' => 'escola-'.Str::lower((string) Str::ulid())]);
                 $user->schools()->attach($school);
@@ -185,7 +231,14 @@ class LicenseActivation
             $order = DB::table('licensing_orders')->lockForUpdate()->find($pending->id);
             $claim = DB::table('licensing_claims')->where('order_id', $order->id)->where('token_digest', hash('sha256', $token))->whereNull('used_at')->whereNull('invalidated_at')->where('expires_at', '>', now())->lockForUpdate()->first();
             abort_unless($claim && ! $order->verified_at && DB::table('licensing_order_items')->where('order_id', $order->id)->where('state', 'approved')->exists(), 409);
-            if (app(SchoolCapabilities::class)->exclusive()) {
+            $partner = (bool) $school->fresh()->partner_since;
+            if (! $partner && $this->globalCredits($order->id) > 0) {
+                throw ValidationException::withMessages(['school_id' => 'Selecione uma escola parceira para receber os créditos globais.']);
+            }
+            if ($partner && DB::table('licensing_order_items')->where('order_id', $order->id)->where('state', 'approved')->whereNull('snapshot->partner_policy')->exists()) {
+                throw ValidationException::withMessages(['school_id' => 'Este pacote é de uma licença específica. Selecione uma escola compatível ou solicite atendimento.']);
+            }
+            if (! $partner && app(SchoolCapabilities::class)->exclusive()) {
                 $availableItems = DB::table('licensing_order_items')->where('order_id', $order->id)->where('state', 'approved')
                     ->whereNotIn('offer_id', SchoolLicense::where('licensee_school_id', $school->id)->where('state', 'suspended')->select('offer_id'))->exists();
                 if (! $availableItems) {
@@ -214,6 +267,14 @@ class LicenseActivation
                 && (app(SchoolCapabilities::class)->importLicensed($target) || ($target->operating_mode === null && ! app(SchoolCapabilities::class)->isOfficial($target))), 403);
             $buyer = $this->buyer($order);
             foreach (DB::table('licensing_order_items')->where('order_id', $orderId)->where('state', 'approved')->orderBy('offer_id')->lockForUpdate()->get() as $item) {
+                if ($target->partner_since) {
+                    app(SchoolWallet::class)->grantPurchase($target, $item->id);
+
+                    continue;
+                }
+                if (isset(json_decode($item->snapshot, true, flags: JSON_THROW_ON_ERROR)['partner_policy'])) {
+                    throw ValidationException::withMessages(['school_id' => 'O saldo global exige uma escola parceira ativa.']);
+                }
                 $offer = LicensingOffer::where('producer_school_id', $order->producer_school_id)->findOrFail($item->offer_id);
                 $license = SchoolLicense::where('offer_id', $offer->id)->where('licensee_school_id', $order->target_school_id)->lockForUpdate()->first();
                 if ($license?->state === 'suspended') {

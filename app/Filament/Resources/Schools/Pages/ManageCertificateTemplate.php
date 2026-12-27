@@ -83,7 +83,7 @@ class ManageCertificateTemplate extends Page
         return FileUpload::make('template_'.$side.'_path')->label($label)->image()->acceptedFileTypes(CertificateMedia::TEMPLATE_MIMES)
             ->helperText('Salve a arte para abrir o editor. Revise o mapa ao substituir a imagem.')
             ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->saved()
-            ->disabled(fn (): bool => ! app(SchoolStorage::class)->settings($this->getRecord()->id))
+            ->disabled(fn (): bool => ! app(SchoolStorage::class)->brand($this->getRecord()->id))
             ->getUploadedFileUsing(fn (string $file): ?array => $this->getRecord()->$attribute === $file
                 ? ['type' => 'image/png'] + app(CourseFiles::class)->previewFile($file, route('preview.school-certificate.template', [$this->getRecord(), $side])) : null)
             ->preventFilePathTampering(allowFilePathUsing: fn (string $file): bool => $this->getRecord()->$attribute === $file);

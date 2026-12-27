@@ -47,6 +47,25 @@ test('plan totals combine published free contents and explicitly linked paid con
     expect($data['planContentTotals'][$basic->id][$otherType])->toBe(0);
 })->with(['video', 'pdf']);
 
+test('the presentation and plan totals exclude legacy free PDFs and retain paid materials delivered elsewhere', function (): void {
+    $course = Course::factory()->create(['status' => 'published']);
+    $plan = Plan::factory()->for($course)->active()->create();
+    $legacy = Content::factory()->for($course)->count(2)->sequence(['access_level' => 'public'], ['access_level' => 'registered'])->create();
+    Content::whereKey($legacy->modelKeys())->update(['status' => 'published', 'material_format' => 'pdf']);
+    Content::factory()->for($course)->create([
+        'status' => 'published', 'access_level' => 'registered', 'material_format' => 'external',
+        'external_material_url' => 'https://example.test/apostila',
+    ]);
+    $paid = Content::factory()->for($course)->create(['status' => 'published', 'access_level' => 'paid']);
+    attachPlanContent($plan, $paid);
+
+    $data = app(CourseData::class)->get($course);
+
+    expect($data['planContentTotals'][$plan->id]['pdf'])->toBe(2);
+    $this->get(route('public.course', [$course->school->slug, $course->slug]))->assertOk()
+        ->assertSeeText('2 apostilas no curso')->assertDontSeeText('4 apostilas no curso');
+});
+
 test('totals exclude foreign contents and invalid pivot ownership', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
