@@ -31,7 +31,7 @@
                             <input class="rounded-lg border border-slate-300 p-3" name="school_name" autocomplete="organization" value="{{ old('school_name') }}" maxlength="255" required>
                         </label>
                         @unless($existing)
-                            <p class="text-sm text-slate-600">Use uma senha de 12 a 72 caracteres com letras e números.</p>
+                            <p class="text-sm text-slate-600">Use uma senha de 8 a 72 caracteres com letras e números.</p>
                         @endunless
                     @elseif($schools->count() === 1)
                         <p class="rounded-lg bg-slate-50 p-3">Escola de destino<br><strong>{{ $schools->first()->name }}</strong> ({{ $schools->first()->slug }})</p>

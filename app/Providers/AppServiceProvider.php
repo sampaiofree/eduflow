@@ -42,6 +42,6 @@ class AppServiceProvider extends ServiceProvider
                 ->by($request->user('student')?->id ?? $request->ip()));
         }
 
-        Password::defaults(fn () => Password::min(12)->letters()->numbers());
+        Password::defaults(fn () => Password::min(8)->letters()->numbers());
     }
 }

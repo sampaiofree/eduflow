@@ -155,10 +155,10 @@ test('variants remain available only in authenticated preview', function (): voi
     $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos', 'planos' => 'compactos']))->assertOk()->assertDontSee('Ver benefícios');
 });
 test('the initial administrator command uses an entered password without a seeded credential', function (): void {
-    $this->artisan('eduflow:admin', ['email' => 'owner@example.test', '--name' => 'Responsável'])->expectsQuestion('Senha (mínimo de 12 caracteres, letras e números)', 'Only-Test-Password-123!')->assertSuccessful();
+    $this->artisan('eduflow:admin', ['email' => 'owner@example.test', '--name' => 'Responsável'])->expectsQuestion('Senha (mínimo de 8 caracteres, letras e números)', 'Senha123')->assertSuccessful();
     $user = User::where('email', 'owner@example.test')->firstOrFail();
     expect($user->is_superadmin)->toBeTrue();
-    expect(Hash::check('Only-Test-Password-123!', $user->password))->toBeTrue();
+    expect(Hash::check('Senha123', $user->password))->toBeTrue();
 });
 
 test('profile updates cannot inject administrative privileges or school memberships', function (): void {

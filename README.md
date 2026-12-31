@@ -26,7 +26,7 @@ npm run build
 php artisan eduflow:admin seu-email@exemplo.com --name="Seu nome"
 ```
 
-O comando de administrador solicita senha de pelo menos 12 caracteres, com letras e números. O seed padrão cria o piloto CR Cursos em rascunho, com planos inativos, sem administrador nem links de compra fictícios.
+O comando de administrador solicita senha de pelo menos 8 caracteres, com letras e números. O seed padrão cria o piloto CR Cursos em rascunho, com planos inativos, sem administrador nem links de compra fictícios.
 
 Acesse /admin. Com Herd atendendo PHP, use npm run dev; composer run dev também está disponível.
 

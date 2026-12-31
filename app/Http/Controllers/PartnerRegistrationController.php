@@ -48,7 +48,7 @@ class PartnerRegistrationController extends Controller
             ...($request->user() ? [] : [
                 'name' => 'required|string|max:255',
                 'email' => 'required|email:rfc|max:255',
-                'password' => ['required', 'string', 'max:72', Password::min(12)->letters()->numbers()],
+                'password' => ['required', 'string', 'max:72', Password::defaults()],
             ]),
         ], ['whatsapp.required' => 'Informe seu WhatsApp com DDD.']);
         $activated = $this->registration->start($data, $request->user());

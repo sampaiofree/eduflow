@@ -62,8 +62,8 @@ class EditProfile extends BaseEditProfile
                 Text::make(fn (): string => 'Ao trocar um contato, você receberá um código no novo endereço ou número. '
                     .($this->getUser()->whatsapp ? 'Para trocar a senha, confirme o e-mail e o WhatsApp atuais.' : 'Para trocar a senha, primeiro cadastre e confirme seu WhatsApp.')),
                 TextInput::make('password')->label('Nova senha')->password()->autocomplete('new-password')
-                    ->rule(Password::min(12)->letters()->numbers())->maxLength(255)->same('passwordConfirmation')
-                    ->helperText('Deixe em branco para manter a senha. Use pelo menos 12 caracteres, com letras e números.'),
+                    ->rule(Password::defaults())->maxLength(255)->same('passwordConfirmation')
+                    ->helperText('Deixe em branco para manter a senha. Use pelo menos 8 caracteres, com letras e números.'),
                 TextInput::make('passwordConfirmation')->label('Repita a nova senha')->password()->autocomplete('new-password')
                     ->requiredWith('password')->dehydrated(false),
                 TextInput::make('currentPassword')->label('Senha atual')->password()->autocomplete('current-password')

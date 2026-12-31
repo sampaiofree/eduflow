@@ -33,7 +33,7 @@ Crie o primeiro superadministrador em um terminal interativo:
 php artisan eduflow:admin seu-email@exemplo.com --name="Seu nome"
 ```
 
-Esse comando solicita a senha em prompt oculto; por isso o exemplo não usa `--no-interaction`. Exige 12 caracteres, letras e números e rejeita e-mail já cadastrado. Não aceita senha por argumento. Depois acesse o caminho `/admin` no host local configurado.
+Esse comando solicita a senha em prompt oculto; por isso o exemplo não usa `--no-interaction`. Exige 8 caracteres, letras e números e rejeita e-mail já cadastrado. Não aceita senha por argumento. Depois acesse o caminho `/admin` no host local configurado.
 
 ## 2. Desenvolvimento e primeira publicação
 

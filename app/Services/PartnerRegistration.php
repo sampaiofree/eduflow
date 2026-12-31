@@ -189,7 +189,7 @@ class PartnerRegistration
         } else {
             abort_if($actor || $row->user_id, 403);
             if ($row->invitation) {
-                validator(['password' => $password], ['password' => ['required', Password::min(12)->letters()->numbers()]])->validate();
+                validator(['password' => $password], ['password' => ['required', Password::defaults()]])->validate();
             }
             $user = User::create(['email' => $row->email, 'name' => $row->name, 'password' => $row->password_hash ?? $password]);
         }

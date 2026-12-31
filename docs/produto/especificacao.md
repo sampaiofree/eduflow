@@ -41,7 +41,7 @@ Evidências: [acesso](../../app/Services/CourseAccess.php), [renderização](../
 
 Lead é também a identidade do aluno, sem tabela students. A primeira matrícula acrescenta e-mail e senha temporária com validade de 24 horas; o primeiro login exige criar senha pessoal. Login aceita e-mail ou WhatsApp e é separado da autenticação administrativa.
 
-Recuperação usa código de seis dígitos válido por dez minutos, com até cinco tentativas de validação. SMTP e Chait são canais independentes, conforme a configuração escolar. A senha pessoal aceita mínimo de seis caracteres; a senha administrativa segue a regra de 12 caracteres. Trocas de senha invalidam sessões de aluno que conservem a versão anterior.
+Recuperação usa código de seis dígitos válido por dez minutos, com até cinco tentativas de validação. SMTP e Chait são canais independentes, conforme a configuração escolar. A senha pessoal aceita mínimo de seis caracteres; a senha administrativa segue a regra de 8 caracteres. Trocas de senha invalidam sessões de aluno que conservem a versão anterior.
 
 Meus Cursos lista cursos publicados com matrícula ativa e também os certificados finalizados do aluno. O ambiente autenticado reaproveita leitores e abas, entra direto nos estudos e não exibe captação ou rastreamento comercial de visitante. As listas e próximas aulas ocultam conteúdos pagos de outros planos; acesso direto a um item não adquirido leva a Planos. Certificados e ofertas de outros planos podem continuar como oportunidade comercial.
 

@@ -51,7 +51,7 @@ class UserResource extends Resource
         return $schema->components([
             TextInput::make('name')->label('Nome')->required()->maxLength(255),
             TextInput::make('email')->label('E-mail')->email()->required()->maxLength(255)->unique(ignoreRecord: true),
-            TextInput::make('password')->label('Senha')->password()->revealable()->rule(Password::min(12)->letters()->numbers())->dehydrated(fn ($state): bool => filled($state))->required(fn (string $operation): bool => $operation === 'create'),
+            TextInput::make('password')->label('Senha')->password()->revealable()->rule(Password::defaults())->dehydrated(fn ($state): bool => filled($state))->required(fn (string $operation): bool => $operation === 'create'),
             Toggle::make('is_superadmin')->label('Superadministrador')->default(false)->live(),
             Select::make('schools')->label('Escola autorizada')
                 ->relationship('schools', 'name', modifyQueryUsing: fn ($query) => $query->when(app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->officialSchoolId() !== null, fn ($schools) => $schools->where('schools.id', '!=', app(SchoolCapabilities::class)->officialSchoolId())))

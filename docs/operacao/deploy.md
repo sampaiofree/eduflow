@@ -71,7 +71,7 @@ php artisan migrate --force --no-interaction
 
 ### Criar o primeiro administrador
 
-Após a migration, abra **Commands → Open console** no ambiente publicado. Execute o comando no terminal interativo e digite a senha no prompt oculto. O comando exige pelo menos 12 caracteres, com letras e números. [Console interativo](https://laravel.com/cloud/docs/environments#commands)
+Após a migration, abra **Commands → Open console** no ambiente publicado. Execute o comando no terminal interativo e digite a senha no prompt oculto. O comando exige pelo menos 8 caracteres, com letras e números. [Console interativo](https://laravel.com/cloud/docs/environments#commands)
 
 ```sh
 php artisan eduflow:admin admin@exemplo.com --name="Administrador EduFlow"
