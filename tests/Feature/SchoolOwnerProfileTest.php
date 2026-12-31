@@ -38,6 +38,19 @@ beforeEach(function (): void {
     });
 });
 
+test('owners can confirm their existing unverified contacts without replacing them', function (): void {
+    $this->owner->forceFill(['email_verified_at' => null, 'whatsapp_verified_at' => null])->save();
+
+    $page = Livewire::test(EditProfile::class)->set('data.currentPassword', 'password')
+        ->call('save')->assertHasNoErrors();
+    $page->set('data.currentEmailCode', $this->outbox[$this->owner->email][0])
+        ->set('data.currentWhatsappCode', $this->outbox[$this->owner->whatsapp][0])
+        ->call('save')->assertHasNoErrors();
+
+    expect($this->owner->refresh()->email_verified_at)->not->toBeNull()
+        ->and($this->owner->whatsapp_verified_at)->not->toBeNull();
+});
+
 test('owners can open their profile before importing and confirm only the new email', function (): void {
     $this->get(route('filament.admin.auth.profile'))->assertOk()->assertSee('WhatsApp pessoal');
     $page = Livewire::test(EditProfile::class)

@@ -4,13 +4,13 @@ import test from 'node:test';
 import vm from 'node:vm';
 
 function component(page, globals) {
-    const source = readFileSync(new URL('../../resources/views/filament/pages/' + page + '.blade.php', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('../../resources/views/filament/' + page + '.blade.php', import.meta.url), 'utf8');
     const expression = source.match(/x-data="([^"]+)"/)[1];
     return vm.runInNewContext('(' + expression + ')', globals);
 }
 
 test('testing checkout accepts HTTPS links with a query and avoids unrelated destinations', () => {
-    const plan = component('partner-sales', { URL, $wire: { entangle: () => null } });
+    const plan = component('pages/partner-sales', { URL, $wire: { entangle: () => null } });
     assert.equal(plan.destination, null);
     for (const link of ['https://checkout.example.test?ref=10', 'https://checkout.example.test/plano?curso=1#pagar']) {
         plan.link = link;
@@ -22,10 +22,10 @@ test('testing checkout accepts HTTPS links with a query and avoids unrelated des
     }
 });
 
-test('the course link can be selected when copying is unavailable and success resets after retry', async () => {
+test('a shared link can be selected when copying is unavailable and success resets after retry', async () => {
     let selected = false, copied, reset;
     const navigator = {};
-    const panel = component('partner-dashboard', { navigator, setTimeout: callback => { reset = callback; } });
+    const panel = component('partner-share-link', { navigator, setTimeout: callback => { reset = callback; } });
     panel.$refs = { url: { value: 'https://curso.example.test/escola/aula', select: () => { selected = true; } } };
     panel.$nextTick = callback => callback();
     await panel.copy();

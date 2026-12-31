@@ -62,6 +62,14 @@ class ProfileVerification
             }
         }
         if (! $targets) {
+            if (! $user->email_verified_at) {
+                $targets['currentEmail'] = $user->email;
+            }
+            if ($user->whatsapp && ! $user->whatsapp_verified_at) {
+                $targets['currentWhatsapp'] = $user->whatsapp;
+            }
+        }
+        if (! $targets) {
             throw ValidationException::withMessages(['data.currentPassword' => 'Altere pelo menos um dado do perfil antes de solicitar os códigos.']);
         }
 

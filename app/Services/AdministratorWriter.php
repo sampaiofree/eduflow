@@ -17,7 +17,11 @@ class AdministratorWriter
         return DB::transaction(function () use ($user, $data): User {
             User::where('is_superadmin', true)->where('status', 'active')->orderBy('id')->lockForUpdate()->get(['id']);
             $user = User::lockForUpdate()->findOrFail($user->id);
-            $user->update($data);
+            $user->fill($data);
+            if ($user->isDirty('email')) {
+                $user->email_verified_at = null;
+            }
+            $user->save();
             if (! $user->is_superadmin && $user->schools()->lockForUpdate()->limit(2)->get(['schools.id'])->count() > 1) {
                 throw ValidationException::withMessages(['data.schools' => 'Cada administrador pode gerenciar apenas uma escola.']);
             }

@@ -119,6 +119,18 @@ test('creating a regular administrator rejects multiple school assignments', fun
     $this->assertDatabaseMissing('users', ['email' => 'ana@example.test']);
 });
 
+test('changing an administrator email requires verification of the new address', function (): void {
+    setAdminPanel();
+    $this->actingAs(User::factory()->create(['is_superadmin' => true]));
+    $owner = User::factory()->hasAttached(School::factory()->create())->create();
+
+    Livewire::test(EditUser::class, ['record' => $owner->id])
+        ->fillForm(['email' => 'changed@example.test'])->call('save')->assertHasNoFormErrors();
+
+    expect($owner->refresh()->email)->toBe('changed@example.test')
+        ->and($owner->email_verified_at)->toBeNull();
+});
+
 test('reassigning an administrator replaces the previous school and superadmins keep global access', function (): void {
     setAdminPanel();
     $root = User::factory()->create(['is_superadmin' => true]);

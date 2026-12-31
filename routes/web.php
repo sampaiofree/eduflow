@@ -12,6 +12,7 @@ use App\Http\Controllers\PublicAssetController;
 use App\Http\Controllers\PublicCourseController;
 use App\Http\Controllers\PublicPixController;
 use App\Http\Controllers\PublicRegistrationController;
+use App\Http\Controllers\PublicSchoolController;
 use App\Http\Controllers\PublicSchoolLegalController;
 use App\Http\Controllers\PublicTrackingController;
 use App\Http\Controllers\PublicUpsellController;
@@ -119,4 +120,6 @@ Route::withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, Pr
     Route::get('/{school}/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'publicFile'])->whereIn('kind', ['logo', 'cover', 'certificate', 'testimonial'])->whereNumber('id')->name('public.asset');
     Route::get('/{school}/{course}/apostilas/{content}/paginas/{page}', [PublicAssetController::class, 'publicMaterialPage'])->whereNumber(['content', 'page'])->name('public.material.page');
     Route::get('/{school}/{course}/{tab?}/{content?}', PublicCourseController::class)->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos', 'apresentacao', 'estudar'])->whereNumber('content')->where('school', '(?!admin(?:/|$)|up(?:/|$)|storage(?:/|$)|livewire(?:/|$))[a-z0-9-]+')->name('public.course');
+    Route::get('/{school:slug}', PublicSchoolController::class)
+        ->where('school', '(?!(?:'.implode('|', config('eduflow.reserved_slugs')).')$)[a-z0-9-]+')->name('public.school');
 });

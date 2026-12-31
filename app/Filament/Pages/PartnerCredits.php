@@ -28,10 +28,11 @@ class PartnerCredits extends PartnerPage
 
     protected function getViewData(): array
     {
-        $id = $this->school()->id;
+        $school = $this->school();
+        $id = $school->id;
         $wallet = app(SchoolWallet::class);
 
-        $welcome = $wallet->welcomeOffer($this->schoolId);
+        $welcome = $wallet->welcomeOffer($school);
         $plans = app(GlobalCreditPlans::class);
         $packages = $plans->canBuy(auth()->user()) ? $plans->storefront(true)->where('available', true) : collect();
 

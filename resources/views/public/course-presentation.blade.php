@@ -13,9 +13,7 @@
         <div class="page-width grid min-w-0 items-center gap-4 py-4 sm:gap-6 sm:py-7 lg:grid-cols-2 lg:gap-10 lg:py-12">
             <div class="min-w-0 overflow-hidden rounded-2xl shadow-sm sm:rounded-3xl">
                 @if($video)
-                    <div class="aspect-video bg-slate-950">
-                        <iframe src="{{ $video }}" title="Apresentação de {{ $course->title }}" class="size-full" allow="fullscreen; picture-in-picture; encrypted-media" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
-                    </div>
+                    @include('public.lesson-player', ['embed' => $video, 'title' => 'Apresentação de '.$course->title])
                 @elseif($course->coverDesign())
                     @include('public.cover-design', [
                         'design' => $course->coverDesign(),

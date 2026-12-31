@@ -86,6 +86,7 @@ test('the official administrator previews a private draft before linking it to a
     $page->call('setEnabled', $package->id, true);
     auth()->logout();
     $this->get(route('global-credits.show'))->assertOk()->assertSee('Turma mensal')->assertSee('Entrar para comprar')
+        ->assertDontSeeText('Começar gratuitamente')
         ->assertDontSee($package->checkout_url)->assertSee('90 dias')->assertSee('R$ 9,99');
     $this->get(route('global-credits.show', ['previa' => 1]))->assertForbidden();
     $this->get(route('global-credits.login'))->assertRedirectToRoute('filament.admin.auth.login')
@@ -333,6 +334,31 @@ test('the financial test mode checks signatures and global plan prices without p
     $this->assertDatabaseCount('school_credit_lots', 0);
 });
 
+test('the super admin can see the free registration card without starting a registration', function (): void {
+    globalSalesCatalog();
+    Livewire::test(PartnerSettings::class)->set('options.mode', 'public')->call('configure')->assertHasNoErrors();
+
+    $this->get(route('global-credits.show'))->assertOk()
+        ->assertSeeTextInOrder(['Pacotes de créditos globais', 'Cadastro gratuito', 'Começar gratuitamente'])
+        ->assertDontSee(route('partner.create', ['origem' => 'creditos']));
+});
+
+test('visitors can start for free alongside paid packages when public registration is open', function (): void {
+    globalSalesCatalog();
+    Livewire::test(PartnerSettings::class)->set('options.mode', 'public')->call('configure')->assertHasNoErrors();
+    Livewire::test(GlobalCreditSales::class)->set('plan', globalSalesPlan())->call('save')->assertHasNoErrors();
+    auth()->logout();
+
+    $this->get(route('global-credits.show'))->assertOk()
+        ->assertSeeInOrder([
+            'Pacotes de créditos globais',
+            route('partner.create', ['origem' => 'creditos']),
+            'Começar gratuitamente',
+            'Turma mensal',
+            'Comprar agora',
+        ]);
+});
+
 test('registration from the public sales page returns the verified owner to the packages', function (array|string $confirmation): void {
     [$official] = globalSalesCatalog();
     Livewire::test(PartnerSettings::class)->set('options.mode', 'public')->call('configure')->assertHasNoErrors();
@@ -350,7 +376,7 @@ test('registration from the public sales page returns the verified owner to the 
         });
     app()->instance(SchoolIntegrationConnections::class, $connections);
     $start = route('partner.create', ['origem' => 'creditos']);
-    $this->get(route('global-credits.show'))->assertOk()->assertSee($start);
+    $this->get(route('global-credits.show'))->assertOk()->assertSee($start)->assertSeeText('Começar gratuitamente');
     $this->get($start)->assertOk()->assertSeeText('Você voltará aos pacotes de créditos');
     $this->post(route('partner.store'), ['name' => 'Lia', 'school_name' => 'Escola Horizonte', 'email' => 'owner@example.test', 'password' => 'MinhaEscola123', 'whatsapp' => '11999991234'])
         ->assertRedirectToRoute('partner.check');

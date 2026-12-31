@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Enrollment;
 use App\Models\IssuedCertificate;
 use App\Models\School;
+use App\Models\User;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -84,31 +85,33 @@ class SchoolWallet
         return $school;
     }
 
-    public function welcomeOffer(int $schoolId): ?array
+    public function welcomeOffer(School $school): ?array
     {
         $user = auth()->user();
         $options = $this->platform->options();
-        if ($options['welcome'] === 'off' || ! $user?->email_verified_at
-            || ! $user->schools()->whereKey($schoolId)->exists()
-            || DB::table('school_credit_lots')->where('school_id', $schoolId)->whereNotNull('document_key')->exists()) {
+        if ($options['welcome'] === 'off' || ! $user
+            || ! $user->schools()->whereKey($school->id)->exists()
+            || DB::table('school_credit_lots')->where('school_id', $school->id)->whereNotNull('document_key')->exists()) {
             return null;
         }
 
-        return $options;
+        return $options + ['pending' => WelcomeCreditContacts::pending($user, $school)];
     }
 
     public function welcome(School $school, #[\SensitiveParameter] string $document, bool $manual): void
     {
-        $user = auth()->user();
-        abort_unless($user?->email_verified_at && $user->schools()->whereKey($school->id)->exists() && app(LicensingContext::class)->school()->is($school), 403);
+        abort_unless(app(LicensingContext::class)->school()->is($school), 403);
         [, $key] = app(LicenseActivation::class)->document($document);
         DB::transaction(function () use ($school, $key, $manual): void {
             $options = $this->platform->options(true);
             abort_unless($options['welcome'] === ($manual ? 'manual' : 'automatic'), 403);
-            $this->lock($school->id);
+            $user = User::lockForUpdate()->findOrFail(auth()->id());
+            abort_unless($user->status === 'active' && $user->schools()->whereKey($school->id)->exists(), 403);
+            $school = $this->lock($school->id);
             if (DB::table('school_credit_lots')->where('document_key', $key)->orWhere(fn (Builder $q) => $q->where('school_id', $school->id)->whereNotNull('document_key'))->exists()) {
                 throw ValidationException::withMessages(['document' => 'Benefício já utilizado.']);
             }
+            WelcomeCreditContacts::reserve($user, $school);
             $this->grant($school->id, (int) $options['quantity'], $options['validity'], 'welcome-'.$school->id, 'Boas-vindas', $key);
         }, 3);
     }

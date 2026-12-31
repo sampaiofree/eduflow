@@ -80,6 +80,18 @@ test('Pix rejects invalid, mismatched or single use payment instructions', funct
     'dynamic' => ['00020101021226700014br.gov.bcb.pix2548pix.example.com/8b3da2f39a4140d1a91abd93113bd4415204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***630464E4', 4990],
 ]);
 
+test('Pix shows both amounts on a mismatch and accepts the same code at the matching price', function (): void {
+    $school = School::factory()->make(['whatsapp_verified_at' => now(), 'whatsapp' => '5511999991111']);
+    $code = '00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-426655440000520400005303986540550.005802BR5913Fulano de Tal6008BRASILIA62070503***6304BC5B';
+    $checkout = app(PixCheckout::class);
+
+    expect(fn () => $checkout->validate($code, 3990, $school))->toThrow(
+        ValidationException::class,
+        'O código Pix tem valor fixo de R$ 50,00, mas o preço do plano é R$ 39,90. Confira o preço do plano. Se estiver correto, gere no banco um novo Pix de R$ 39,90 ou sem valor definido.',
+    );
+    expect($checkout->validate($code, 5000, $school)['hasAmount'])->toBeTrue();
+});
+
 test('Pix checks the current school, publication, support and plan on every opening', function (): void {
     $school = School::factory()->create(['whatsapp_verified_at' => now(), 'whatsapp' => '5511999991111']);
     $school->forceFill(['operating_mode' => 'licensed'])->save();
@@ -178,7 +190,7 @@ test('a first partner course accepts Pix with manual support and only a confirme
         ->assertSet("rows.$pix->id.pix_code", PIX_FIXED_PRICE)
         ->set("rows.$external->id.price", '99,99')
         ->set("rows.$pix->id.price", '59,90')->call('publish')->assertHasErrors("rows.$pix->id.pix_code")
-        ->assertSeeText('O valor do Pix é diferente do preço do plano.');
+        ->assertSeeText('O código Pix tem valor fixo de R$ 49,90, mas o preço do plano é R$ 59,90.');
     expect($pix->fresh()->price_cents)->toBe(4990)->and($external->fresh()->price_cents)->toBe(4990);
     $sales->set("rows.$pix->id.price", '49,90')
         ->set("rows.$pix->id.pix_code", '000201')->call('publish')->assertHasErrors("rows.$pix->id.pix_code")

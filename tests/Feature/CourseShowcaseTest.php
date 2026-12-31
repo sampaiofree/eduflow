@@ -396,12 +396,25 @@ test('a presentation video takes precedence over the cover and learning copy use
     ]);
     Content::factory()->for($course)->freeVideo()->create();
     $this->get(showcaseUrl($course))->assertOk()
-        ->assertSeeInOrder(['youtube-nocookie.com/embed', $course->title, 'Objetivos', 'Conheça os temas.', 'Organização', 'Comunicação'], false)
+        ->assertSeeInOrder(['data-youtube-lesson-player', 'youtube-nocookie.com/embed/dQw4w9WgXcQ', 'title="Apresentação de '.e($course->title).'"', 'Objetivos', 'Conheça os temas.', 'Organização', 'Comunicação'], false)
         ->assertDontSee(['class="presentation-hero"', 'class="course-art"'], false);
     $course->update(['presentation_video_url' => null, 'presentation_benefits' => []]);
     $this->get(showcaseUrl($course))->assertOk()->assertSee('class="course-art"', false)
+        ->assertDontSee('data-youtube-lesson-player', false)
         ->assertSee('Objetivos')->assertSee('Conheça os temas.');
     $course->update(['learning_description' => null]);
     $this->get(showcaseUrl($course))->assertOk()
         ->assertDontSee('Objetivos')->assertDontSee('Conheça os temas.');
+});
+
+test('a Vimeo presentation keeps the native player used for Vimeo lessons', function (): void {
+    $course = Course::factory()->create([
+        'status' => 'published', 'presentation_enabled' => true,
+        'presentation_video_url' => 'https://vimeo.com/123456/abc123',
+    ]);
+    Content::factory()->for($course)->freeVideo()->create();
+
+    $this->get(showcaseUrl($course))->assertOk()
+        ->assertSee('src="https://player.vimeo.com/video/123456?dnt=1&amp;h=abc123"', false)
+        ->assertDontSee('data-youtube-lesson-player', false);
 });

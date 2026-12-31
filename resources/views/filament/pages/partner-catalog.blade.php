@@ -42,7 +42,7 @@
         </span>
     </div>
     @if($welcome)
-        <p class="notice flex flex-wrap items-center justify-between gap-x-4">Seus créditos de boas-vindas estão pendentes. <a class="underline" href="{{ \App\Filament\Pages\PartnerCredits::getUrl() }}">Informar CPF ou CNPJ</a></p>
+        <p class="notice flex flex-wrap items-center justify-between gap-x-4">Seus créditos de boas-vindas estão pendentes. <a class="underline" href="{{ \App\Filament\Pages\PartnerCredits::getUrl() }}">{{ $welcome['pending'] ? 'Confirmar contatos' : 'Informar CPF ou CNPJ' }}</a></p>
     @endif
     @endunless
     @if($errors->any())<p role="alert" class="attention">{{ $errors->first() }}</p>@endif

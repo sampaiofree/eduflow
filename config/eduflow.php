@@ -27,5 +27,5 @@ return [
         'paid_provider_verified' => env('EDUFLOW_LICENSING_PAID_PROVIDER_VERIFIED', false) === true,
     ],
 
-    'reserved_slugs' => ['admin', 'up', 'storage', 'livewire', 'build', 'preview', 'api'],
+    'reserved_slugs' => ['admin', 'up', 'storage', 'livewire', 'build', 'preview', 'api', 'creditos-globais'],
 ];

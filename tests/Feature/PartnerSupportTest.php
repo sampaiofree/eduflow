@@ -1,6 +1,7 @@
 <?php
 
 use App\Filament\Pages\PartnerCatalogPage;
+use App\Filament\Pages\PartnerDashboard;
 use App\Filament\Resources\Leads\Pages\ViewLead;
 use App\Filament\Resources\Schools\Pages\EditSchool;
 use App\Jobs\SendEnrollmentNotice;
@@ -51,6 +52,24 @@ function supportCodes(School $official, int $count = 1): stdClass
 
     return $messages;
 }
+
+test('confirming support on the dashboard unlocks the school link and shows the next course task', function (): void {
+    $this->school->update(['whatsapp' => null]);
+    $course = Course::factory()->for($this->school)->create();
+    Plan::factory()->for($course)->create();
+    $messages = supportCodes($this->official);
+    $url = route('public.school', $this->school->slug);
+
+    $page = Livewire::test(PartnerDashboard::class)
+        ->assertSeeText('Cadastrar WhatsApp')->assertDontSee('href="'.$url.'"', false)
+        ->callAction('supportWhatsapp', ['whatsapp' => '(21) 99999-1111'])
+        ->assertActionMounted('confirmSupportWhatsapp')->assertDontSee('href="'.$url.'"', false);
+
+    $page->fillForm(['code' => $messages->sent[0]['code']])->callMountedAction()->assertHasNoActionErrors()
+        ->assertSee('href="'.$url.'"', false)->assertSeeText('Editar WhatsApp')
+        ->assertSeeHtmlInOrder(['Próximo passo', e($course->title), 'Configurar pagamento', 'Links para compartilhar']);
+    $this->get($url)->assertOk()->assertDontSeeText($course->title);
+});
 
 test('first import offers an inline shortcut for the public support number without changing personal contacts', function (): void {
     $this->school->update(['whatsapp' => null]);

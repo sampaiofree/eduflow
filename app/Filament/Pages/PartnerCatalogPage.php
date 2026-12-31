@@ -292,6 +292,6 @@ class PartnerCatalogPage extends PartnerPage
 
         $wallet = app(SchoolWallet::class);
 
-        return $data + ['welcome' => $wallet->welcomeOffer($school->id), 'balance' => $wallet->balance($school->id)];
+        return $data + ['welcome' => $wallet->welcomeOffer($school), 'balance' => $wallet->balance($school->id)];
     }
 }

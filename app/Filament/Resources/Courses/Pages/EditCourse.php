@@ -162,15 +162,18 @@ class EditCourse extends EditRecord
                 ->schema([TextInput::make('url')->label('Link público')->readOnly()->copyable()])
                 ->modalSubmitAction(false)->modalCancelActionLabel('Fechar'),
             Action::make('public')->label('Abrir página')->color('gray')->outlined()->url(fn (): string => route('public.course', ['school' => $this->record->school->slug, 'course' => $this->record->slug, 'tab' => 'estudar']))->openUrlInNewTab()->visible($publicPageAvailable),
-            Action::make('publish')->label('Publicar para alunos')->color('primary')->requiresConfirmation()->visible(fn (): bool => $mode !== 'platform' && $this->record->status !== 'published')->action(function (): void {
-                app(CoursePublishing::class)->publish($this->record);
-                $this->record->refresh();
-                $this->refreshFormData(['status']);
-                Notification::make()->title('Curso publicado')->success()->send();
-                if (! $this->record->plans()->where('status', 'active')->exists()) {
-                    Notification::make()->title('O curso não possui planos ativos')->warning()->send();
-                }
-            }),
+            Action::make('publish')->label('Publicar para alunos')->color('primary')->requiresConfirmation()
+                ->modalDescription(view('filament.resources.courses.publish-confirmation'))
+                ->modalSubmitActionLabel('Publicar curso')
+                ->visible(fn (): bool => $mode !== 'platform' && $this->record->status !== 'published')->action(function (): void {
+                    app(CoursePublishing::class)->publish($this->record);
+                    $this->record->refresh();
+                    $this->refreshFormData(['status']);
+                    Notification::make()->title('Curso publicado')->success()->send();
+                    if (! $this->record->plans()->where('status', 'active')->exists()) {
+                        Notification::make()->title('O curso não possui planos ativos')->warning()->send();
+                    }
+                }),
             Action::make('unpublish')->label('Despublicar')->color('gray')->outlined()->requiresConfirmation()->visible(fn (): bool => $mode !== 'platform' && $this->record->status === 'published')->action(function (): void {
                 app(CoursePublishing::class)->changeStatus($this->record, 'draft');
                 $this->refreshFormData(['status']);

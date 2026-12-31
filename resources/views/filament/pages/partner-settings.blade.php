@@ -96,10 +96,9 @@
             @endif
             <label><input type="checkbox" wire:model="options.policy.enabled"> Devolver créditos ao cancelar uma matrícula</label>
             <label><input type="checkbox" wire:model="options.policy.block_certificate"> Impedir devolução após emissão do certificado</label>
-            <div class="grid gap-3 sm:grid-cols-2">
+            <div class="grid gap-3 lg:grid-cols-3">
                 <label>Prazo de devolução em dias<input type="number" min="0" max="365" required wire:model="options.policy.days"></label>
                 <label>Devoluções por crédito<input type="number" min="0" max="10" required wire:model="options.policy.limit"></label>
-                <label>E-mails por escola por minuto<input type="number" min="1" max="5000" required wire:model="options.email_limit"></label>
                 <label>Personalização por escola em MB<input type="number" min="1" max="10000" required wire:model="options.quota"></label>
             </div>
             <p>Os serviços globais usam as conexões verificadas da escola oficial.</p>

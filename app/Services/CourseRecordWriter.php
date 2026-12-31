@@ -66,7 +66,9 @@ class CourseRecordWriter
                 if ($pages->isEmpty() && $record->status === 'published' && $record->is_free) {
                     throw ValidationException::withMessages(['pages' => 'Adicione pelo menos uma imagem válida para publicar a apostila.']);
                 }
-                if ($validateStoredMedia || ($record->isDirty('status') && $record->status === 'published')) {
+                if ($validateStoredMedia && app(LicensedMaterialMedia::class)->shared($pages->first()?->image_path)) {
+                    app(LicensedMaterialMedia::class)->validateSharedWorkbook($course, $record, $pages);
+                } elseif ($validateStoredMedia || ($record->isDirty('status') && $record->status === 'published')) {
                     foreach ($pages as $page) {
                         app(CourseFiles::class)->validatePath($page->image_path, $course, 'material-page');
                     }

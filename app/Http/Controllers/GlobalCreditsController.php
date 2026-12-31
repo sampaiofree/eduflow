@@ -51,6 +51,7 @@ class GlobalCreditsController extends Controller
                 $offer->id => ! empty($offer->commercial_template['cover']) ? route('global-credits.cover', $offer->id) : null,
             ])->all(),
             'policy' => $platform->options()['policy'],
+            'registrationPreview' => $user?->is_superadmin && $platform->publicRegistrationAvailable(),
             'loggedIn' => $user !== null,
             'salesOpen' => $packages->contains('available', true),
         ]);

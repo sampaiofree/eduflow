@@ -78,7 +78,12 @@ class PixCheckout
             }
             $amount = ((int) $parts[1] * 100) + (int) str_pad($parts[2] ?? '', 2, '0');
             if ($priceCents < 1 || $amount !== $priceCents) {
-                throw ValidationException::withMessages([$field => 'O valor do Pix é diferente do preço do plano. Gere outro código no banco com o valor correto ou sem valor definido.']);
+                $pixAmount = Plan::formatPriceCents($amount);
+                $planPrice = Plan::formatPriceCents($priceCents);
+
+                throw ValidationException::withMessages([
+                    $field => "O código Pix tem valor fixo de {$pixAmount}, mas o preço do plano é {$planPrice}. Confira o preço do plano. Se estiver correto, gere no banco um novo Pix de {$planPrice} ou sem valor definido.",
+                ]);
             }
         }
 

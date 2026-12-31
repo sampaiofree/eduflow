@@ -4,17 +4,19 @@ namespace App\Filament\Pages;
 
 use App\Filament\Concerns\PartnerPage;
 use App\Filament\Concerns\RedeemsWelcomeCredits;
+use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Leads\LeadResource;
+use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\EnrollmentWebhookPurchase;
 use App\Services\EnrollmentWriter;
 use App\Services\LicensingSettings;
+use App\Services\PartnerDashboardCourses;
 use App\Services\PartnerPlatform;
 use App\Services\SchoolContext;
 use App\Services\SchoolWallet;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
-use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Locked;
 use Livewire\WithPagination;
 
@@ -57,48 +59,87 @@ class PartnerDashboard extends PartnerPage
         Notification::make()->title('Reenvio solicitado')->success()->send();
     }
 
+    private function prepareCourse(Course $course): void
+    {
+        $draft = $course->status === 'draft';
+        $course->setup_url = PartnerSalesPage::getUrl(['course' => $course->id]);
+        if ($course->licensing_import_pending) {
+            $course->setup_url = PartnerCatalogPage::getUrl();
+            $course->setup_label = $course->import_failed ? 'Tentar novamente' : 'Acompanhar importação';
+            $course->guidance = $course->import_failed ? 'A importação falhou. Tente novamente no catálogo.' : 'Estamos preparando as aulas e apostilas.';
+
+            return;
+        }
+
+        if (! $course->has_external && ! $course->has_pix && ! $course->has_manual && $course->has_paid_content) {
+            $course->setup_url = CourseResource::plansUrl($course);
+            $course->setup_label = 'Configurar planos';
+            $course->guidance = 'Crie ou ative um plano para vender as aulas pagas.';
+
+            return;
+        }
+
+        if (! $course->has_manual && ($course->has_external || $course->has_pix) && ! $course->has_payment) {
+            $course->setup_label = 'Configurar pagamento';
+            $course->guidance = $course->has_pix && ! $course->has_external
+                ? 'Confira o preço e cole o código Pix Copia e Cola do banco.'
+                : 'Confira o preço e adicione um link de pagamento ou um código Pix.';
+
+            return;
+        }
+
+        $course->setup_label = $draft ? 'Revisar e publicar' : 'Configurar vendas';
+        $course->guidance = match (true) {
+            $draft && $course->has_payment => 'Pagamento salvo. Confira os dados e publique o curso para aparecer na página da escola.',
+            $draft => 'Confira os dados e publique o curso para aparecer na página da escola.',
+            $course->has_checkout && $course->active_pix => 'Pix com confirmação da escola',
+            $course->has_checkout => 'Link de pagamento configurado',
+            $course->has_manual => 'Matrícula manual',
+            $course->has_payment => 'Pagamento salvo. Ative um plano para começar a vender.',
+            default => 'Amostra gratuita',
+        };
+    }
+
     protected function getViewData(): array
     {
         $school = $this->school();
         $wallet = app(SchoolWallet::class);
         $balance = $wallet->balance($school->id);
-        $courses = $school->courses()->withCoverCounts()->with('courseLicenses.schoolLicense.offer')
-            ->withExists([
-                'plans as has_checkout' => fn ($query) => $query->where('status', 'active')->where('checkout_mode', 'external')->whereNotNull('checkout_url'),
-                'plans as has_pix' => fn ($query) => $query->where('status', 'active')->where('checkout_mode', 'pix')->whereNotNull('pix_code'),
-                'plans as has_manual_plan' => fn ($query) => $query->where('status', 'active')->where('checkout_mode', 'manual'),
-            ])
-            ->where('status', '!=', 'archived')
-            ->when($this->publishedCourseId, fn ($query, $id) => $query->orderByRaw('case when courses.id = ? then 0 else 1 end', [$id]))
-            ->latest('id')->paginate(12);
-        $deliveryReady = app(PartnerPlatform::class)->enrollmentDeliveryReady($school);
+        $overview = app(PartnerDashboardCourses::class)->overview($school, $balance, $this->publishedCourseId);
+        $overview['courses']->each(fn (Course $course) => $this->prepareCourse($course));
+        if ($overview['nextCourse'] && ! $overview['courses']->getCollection()->contains($overview['nextCourse'])) {
+            $this->prepareCourse($overview['nextCourse']);
+        }
+        $platform = app(PartnerPlatform::class);
+        $deliveryReady = $platform->enrollmentDeliveryReady($school);
+        $missingSupport = $platform->missingSupport($school);
         $enrollmentsAllowed = app(LicensingSettings::class)->allowsNewLicensedEnrollments();
-        $courses->each(function ($course) use ($school, $wallet, $balance, $deliveryReady, $enrollmentsAllowed): void {
-            $licenses = $course->courseLicenses->pluck('schoolLicense');
-            $course->has_checkout = $course->has_checkout || ($course->has_pix && filled($school->supportWhatsapp()));
-            $course->unavailable = match (true) {
-                $licenses->isEmpty() || $wallet->blocked($licenses) => 'Bloqueio comercial',
-                ! $enrollmentsAllowed => 'Matrículas pausadas',
-                ! $deliveryReady && ! $school->supportWhatsapp() => 'Falta o WhatsApp de suporte',
-                $course->has_pix && ! $course->has_checkout => 'Falta o WhatsApp de atendimento para o Pix',
-                $balance < $licenses->count() => 'Créditos insuficientes',
-                default => null,
-            };
-        });
-        $published = $courses->where('status', 'published');
-        $needsCredits = $published->contains('unavailable', 'Créditos insuficientes');
-        $welcome = $needsCredits ? $wallet->welcomeOffer($this->schoolId) : null;
+        $welcome = $wallet->welcomeOffer($school);
+        $pendingContacts = collect($welcome['pending'] ?? [])->map(fn (string $contact): string => match ($contact) {
+            'email' => 'seu e-mail',
+            'whatsapp' => 'seu WhatsApp pessoal',
+            'support' => 'o WhatsApp de suporte',
+        })->join(', ', ' e ');
         $canManageIntegrations = auth()->user()->can('manageIntegrations', $school);
         $enrollments = Enrollment::where('school_id', $school->id);
         $month = (clone $enrollments)->where('created_at', '>=', now('America/Sao_Paulo')->startOfMonth()->utc())->selectRaw('status, count(*) as total')->groupBy('status')->pluck('total', 'status');
-        $failed = app(PartnerPlatform::class)->emailReady($school) ? (clone $enrollments)->where('status', 'active')->where('delivery->email->status', 'failed')->with('lead')->limit(10)->get() : collect();
+        $failed = $platform->emailReady($school) ? (clone $enrollments)->where('status', 'active')->where('delivery->email->status', 'failed')->with('lead')->limit(10)->get() : collect();
         $pending = $canManageIntegrations
             ? EnrollmentWebhookPurchase::where('school_id', $school->id)->whereIn('status', ['pending', 'partial'])->count()
             : 0;
         $expiry = $wallet->available($school->id)->whereNotNull('expires_at')->first()?->expires_at;
-        $imports = DB::table('licensing_imports')->where('licensee_school_id', $school->id)->whereIn('course_id', $courses->pluck('id'))->pluck('state', 'course_id');
 
-        return compact('school', 'balance', 'courses', 'month', 'failed', 'pending', 'expiry', 'imports',
-            'needsCredits', 'welcome', 'canManageIntegrations', 'published', 'deliveryReady');
+        $nextStep = match (true) {
+            $pending > 0 => 'payments',
+            $failed->isNotEmpty() => 'email',
+            $overview['failedImport'] => 'import',
+            $missingSupport || $overview['needsPixSupport'] => 'support',
+            $overview['needsCredits'] && $enrollmentsAllowed => 'credits',
+            $overview['nextCourse'] !== null => 'course',
+            default => null,
+        };
+
+        return $overview + compact('nextStep', 'school', 'balance', 'month', 'failed', 'pending', 'expiry',
+            'welcome', 'pendingContacts', 'deliveryReady', 'missingSupport', 'enrollmentsAllowed');
     }
 }

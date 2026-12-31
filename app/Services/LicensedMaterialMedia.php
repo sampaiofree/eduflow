@@ -2,13 +2,18 @@
 
 namespace App\Services;
 
+use App\Models\Content;
 use App\Models\ContentPage;
 use App\Models\Course;
 use App\Models\SchoolStorageSetting;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+use JsonException;
 
 class LicensedMaterialMedia
 {
@@ -119,18 +124,82 @@ class LicensedMaterialMedia
         return $hash;
     }
 
+    private function officialOrigins(Course $course): Builder
+    {
+        return DB::table('licensed_contents as c')->join('course_licenses as l', 'l.id', '=', 'c.course_license_id')
+            ->join('school_licenses as s', 's.id', '=', 'l.school_license_id')
+            ->where('c.course_id', $course->id)->where('l.course_id', $course->id)->where('s.licensee_school_id', $course->school_id)
+            ->where('s.producer_school_id', app(SchoolCapabilities::class)->officialSchoolId());
+    }
+
     public function authorized(Course $course, string $path): bool
     {
         if (! preg_match('~/shared-material/([^/]+)/([a-f0-9]{64})/[a-f0-9]{64}\.enc$~', $path, $match)) {
             return false;
         }
 
-        return DB::table('licensed_contents as c')->join('course_licenses as l', 'l.id', '=', 'c.course_license_id')
-            ->join('school_licenses as s', 's.id', '=', 'l.school_license_id')->join('content_pages as p', 'p.content_id', '=', 'c.content_id')
-            ->where('c.course_id', $course->id)->where('l.course_id', $course->id)->where('s.licensee_school_id', $course->school_id)
-            ->where('s.producer_school_id', app(SchoolCapabilities::class)->officialSchoolId())
+        return $this->officialOrigins($course)->join('content_pages as p', 'p.content_id', '=', 'c.content_id')
             ->where('c.source_key', $match[1])->where('c.source_revision', $match[2])
             ->where(fn ($q) => $q->where('p.image_path', $path)->orWhere('p.reading_path', $path)->orWhere('p.thumbnail_path', $path))->exists();
+    }
+
+    /** @param Collection<int, ContentPage> $pages */
+    public function sharedOrigin(Course $course, Content $content, Collection $pages): ?object
+    {
+        $origin = $this->officialOrigins($course)->where('c.content_id', $content->id)
+            ->first(['c.source_key', 'c.source_revision', 's.producer_school_id']);
+        if (! $origin || $pages->isEmpty() || $content->school_id !== $course->school_id || $content->course_id !== $course->id) {
+            return null;
+        }
+        $prefix = $this->files->prefix($course);
+        foreach ($pages as $page) {
+            if ($page->school_id !== $course->school_id || $page->content_id !== $content->id
+                || ! $this->storage->authorizedPath($page->image_path, $prefix)
+                || ! preg_match('~^\d+/shared-material/([^/]+)/([a-f0-9]{64})/[a-f0-9]{64}\.enc\z~', substr($page->image_path, strlen($prefix)), $match)
+                || $match[1] !== $origin->source_key || $match[2] !== $origin->source_revision) {
+                return null;
+            }
+        }
+
+        return $origin;
+    }
+
+    /** @param Collection<int, ContentPage> $pages */
+    public function validateSharedWorkbook(Course $course, Content $content, Collection $pages): void
+    {
+        $origin = $this->sharedOrigin($course, $content, $pages);
+        $settings = $this->storage->requireBrand($course->school_id);
+        $invalid = fn (): ValidationException => ValidationException::withMessages(['pages' => "Não foi possível validar a apostila “{$content->title}”. Confira a versão e os arquivos antes de publicar."]);
+        if (! $origin || $origin->producer_school_id !== $settings->school_id) {
+            throw $invalid();
+        }
+        $snapshot = DB::table('partner_revisions')->where('content_id', $content->id)
+            ->where('source_key', $origin->source_key)->where('revision', $origin->source_revision)->latest('id')->value('snapshot');
+        if ($snapshot === null) {
+            foreach ($pages as $page) {
+                $this->files->validatePath($page->image_path, $course, 'material-page');
+            }
+
+            return;
+        }
+
+        try {
+            $revision = json_decode(Crypt::decryptString($snapshot), true, flags: JSON_THROW_ON_ERROR);
+            $paths = $pages->pluck('image_path')->all();
+            if ($paths !== array_column($revision['pages'] ?? [], 'image_path')) {
+                throw $invalid();
+            }
+            $directory = 'official/shared-material/'.$origin->source_key.'/'.$origin->source_revision;
+            $objects = array_map(fn (string $path): string => $directory.'/'.basename($path), $paths);
+            $available = $this->storage->perform(fn (): array => $this->storage->diskForPath($settings, $objects[0])->files($directory));
+            if (array_diff($objects, $available)) {
+                throw $invalid();
+            }
+        } catch (DecryptException|JsonException) {
+            throw $invalid();
+        } catch (MediaUnavailable) {
+            throw ValidationException::withMessages(['file' => MediaUnavailable::MESSAGE]);
+        }
     }
 
     public function protectedPath(?string $path): bool

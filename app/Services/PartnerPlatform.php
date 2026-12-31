@@ -20,7 +20,7 @@ class PartnerPlatform
         $options = ($lock ? $query->lockForUpdate() : $query)->value('partner_options');
 
         return json_decode($options ?? '{}', true, flags: JSON_THROW_ON_ERROR) + [
-            'mode' => 'invite', 'welcome' => 'off', 'quantity' => null, 'validity' => null, 'email_limit' => 60,
+            'mode' => 'invite', 'welcome' => 'off', 'quantity' => null, 'validity' => null,
             'packages' => [], 'quota' => 100, 'policy' => LicensingOffer::DEFAULT_RECOVERY_POLICY,
         ];
     }
@@ -39,7 +39,7 @@ class PartnerPlatform
             'packages' => 'sometimes|array|max:50', 'packages.*' => 'integer|distinct',
             'mode' => 'required|in:invite,admin,public', 'welcome' => 'required|in:off,automatic,manual',
             'quantity' => 'nullable|required_unless:welcome,off|integer|between:1,10000',
-            'validity' => 'nullable|integer|between:1,3650', 'email_limit' => 'required|integer|between:1,5000', 'quota' => 'required|integer|between:1,10000',
+            'validity' => 'nullable|integer|between:1,3650', 'quota' => 'required|integer|between:1,10000',
             'policy' => 'required|array:enabled,days,limit,free,block_certificate,timezone',
             'policy.enabled' => 'required|boolean', 'policy.days' => 'required|integer|between:0,365', 'policy.limit' => 'required|integer|between:0,10',
             'policy.free' => 'required|boolean', 'policy.block_certificate' => 'required|boolean', 'policy.timezone' => 'required|in:America/Sao_Paulo',

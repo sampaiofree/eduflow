@@ -1,126 +1,146 @@
 <x-filament-panels::page>
 <div class="partner workspace">
-    @if($errors->any() && !$errors->has('document'))<p class="attention flex flex-wrap items-center justify-between gap-2" role="alert">{{ $errors->first() }}</p>@endif
-    @if($pending)
-        <div class="attention flex flex-wrap items-center justify-between gap-2">{{ $pending }} compra(s) aguardando acesso. <a class="secondary" href="{{ \App\Filament\Pages\PartnerPayments::getUrl() }}">Revisar compra <x-heroicon-m-arrow-right class="size-4" /></a></div>
+    @if($errors->any() && !$errors->has('document'))
+        <p class="attention" role="alert">{{ $errors->first() }}</p>
     @endif
-    @foreach($failed as $item)
-        <div class="attention flex flex-wrap items-center justify-between gap-2">Acesso criado. Não conseguimos enviar o e-mail. {{ $item->lead->name }} <button class="secondary" wire:click="resend({{ $item->id }})">Reenviar acesso</button></div>
-    @endforeach
-    @include('filament.partner-support')
-    @if($welcome)
-        @include('filament.partner-welcome-credits')
-    @elseif($needsCredits)
-        <p class="attention flex flex-wrap items-center justify-between gap-2">Faltam créditos para novas vendas. <a class="secondary" href="{{ \App\Filament\Pages\PartnerCredits::getUrl() }}">Ver créditos <x-heroicon-m-arrow-right class="size-4" /></a></p>
+    @include('filament.partner-next-step')
+    @if($failed->isNotEmpty())
+        <details id="avisos" class="attention scroll-mt-24" open>
+            <summary class="w-full justify-between!">E-mails de acesso não enviados ({{ $failed->count() }}) <x-heroicon-m-chevron-down class="size-4" /></summary>
+            @foreach($failed as $item)
+                <div wire:key="failed-access-{{ $item->id }}" class="flex flex-wrap items-center justify-between gap-2 py-1">
+                    {{ $item->lead->name }}
+                    <button type="button" class="secondary" wire:click="resend({{ $item->id }})" wire:loading.attr="disabled">
+                        Reenviar acesso<span class="sr-only"> para {{ $item->lead->name }}</span>
+                    </button>
+                </div>
+            @endforeach
+        </details>
     @endif
-    <section class="panel">
-        <div class="flex flex-wrap items-center justify-between gap-3 pb-4">
-            <h2>Meus cursos</h2>
-            <a @class(['max-sm:w-full', 'primary' => $courses->isEmpty(), 'secondary' => $courses->isNotEmpty()]) href="{{ \App\Filament\Pages\PartnerCatalogPage::getUrl() }}">
-                <x-heroicon-m-plus class="size-5" />{{ $courses->isEmpty() ? 'Escolher cursos' : 'Adicionar curso' }}
-            </a>
-        </div>
-        @if($published->contains('has_pix', true) || (!$deliveryReady && $published->isNotEmpty()))
-            <details class="group mb-3">
-                <summary><x-heroicon-o-question-mark-circle class="size-5" />Como liberar o acesso após a venda?<x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" /></summary>
-                <p class="notice">Confirme o recebimento no banco ou na plataforma de checkout e confira as matrículas. Para o Pix, verifique o valor no extrato mesmo que tenha recebido o comprovante. Se o aluno ainda não tiver acesso, use <strong>Matricular aluno</strong> no topo desta página e selecione o plano comprado. @unless($deliveryReady) Em <strong>Alunos e matrículas</strong>, abra as matrículas do aluno, confirme sua identidade e use <strong>Gerar código de acesso</strong>. Envie o código ao WhatsApp cadastrado do aluno. @endunless</p>
-            </details>
-        @endif
-        @forelse($courses as $course)
-            @php($publishedCourse = $course->status === 'published')
-            @php($share = $publishedCourse && !$course->unavailable && $course->has_checkout)
 
-            <div wire:key="dashboard-course-{{ $course->id }}" class="grid items-center gap-3 border-t border-(--admin-border) py-4 last:pb-0 sm:grid-cols-[minmax(0,1fr)_auto]">
-                <div class="flex items-center gap-4">
-                    <div class="w-24 shrink-0 overflow-hidden rounded-lg">
-                        @if($course->coverDesign())
-                            @include('public.cover-design', ['design' => $course->coverDesign(), 'coverTitle' => $course->title, 'coverSummary' => \App\Services\CourseCover::summary($course->cover_lessons, $course->cover_modules)])
-                        @else
-                            <img class="aspect-video w-full object-cover" alt="" src="{{ route('preview.asset',[$course,'cover',0]) }}">
-                        @endif
+    <section class="panel" aria-labelledby="links-title">
+        <h2 id="links-title">Links para compartilhar</h2>
+        <div class="mt-4 grid gap-5 md:grid-cols-2 md:gap-8">
+            <div class="flex min-w-0 flex-col gap-3">
+                <div class="flex items-start gap-3">
+                    <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-400/10 dark:text-blue-300">
+                        <x-heroicon-o-building-storefront class="size-6" aria-hidden="true" />
+                    </span>
+                    <div>
+                        <h3 class="text-base font-bold">Página da escola</h3>
+                        <p class="text-(--admin-muted)">Para quem quer conhecer seus cursos.</p>
                     </div>
-                    <strong class="min-w-0">{{ $course->title }}</strong>
                 </div>
-                <div>
-                    @if($course->status==='published')
-                        <span class="badge success">Publicado</span>
-                        @if($course->unavailable)
-                            <p class="mt-1 text-sm text-amber-800 dark:text-amber-300">Vendas indisponíveis · {{ $course->unavailable }}</p>
-                        @elseif(!$course->has_checkout)
-                            <p class="mt-1 text-sm text-(--admin-muted)">{{ $course->has_manual_plan ? 'Matrícula manual' : 'Ative um plano para vender.' }}</p>
-                        @endif
-                    @else
-                        <span class="badge">Rascunho</span>
+                @if($missingSupport)
+                    <p class="rounded-lg bg-(--admin-background) px-3 py-2 text-(--admin-muted)">O link fica disponível depois de confirmar o WhatsApp de suporte.</p>
+                @else
+                    @if(!$listed)
+                        <p class="text-(--admin-muted)">A página está vazia. Publique um curso antes de divulgar.</p>
                     @endif
+                    <div class="mt-auto">
+                        @include('filament.partner-share-link', [
+                            'linkUrl' => route('public.school', $school->slug), 'linkName' => 'Página da escola',
+                            'showAddress' => true, 'openLabel' => 'Abrir página', 'highlight' => $listed > 0,
+                        ])
+                    </div>
+                @endif
+            </div>
+            <div class="flex min-w-0 flex-col gap-3 border-(--admin-border) max-md:border-t max-md:pt-5 md:border-l md:pl-6">
+                <div class="flex items-start gap-3">
+                    <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-teal-50 text-teal-700 dark:bg-teal-400/10 dark:text-teal-300">
+                        <x-heroicon-o-academic-cap class="size-6" aria-hidden="true" />
+                    </span>
+                    <div>
+                        <h3 class="text-base font-bold">Login do aluno</h3>
+                        <p class="text-(--admin-muted)">Para quem já tem matrícula e quer estudar.</p>
+                    </div>
                 </div>
-                <div class="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:flex-wrap sm:justify-end">
-                    @if($course->licensing_import_pending)
-                        <a class="secondary" href="{{ \App\Filament\Pages\PartnerCatalogPage::getUrl() }}">{{ $imports->get($course->id)==='failed'?'Tentar novamente':'Acompanhar importação' }}</a>
-                    @else
-                        <a @class(['primary' => !$publishedCourse || (!$course->has_checkout && !$course->has_manual_plan), 'secondary' => $publishedCourse && ($course->has_checkout || $course->has_manual_plan)])
-                            href="{{ \App\Filament\Pages\PartnerSalesPage::getUrl(['course'=>$course->id]) }}">{{ $publishedCourse ? 'Configurar vendas' : 'Continuar configuração' }}</a>
-                        @if($publishedCourse && ($deliveryReady || $school->supportWhatsapp()))
-                            @php($publicUrl = route('public.course', [$school->slug, $course->slug]))
-                            <a class="secondary" href="{{ $publicUrl }}" target="_blank" rel="noopener noreferrer">
-                                Abrir página<span class="sr-only"> de {{ $course->title }} em outra aba</span><x-heroicon-m-arrow-top-right-on-square class="size-4" />
-                            </a>
-                            <div class="flex flex-col gap-2" x-data="{
-                                copied: false, manual: false,
-                                async copy() {
-                                    try {
-                                        await navigator.clipboard.writeText(this.$refs.url.value)
-                                        this.copied = true
-                                        this.manual = false
-                                        setTimeout(() => this.copied = false, 3000)
-                                    } catch {
-                                        this.manual = true
-                                        this.$nextTick(() => this.$refs.url.select())
-                                    }
-                                }
-                            }">
-                                <button type="button" class="{{ $share ? 'primary' : 'secondary' }}" x-on:click="copy()"
-                                    x-tooltip="{ content: 'Copiar o endereço público do curso para compartilhar', theme: $store.theme }">
-                                    <x-heroicon-m-link class="size-4" />
-                                    <span aria-live="polite" x-text="copied ? 'Link copiado' : 'Copiar link'">Copiar link</span>
-                                    <span class="sr-only"> de {{ $course->title }}</span>
-                                </button>
-                                <label x-show="manual" x-cloak class="text-sm">Selecione e copie o link
-                                    <input x-ref="url" readonly value="{{ $publicUrl }}" x-on:focus="$el.select()">
-                                </label>
-                            </div>
-                        @endif
-                    @endif
+                <div class="mt-auto">
+                    @include('filament.partner-share-link', [
+                        'linkUrl' => route('student.login', $school->slug), 'linkName' => 'Login do aluno',
+                        'showAddress' => true, 'openLabel' => 'Abrir login', 'highlight' => true,
+                    ])
                 </div>
             </div>
-        @empty
-            <p class="notice">Sua escola já tem nome. Escolha cursos para preparar as primeiras vendas sem usar créditos.</p>
-        @endforelse
-        {{ $courses->links() }}
+        </div>
     </section>
-    <div class="grid gap-4 md:grid-cols-2">
-        <div class="panel flex flex-col items-start gap-3">
-            <div class="flex items-center gap-4">
-                <span class="grid size-12 shrink-0 place-items-center rounded-xl bg-blue-50 text-blue-700 dark:bg-blue-400/10 dark:text-blue-300"><x-heroicon-o-circle-stack class="size-6" /></span>
-                <div>
-                    <p class="font-medium text-(--admin-muted)">Créditos disponíveis</p>
-                    <strong class="text-3xl tracking-tight tabular-nums">{{ $balance }}</strong>
+
+    <div class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_20rem]">
+        <aside class="contents min-w-0 gap-4 xl:grid xl:col-start-2 xl:row-start-1" aria-label="Resumo da escola">
+            @if($welcome)
+                <div id="boas-vindas" class="scroll-mt-24">
+                    @if($welcome['pending'])
+                        <section class="panel space-y-2">
+                            <h2 class="flex items-center gap-2"><x-heroicon-o-gift class="size-6 shrink-0 text-blue-600 dark:text-blue-300" />{{ $welcome['quantity'] }} {{ $welcome['quantity'] == 1 ? 'crédito' : 'créditos' }} de boas-vindas</h2>
+                            <p class="text-(--admin-muted)">Antes do resgate, confirme {{ $pendingContacts }}.</p>
+                            <a class="secondary w-full" href="{{ \App\Filament\Pages\PartnerCredits::getUrl() }}">Ver como resgatar <x-heroicon-m-arrow-right class="size-4" /></a>
+                        </section>
+                    @else
+                        @include('filament.partner-welcome-credits', ['compact' => true])
+                    @endif
                 </div>
-            </div>
-            @if($expiry)<small>Próximo vencimento em {{ \Illuminate\Support\Carbon::parse($expiry,'UTC')->setTimezone('America/Sao_Paulo')->subSecond()->format('d/m/Y') }}</small>@endif
-            <a class="mt-auto" href="{{ \App\Filament\Pages\PartnerCredits::getUrl() }}">Ver extrato e benefícios <x-heroicon-m-arrow-right class="size-4" /></a>
-        </div>
-        <div class="panel flex flex-col items-start gap-3">
-            <div class="flex items-center gap-4">
-                <span class="grid size-12 shrink-0 place-items-center rounded-xl bg-emerald-50 text-emerald-700 dark:bg-emerald-400/10 dark:text-emerald-300"><x-heroicon-o-academic-cap class="size-6" /></span>
+            @endif
+            <section class="panel space-y-4 max-xl:order-last">
                 <div>
-                    <p class="font-medium text-(--admin-muted)">Matrículas neste mês</p>
-                    <strong class="text-3xl tracking-tight tabular-nums">{{ $month->except('cancelled')->sum() }}</strong>
+                    <h2 class="flex items-center gap-2"><x-heroicon-o-circle-stack class="size-5 text-blue-600 dark:text-blue-300" />{{ $balance < 0 ? 'Créditos em dívida' : 'Créditos disponíveis' }}</h2>
+                    <strong class="mt-1 block text-3xl tabular-nums">{{ abs($balance) }}</strong>
+                    @if($expiry)<small>Próximo vencimento em {{ \Illuminate\Support\Carbon::parse($expiry,'UTC')->setTimezone('America/Sao_Paulo')->subSecond()->format('d/m/Y') }}</small>@endif
+                    <a href="{{ \App\Filament\Pages\PartnerCredits::getUrl() }}">Ver créditos e extrato <x-heroicon-m-arrow-right class="size-4" /></a>
                 </div>
+                <div class="border-t border-(--admin-border) pt-4">
+                    <h2 class="flex items-center gap-2"><x-heroicon-o-user-group class="size-5 text-teal-700 dark:text-teal-300" />Matrículas neste mês</h2>
+                    <div class="mt-1 flex items-baseline gap-3">
+                        <strong class="text-3xl tabular-nums">{{ $month->except('cancelled')->sum() }}</strong>
+                        @if($month['cancelled'] ?? 0)<small>{{ $month['cancelled'] }} canceladas</small>@endif
+                    </div>
+                    <a href="{{ \App\Filament\Resources\Leads\LeadResource::getUrl() }}">Ver matrículas <x-heroicon-m-arrow-right class="size-4" /></a>
+                </div>
+                @if($nextStep !== 'support')
+                    <div class="border-t border-(--admin-border) pt-4">
+                        <h2 class="flex items-center gap-2"><x-heroicon-o-chat-bubble-left-right class="size-5" />WhatsApp de suporte</h2>
+                        @if($school->supportWhatsapp())
+                            <p class="my-2 flex items-center gap-2">
+                                <x-heroicon-m-check-circle class="size-5 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                                <span>Confirmado · +{{ $school->supportWhatsapp() }}</span>
+                            </p>
+                        @else
+                            <p class="my-2 text-(--admin-muted)">Cadastre o número que os alunos podem usar para pedir ajuda.</p>
+                        @endif
+                        {{ $this->supportWhatsappAction }}
+                    </div>
+                @endif
+            </section>
+        </aside>
+
+        <section class="panel xl:col-start-1 xl:row-start-1" aria-labelledby="my-courses">
+            <div class="flex flex-wrap items-center justify-between gap-3 pb-4">
+                <h2 id="my-courses">Meus cursos <span class="ml-1 text-base font-medium text-(--admin-muted)">({{ $courses->total() }})</span></h2>
+                <a @class(['max-sm:w-full', 'primary' => $courses->isEmpty(), 'secondary' => $courses->isNotEmpty()]) href="{{ \App\Filament\Pages\PartnerCatalogPage::getUrl() }}">
+                    <x-heroicon-m-plus class="size-5" />{{ $courses->isEmpty() ? 'Escolher cursos' : 'Adicionar curso' }}
+                </a>
             </div>
-            <small>{{ $month['cancelled']??0 }} canceladas</small>
-            <a class="mt-auto" href="{{ \App\Filament\Resources\Leads\LeadResource::getUrl() }}">Ver matrículas <x-heroicon-m-arrow-right class="size-4" /></a>
-        </div>
+            @if($hasPix || (!$deliveryReady && $listed))
+                <details class="group mb-3">
+                    <summary class="text-left"><x-heroicon-o-question-mark-circle class="size-5 shrink-0" />Como liberar o acesso após a venda?<x-heroicon-m-chevron-down class="size-4 shrink-0 group-open:rotate-180" /></summary>
+                    <ol class="notice list-decimal space-y-2 pl-8!">
+                        <li>Confirme o pagamento. Para o Pix, verifique o valor no extrato do banco.</li>
+                        <li>Confira as matrículas. Se o aluno ainda não estiver na lista, use <strong>Matricular aluno</strong> no topo da página.</li>
+                        @unless($deliveryReady)
+                            <li>Em <strong>Alunos e matrículas</strong>, abra a matrícula, confirme a identidade do aluno e use <strong>Gerar código de acesso</strong>.</li>
+                            <li>Envie o código e o link de login ao WhatsApp cadastrado do aluno.</li>
+                        @endunless
+                    </ol>
+                </details>
+            @endif
+            <ul>
+                @forelse($courses as $course)
+                    @include('filament.partner-dashboard-course')
+                @empty
+                    <li>Escolha seu primeiro curso no catálogo. A importação é gratuita.</li>
+                @endforelse
+            </ul>
+            {{ $courses->links() }}
+        </section>
     </div>
-    <p class="panel flex flex-wrap items-center justify-between gap-x-4 py-2 font-medium">Link de acesso dos alunos <a class="min-w-0" href="{{ route('student.login',$school->slug) }}">{{ route('student.login',$school->slug) }} <x-heroicon-m-arrow-right class="size-4 shrink-0" /></a></p>
 </div>
 </x-filament-panels::page>

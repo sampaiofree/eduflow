@@ -47,25 +47,31 @@ class LicensedCourseComposition
         $pages = $content->pages;
         $storage = app(SchoolStorage::class);
         $files = app(CourseFiles::class);
-        $prefix = $files->prefix($content->course);
-        if ($pages->isEmpty() || ! (app(LicensedMaterialMedia::class)->shared($pages->first()?->image_path) ? $storage->brand($content->school_id) : $storage->settings($content->school_id))) {
-            return false;
-        }
-        $licensed = $content->isLicensed();
-        foreach ($pages as $page) {
-            if ($page->school_id !== $content->school_id || ! $storage->authorizedPath($page->image_path, $prefix)
-                || ($licensed && ! app(LicensedMaterialMedia::class)->protectedPath($page->image_path))) {
+        $media = app(LicensedMaterialMedia::class);
+        if ($media->shared($pages->first()?->image_path)) {
+            if (! $storage->brand($content->school_id) || ! $media->sharedOrigin($content->course, $content, $pages)) {
                 return false;
             }
-            if (app(LicensedMaterialMedia::class)->shared($page->image_path) && ! app(LicensedMaterialMedia::class)->authorized($content->course, $page->image_path)) {
+        } else {
+            if ($pages->isEmpty() || ! $storage->settings($content->school_id)) {
                 return false;
             }
-            if ($verifyFiles) {
-                try {
-                    $files->validatePath($page->image_path, $content->course, 'material-page');
-                } catch (ValidationException) {
+            $prefix = $files->prefix($content->course);
+            $licensed = $content->isLicensed();
+            foreach ($pages as $page) {
+                if ($page->school_id !== $content->school_id || ! $storage->authorizedPath($page->image_path, $prefix)
+                    || $media->shared($page->image_path) || ($licensed && ! $media->protectedPath($page->image_path))) {
                     return false;
                 }
+            }
+        }
+        if ($verifyFiles) {
+            try {
+                foreach ($pages as $page) {
+                    $files->validatePath($page->image_path, $content->course, 'material-page');
+                }
+            } catch (ValidationException) {
+                return false;
             }
         }
 

@@ -17,7 +17,7 @@ class CoursePublishing
 
     public function assertPublishable(Course $course, bool $publishing = false): void
     {
-        app(LicensedCourseComposition::class)->assertPublishable($course, $publishing);
+        app(LicensedCourseComposition::class)->assertPublishable($course);
         $course->load(['contents', 'plans', 'school']);
         $active = $course->plans->where('status', 'active');
         $published = $course->contents->where('status', 'published');
@@ -40,9 +40,12 @@ class CoursePublishing
         if ($published->isEmpty() && $active->isEmpty()) {
             $errors['status'] = 'Cadastre ao menos um conteúdo publicado ou plano ativo.';
         }
-        $preparingLicensedPlan = app(LicensedCourseComposition::class)->required($course) && $published->where('access_level', 'paid')->every(fn ($content): bool => $content->plans()->where('status', 'inactive')->exists());
-        if ($published->contains('access_level', 'paid') && $active->isEmpty() && ! $preparingLicensedPlan && ! $course->school->partner_since && ! $course->plans()->whereHas('enrollments', fn ($query) => $query->where('status', 'active'))->exists()) {
-            $errors['plans'] = 'Conteúdo premium publicado exige pelo menos um plano ativo.';
+        if ($published->contains('access_level', 'paid') && $active->isEmpty() && ! $course->school->partner_since) {
+            $preparingLicensedPlan = app(LicensedCourseComposition::class)->required($course)
+                && $published->where('access_level', 'paid')->every(fn ($content): bool => $content->plans()->where('status', 'inactive')->exists());
+            if (! $preparingLicensedPlan && ! $course->plans()->whereHas('enrollments', fn ($query) => $query->where('status', 'active'))->exists()) {
+                $errors['plans'] = 'Conteúdo premium publicado exige pelo menos um plano ativo.';
+            }
         }
         foreach ($published as $content) {
             if ($publishing && $content->type === 'pdf' && ($content->is_free || $content->material_format === 'images')) {

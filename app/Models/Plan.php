@@ -46,6 +46,11 @@ class Plan extends CourseRecord
 
     public function formattedPrice(): string
     {
-        return 'R$ '.number_format(intdiv($this->price_cents, 100), 0, ',', '.').','.str_pad((string) ($this->price_cents % 100), 2, '0', STR_PAD_LEFT);
+        return self::formatPriceCents((int) $this->price_cents);
+    }
+
+    public static function formatPriceCents(int $cents): string
+    {
+        return 'R$ '.number_format(intdiv($cents, 100), 0, ',', '.').','.str_pad((string) ($cents % 100), 2, '0', STR_PAD_LEFT);
     }
 }

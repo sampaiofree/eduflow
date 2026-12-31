@@ -96,6 +96,15 @@ function partnerCatalogPlan(Course $course, ?Content $content = null): void
     $plan->contents()->attach($content, ['school_id' => $course->school_id, 'course_id' => $course->id]);
 }
 
+function preparePartnerCourseForPublication(School $partner, Course $course): void
+{
+    $partner->update(['whatsapp' => '5511999991234']);
+    $partner->forceFill(['whatsapp_verified_at' => now()])->save();
+    configureSchoolCertificate($partner);
+    $course->update(['cover_design' => ['version' => 1, 'palette' => 'orange', 'icon' => 'briefcase', 'category' => 'Carreira']]);
+    $course->plans()->sole()->update(['status' => 'active', 'checkout_mode' => 'manual']);
+}
+
 function partnerCodeDelivery(School $official, string $recipient, int $emails = 1, int $messages = 1): stdClass
 {
     $codes = (object) ['email' => [], 'whatsapp' => []];
@@ -149,7 +158,7 @@ test('a school with a course imports the complete official template without spen
         ->set('options.welcome', 'automatic')->set('options.quantity', 10)->call('configure')->assertHasNoErrors();
     auth()->logout();
     $this->get(route('licensing.show', $offer->public_key))->assertOk()->assertSee('3 créditos');
-    $codes = partnerCodeDelivery($official, 'bia@example.test');
+    $codes = partnerCodeDelivery($official, 'bia@example.test', messages: 2);
     $this->post(route('partner.store'), [
         'name' => 'Bia', 'email' => 'bia@example.test', 'password' => 'EscolaSegura123', 'school_name' => 'Escola Horizonte', 'whatsapp' => '(11) 99999-1234',
     ])->assertRedirectToRoute('partner.check');
@@ -158,7 +167,13 @@ test('a school with a course imports the complete official template without spen
     $partner = auth()->user()->schools()->sole();
     $existing = Course::factory()->for($partner)->create();
     expect(app(SchoolWallet::class)->balance($partner->id))->toBe(0);
-    Livewire::test(PartnerCredits::class)->set('document', '52998224725')->call('redeem', false)->assertHasNoErrors();
+    $credits = Livewire::test(PartnerCredits::class)->assertSeeText('Confirmar WhatsApp de suporte')
+        ->assertDontSeeText('Resgatar créditos')
+        ->callAction('supportWhatsapp', ['whatsapp' => '(11) 99999-1234'])->assertActionMounted('confirmSupportWhatsapp');
+    $credits->fillForm(['code' => $codes->whatsapp[1]])->callMountedAction()->assertHasNoActionErrors()
+        ->assertSeeText('Resgatar créditos')
+        ->set('document', '52998224725')->call('redeem', false)->assertHasNoErrors();
+    $this->assertDatabaseCount('welcome_credit_contacts', 2);
 
     Livewire::test(PartnerCatalogPage::class)->assertSee($course->title)
         ->set('selection', [$offer->id])->call('reviewSelection')->assertSee('Curso completo')
@@ -182,6 +197,21 @@ test('a school with a course imports the complete official template without spen
     $this->get($plansUrl)->assertOk()->assertSee('Planos');
     expect(app(SchoolWallet::class)->balance($partner->id))->toBe(10);
     $this->assertDatabaseCount('licensing_orders', 0);
+});
+
+test('saving partner settings preserves welcome credits and drops the obsolete email limit', function (): void {
+    partnerOfficial();
+    DB::table('platform_settings')->where('id', 1)->update([
+        'partner_options' => '{"welcome":"automatic","quantity":5,"validity":10,"email_limit":60}',
+    ]);
+
+    Livewire::withQueryParams(['section' => 'settings'])->test(PartnerSettings::class)
+        ->assertDontSeeText('E-mails por escola por minuto')
+        ->set('options.quota', 200)->call('configure')->assertHasNoErrors();
+
+    expect(app(PartnerPlatform::class)->options())
+        ->toMatchArray(['welcome' => 'automatic', 'quantity' => 5, 'validity' => 10, 'quota' => 200])
+        ->not->toHaveKey('email_limit');
 });
 
 test('local signup can open the catalog without a sender or a confirmation email', function (): void {
@@ -495,7 +525,8 @@ test('a partner adds support and publishes an imported plan with its checkout li
     app(PartnerCatalog::class)->publish($offer, 'available', true);
     $partner = School::factory()->create();
     app(SchoolWallet::class)->enroll($partner);
-    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+    $owner = User::factory()->hasAttached($partner)->create(['whatsapp' => '5511999995678', 'whatsapp_verified_at' => now()]);
+    $this->actingAs($owner)->withSession(['school_context_id' => $partner->id]);
 
     $catalog = Livewire::test(PartnerCatalogPage::class)->set('selection', [$offer->id])->call('add')->assertHasNoErrors();
     $draft = $partner->courses()->sole();
@@ -1051,10 +1082,10 @@ test('cancelling an enrollment returns a welcome credit only when allowed at red
         ->assertSet('options.policy.free', false)
         ->set('options.welcome', 'manual')->set('options.quantity', 1)->set('options.validity', 30)
         ->set('options.policy.free', $recoverable)->call('configure')->assertHasNoErrors();
-    $school = School::factory()->create();
+    $school = School::factory()->create(['whatsapp' => '5511999991234', 'whatsapp_verified_at' => now()]);
     $wallet = app(SchoolWallet::class);
     $wallet->enroll($school);
-    $user = User::factory()->hasAttached($school)->create();
+    $user = User::factory()->hasAttached($school)->create(['whatsapp' => '5511999995678', 'whatsapp_verified_at' => now()]);
     $this->actingAs($user)->withSession(['school_context_id' => $school->id]);
     $credits = Livewire::test(PartnerCredits::class);
     if ($recoverable) {
@@ -1082,6 +1113,61 @@ test('cancelling an enrollment returns a welcome credit only when allowed at red
     expect($wallet->reconcile($school->id))->toBeTrue();
 })->with(['single use' => [false, 0, 'retained'], 'recovery enabled' => [true, 1, 'recovered']]);
 
+test('welcome credits require each confirmed contact even on a direct redemption request', function (string $pending, string $notice): void {
+    partnerOfficial();
+    Livewire::test(PartnerSettings::class)->set('options.welcome', 'automatic')
+        ->set('options.quantity', 5)->call('configure')->assertHasNoErrors();
+    $school = School::factory()->create([
+        'partner_since' => now(), 'whatsapp' => '5511999991234', 'whatsapp_verified_at' => $pending === 'support' ? null : now(),
+    ]);
+    $owner = User::factory()->hasAttached($school)->create([
+        'email_verified_at' => $pending === 'email' ? null : now(),
+        'whatsapp' => '5511999995678', 'whatsapp_verified_at' => $pending === 'personal' ? null : now(),
+    ]);
+    $this->actingAs($owner)->withSession(['school_context_id' => $school->id]);
+
+    Livewire::test(PartnerCredits::class)->assertSeeText($notice)->assertDontSeeText('Resgatar créditos')
+        ->set('document', '52998224725')->call('redeem', false)->assertHasErrors('document');
+
+    $this->assertDatabaseCount('welcome_credit_contacts', 0);
+    $this->assertDatabaseCount('school_credit_lots', 0);
+})->with([
+    'unconfirmed email' => ['email', 'Confirme no perfil seu e-mail'],
+    'unconfirmed personal number' => ['personal', 'Confirme no perfil seu WhatsApp pessoal'],
+    'unconfirmed support number' => ['support', 'Confirmar WhatsApp de suporte'],
+]);
+
+test('welcome contacts stay reserved after changes and cannot be reused in either WhatsApp role', function (string $email, string $personal, string $support): void {
+    partnerOfficial();
+    Livewire::test(PartnerSettings::class)->set('options.welcome', 'manual')
+        ->set('options.quantity', 5)->call('configure')->assertHasNoErrors();
+    $first = School::factory()->create(['partner_since' => now(), 'whatsapp' => '5511999991111', 'whatsapp_verified_at' => now()]);
+    $owner = User::factory()->hasAttached($first)->create([
+        'email' => 'first@example.test', 'whatsapp' => '5511999992222', 'whatsapp_verified_at' => now(),
+    ]);
+    $this->actingAs($owner)->withSession(['school_context_id' => $first->id]);
+    Livewire::test(PartnerCredits::class)->set('document', '52998224725')->call('redeem', true)->assertHasNoErrors();
+    $owner->forceFill(['email' => 'changed@example.test', 'whatsapp' => '5511999993333'])->save();
+    $first->update(['whatsapp' => '5511999994444']);
+    $second = School::factory()->create(['partner_since' => now(), 'whatsapp' => $support, 'whatsapp_verified_at' => now()]);
+    $other = User::factory()->hasAttached($second)->create([
+        'email' => $email, 'whatsapp' => $personal, 'whatsapp_verified_at' => now(),
+    ]);
+    $this->actingAs($other)->withSession(['school_context_id' => $second->id]);
+
+    Livewire::test(PartnerCredits::class)->set('document', '04.252.011/0001-10')->call('redeem', true)
+        ->assertHasErrors('document')->assertSeeText('Um dos contatos já foi utilizado');
+
+    $this->assertDatabaseCount('welcome_credit_contacts', 3);
+    $this->assertDatabaseMissing('school_credit_lots', ['school_id' => $second->id]);
+})->with([
+    'email regardless of case' => ['FIRST@example.test', '5511999995555', '5511999996666'],
+    'personal' => ['second@example.test', '5511999992222', '5511999996666'],
+    'support' => ['second@example.test', '5511999995555', '5511999991111'],
+    'support as personal' => ['second@example.test', '5511999991111', '5511999996666'],
+    'personal as support' => ['second@example.test', '5511999995555', '5511999992222'],
+]);
+
 test('welcome credits use a unique document across schools and modes', function (): void {
     [$official,$root] = partnerOfficial();
     $platform = app(PartnerPlatform::class);
@@ -1089,9 +1175,9 @@ test('welcome credits use a unique document across schools and modes', function 
     foreach (['automatic', 'manual'] as $index => $mode) {
         $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
         $platform->configure(array_replace($platform->options(), ['welcome' => $mode, 'quantity' => 7, 'validity' => 3]));
-        $school = School::factory()->create();
+        $school = School::factory()->create(['whatsapp' => '551199999123'.$index, 'whatsapp_verified_at' => now()]);
         $wallet->enroll($school);
-        $user = User::factory()->hasAttached($school)->create();
+        $user = User::factory()->hasAttached($school)->create(['whatsapp' => '551199999567'.$index, 'whatsapp_verified_at' => now()]);
         $this->actingAs($user)->withSession(['school_context_id' => $school->id]);
         $page = Livewire::test(PartnerCredits::class)->set('document', '529.982.247-25')->call('redeem', $mode === 'manual');
         if ($index === 0) {
@@ -1623,7 +1709,7 @@ test('catalog updates keep the previous complete workbook available until every 
     expect($current->licensedCopy()->source_revision)->not->toBe($previous->licensedCopy()->source_revision);
 });
 
-test('a legacy catalog with 380 prepared pages is indexed and imported without accessing workbook storage', function (): void {
+test('a legacy catalog with 380 prepared pages is imported without storage reads and published by workbook', function (): void {
     $storage = fakeSchoolStorage(false);
     [$official] = partnerOfficial();
     $settings = SchoolStorageSetting::factory()->for($official)->create();
@@ -1641,6 +1727,7 @@ test('a legacy catalog with 380 prepared pages is indexed and imported without a
     $this->assertDatabaseCount('catalog_materials', 10);
     DB::table('catalog_materials')->delete();
     Queue::fake([PrepareCatalogPages::class]);
+    $disk = $storage->disk($settings);
     $unavailable = Mockery::mock(FilesystemAdapter::class);
     $unavailable->shouldNotReceive('readStream', 'put', 'fileExists', 'copy');
     $storage->replaceDisk($settings, $unavailable);
@@ -1655,7 +1742,57 @@ test('a legacy catalog with 380 prepared pages is indexed and imported without a
     expect($course->contents()->count())->toBe(57);
     expect(ContentPage::where('school_id', $partner->id)->where('image_path', 'like', '%/shared-material/%')->count())->toBe(380);
     Queue::assertNotPushed(PrepareCatalogPages::class);
+
+    $storage->replaceDisk($settings, $disk);
+    preparePartnerCourseForPublication($partner, $course);
+
+    $tracked = Mockery::mock(FilesystemAdapter::class);
+    $tracked->shouldReceive('readStream')->andReturnUsing(function (string $path) use ($disk) {
+        expect($path)->not->toContain('/shared-material/');
+
+        return $disk->readStream($path);
+    });
+    $tracked->shouldReceive('files')->times(10)->andReturnUsing($disk->files(...));
+    $storage->replaceDisk($settings, $tracked);
+    $editor = Livewire::test(EditCourse::class, ['record' => $course->id])->mountAction('publish')
+        ->assertMountedActionModalSee(['Publicar curso', 'Conferindo os conteúdos, os planos e o certificado.']);
+    DB::enableQueryLog();
+    $editor->callMountedAction()->assertHasNoActionErrors()->assertNotified('Curso publicado');
+    $queries = count(DB::getQueryLog());
+    DB::disableQueryLog();
+    expect($queries)->toBeLessThan(380);
+    expect($course->refresh()->status)->toBe('published');
 });
+
+test('publishing blocks a missing or substituted shared workbook page', function (bool $missing): void {
+    $storage = fakeSchoolStorage(false);
+    [$official] = partnerOfficial();
+    $settings = SchoolStorageSetting::factory()->for($official)->create();
+    $source = Course::factory()->for($official)->create();
+    $book = Content::factory()->for($source)->freeVisual()->create(['access_level' => 'paid']);
+    partnerCatalogPlan($source, $book);
+    $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    app(PartnerCatalog::class)->publish($offer, 'available', true);
+    $partner = School::factory()->create();
+    app(SchoolWallet::class)->enroll($partner);
+    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+    Livewire::test(PartnerCatalogPage::class)->set('selection', [$offer->id])->call('add')->assertHasNoErrors();
+    $course = $partner->courses()->sole();
+    preparePartnerCourseForPublication($partner, $course);
+    $page = $course->contents()->sole()->pages()->sole();
+    $object = 'official'.strstr($page->image_path, '/shared-material/');
+    $disk = $storage->disk($settings);
+    if ($missing) {
+        $disk->delete($object);
+    } else {
+        $replacement = str_repeat('a', 64).'.enc';
+        $disk->copy($object, dirname($object).'/'.$replacement);
+        DB::table('content_pages')->where('id', $page->id)->update(['image_path' => dirname($page->image_path).'/'.$replacement]);
+    }
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])->callAction('publish')->assertHasErrors('pages');
+    expect($course->refresh()->status)->toBe('draft');
+})->with(['missing object' => true, 'substituted path' => false]);
 
 test('database workers prepare the catalog separately and reject an edition after its storage changes', function (): void {
     fakeSchoolStorage(false);
