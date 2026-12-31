@@ -7,7 +7,18 @@
     @vite('resources/css/app.css')
 </head>
 <body class="bg-slate-50 text-slate-900 antialiased">
-<header class="border-b border-slate-200 bg-white"><div class="mx-auto max-w-4xl px-5 py-5 font-bold text-brand-ink">@if($school->logo_path)<img src="{{ route('student.logo', $school->slug) }}" alt="{{ $school->name }}" class="mb-2 h-10 w-auto object-contain">@else{{ $school->name }}@endif @if($preview) · Prévia administrativa @endif</div></header>
+<header class="border-b border-slate-200 bg-white">
+    <div class="mx-auto max-w-4xl px-5 py-5 font-bold text-brand-ink">
+        @if($school->logo_design)
+            @include('public.school-logo-design')
+        @elseif($school->logo_path)
+            <img src="{{ route('student.logo', $school->slug) }}" alt="{{ $school->name }}" class="mb-2 h-10 w-auto object-contain">
+        @else
+            {{ $school->name }}
+        @endif
+        @if($preview) · Prévia administrativa @endif
+    </div>
+</header>
 <main class="mx-auto grid max-w-4xl gap-8 px-5 py-8 sm:py-12">
     <section class="grid gap-4"><p class="font-semibold text-brand-ink">Venda o curso com sua marca</p><h1 class="text-3xl font-extrabold sm:text-4xl">{{ $offer->headline }}</h1>
         @if($offer->cover_path || ! $offer->sourceCourse->coverDesign())

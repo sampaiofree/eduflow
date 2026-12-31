@@ -1,5 +1,5 @@
 @layer components {
-    :is(.course-art, .course-swatch) {
+    :is(.course-art, .course-swatch, .school-logo-mark) {
         --deep: #0c214c;
         --bright: #2379f4;
         --highlight: #c1e7ff;

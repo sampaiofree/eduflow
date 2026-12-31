@@ -5,10 +5,11 @@
     $templates = [];
     if ($isSchool) {
         foreach (['front' => 'Frente', 'back' => 'Verso'] as $side => $label) {
-            if ($certificate->{'certificate_template_'.$side.'_path'}) {
+            $artwork = $certificate->{'certificate_template_'.$side.'_path'};
+            if ($artwork) {
                 $templates[$side] = [
                     'label' => $label,
-                    'image' => route('preview.school-certificate.template', [$certificate, $side]),
+                    'image' => route('preview.school-certificate.template', [$certificate, $side, 'v' => hash('sha256', $artwork)]),
                     'test' => route('preview.school-certificate.test', [$certificate, $side]),
                 ];
             }

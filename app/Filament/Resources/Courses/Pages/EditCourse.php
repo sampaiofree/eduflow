@@ -127,7 +127,7 @@ class EditCourse extends EditRecord
                 ->visible(fn (): bool => app(PartnerPlatform::class)->missingSupport($this->record->school) && auth()->user()->can('update', $this->record->school))
                 ->url(fn (): string => SchoolResource::getUrl('edit', ['record' => $this->record->school])),
             Action::make('certificateTemplate')->label('Configurar modelo da escola')->color('warning')
-                ->visible(fn (): bool => ! $this->record->school->partner_since && ! app(CertificateTemplateResolver::class)->configured($this->record->school) && auth()->user()->can('update', $this->record->school))
+                ->visible(fn (): bool => ! app(CertificateTemplateResolver::class)->configured($this->record->school) && auth()->user()->can('update', $this->record->school))
                 ->url(fn (): string => SchoolResource::getUrl('certificate-template', ['record' => $this->record->school])),
             LeadResource::enrollAction($this->record)->visible(fn (): bool => $this->record->isLicensed() && $this->record->status === 'published' && app(LicensingSettings::class)->enabled()),
             Action::make('createManualPlan')->label('Criar plano')->visible(fn (): bool => $this->record->isLicensed() && ! $this->record->plans()->exists())

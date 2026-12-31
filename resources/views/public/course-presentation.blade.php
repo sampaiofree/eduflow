@@ -29,8 +29,12 @@
             </div>
             <div class="grid min-w-0 gap-3 sm:gap-4">
                 <div class="flex min-w-0 items-center gap-2 text-xs font-semibold text-brand-ink sm:text-sm">
-                    <i data-lucide="graduation-cap" class="size-5 shrink-0" aria-hidden="true"></i>
-                    <span>{{ $school->name }}</span>
+                    @if($school->logo_design)
+                        @include('public.school-logo-design')
+                    @else
+                        <i data-lucide="graduation-cap" class="size-5 shrink-0" aria-hidden="true"></i>
+                        <span>{{ $school->name }}</span>
+                    @endif
                 </div>
                 @if($video)
                     <h1 class="text-2xl font-extrabold tracking-tight sm:text-4xl">{{ $course->title }}</h1>

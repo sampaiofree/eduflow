@@ -5,7 +5,6 @@ namespace App\Services;
 use App\Models\School;
 use App\Models\User;
 use Closure;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -119,10 +118,10 @@ class ProfileVerification
             }
         }
 
-        $expires = now()->addMinutes(10);
+        $expires = now()->addMinutes(10)->timestamp;
         $attempts = 0;
         $version = $this->version($user);
-        Cache::put($this->key($user), compact('changes', 'targets', 'digests', 'expires', 'attempts', 'version'), $expires);
+        Cache::put($this->key($user), compact('changes', 'targets', 'digests', 'expires', 'attempts', 'version'), $expires - now()->timestamp);
     }
 
     public function resend(User $user): void
@@ -156,7 +155,7 @@ class ProfileVerification
                     Cache::forget($this->key($user));
                     throw ValidationException::withMessages(['verification' => 'Limite de tentativas atingido. Volte ao perfil e comece de novo.']);
                 }
-                Cache::put($this->key($user), $pending, $pending['expires']);
+                Cache::put($this->key($user), $pending, $pending['expires'] - now()->timestamp);
                 throw ValidationException::withMessages($errors);
             }
 
@@ -186,11 +185,11 @@ class ProfileVerification
         });
     }
 
-    /** @return array{changes: array<string, string>, targets: array<string, string>, digests: array<string, string>, expires: Carbon, attempts: int, version: string} */
+    /** @return array{changes: array<string, string>, targets: array<string, string>, digests: array<string, string>, expires: int, attempts: int, version: string} */
     private function pending(User $user): array
     {
         $pending = Cache::get($this->key($user));
-        if (! $pending || $pending['version'] !== $this->version($user) || $pending['expires']->isPast()) {
+        if (! $pending || $pending['version'] !== $this->version($user) || ! is_int($pending['expires'] ?? null) || $pending['expires'] <= now()->timestamp) {
             throw ValidationException::withMessages(['verification' => 'Esta solicitação expirou. Volte ao perfil e solicite novos códigos.']);
         }
 

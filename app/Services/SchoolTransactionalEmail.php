@@ -154,7 +154,7 @@ class SchoolTransactionalEmail
             'primaryForeground' => $this->colors->foreground($school->primary_color),
             'ctaForeground' => $this->colors->foreground($school->cta_color),
             'brandInk' => $this->colors->onSurface($school->primary_color),
-            'logoUrl' => $school->logo_path ? $this->url($school, 'logo') : null,
+            'logoUrl' => $school->logo_path && ! $school->logo_design ? $this->url($school, 'logo') : null,
             'helpUrl' => isset($content['helpTitle']) && preg_match('/\A[1-9][0-9]{9,14}\z/', $school->supportWhatsapp() ?? '')
                 ? 'https://wa.me/'.$school->supportWhatsapp().'?text='.rawurlencode('Olá! Preciso de ajuda para entrar no meu curso.') : null,
             'footer' => 'Equipe de atendimento',

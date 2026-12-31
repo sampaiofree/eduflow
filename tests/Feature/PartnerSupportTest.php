@@ -70,6 +70,7 @@ test('first import offers an inline shortcut for the public support number witho
 });
 
 test('school settings keep the old number during replacement and revoke previous codes on resend', function (): void {
+    config(['cache.default' => 'database']);
     $messages = supportCodes($this->official, 2);
     $page = Livewire::test(EditSchool::class, ['record' => $this->school->id])
         ->assertSee('WhatsApp confirmado')->set('data.whatsapp', '5521999991111')->call('save')
@@ -82,6 +83,20 @@ test('school settings keep the old number during replacement and revoke previous
         ->assertSee('5521999991111');
     expect($this->school->refresh()->supportWhatsapp())->toBe('5521999991111');
     expect(fn () => app(SupportWhatsappVerification::class)->confirm($this->school, '5521999991111', $messages->sent[1]['code']))->toThrow(ValidationException::class);
+});
+
+test('a wrong support code does not extend the ten minute deadline in the database cache', function (): void {
+    config(['cache.default' => 'database']);
+    $messages = supportCodes($this->official);
+    $verification = app(SupportWhatsappVerification::class);
+    $phone = $verification->send($this->school, '(21) 99999-1111');
+    $code = $messages->sent[0]['code'];
+    $wrong = $code === '000000' ? '000001' : '000000';
+    $this->travel(9)->minutes();
+    expect(fn () => $verification->confirm($this->school, $phone, $wrong))->toThrow(ValidationException::class, 'Código incorreto');
+    $this->travel(1)->minute();
+    expect(fn () => $verification->confirm($this->school, $phone, $code))->toThrow(ValidationException::class, 'expirado');
+    expect($this->school->refresh()->supportWhatsapp())->toBe('5511999991234');
 });
 
 test('unconfirmed contacts cannot release a course or appear in public support links', function (): void {

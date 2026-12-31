@@ -28,7 +28,7 @@ class PartnerSales
             'rows' => 'array',
             'rows.*' => 'array:price,url,certificate_hours,checkout_mode,pix_code',
             'rows.*.certificate_hours' => 'nullable|integer|min:1|max:100000',
-            'rows.*.price' => ['nullable', 'regex:/^\d{1,7}([,.]\d{1,2})?$/'],
+            'rows.*.price' => ['required', 'regex:/\A\d{1,7}([,.]\d{1,2})?\z/'],
             'rows.*.checkout_mode' => ['required', 'string', 'in:'.implode(',', self::CHECKOUT_MODES)],
             'rows.*.url' => ['exclude_unless:rows.*.checkout_mode,external', 'nullable', 'string', 'url:https', 'max:2048', 'not_regex:/^https:\/\/[^\/?#]*@|[\x00-\x20\\\\]/i'],
             'rows.*.pix_code' => ['exclude_unless:rows.*.checkout_mode,pix', 'nullable', 'string'],
@@ -59,13 +59,12 @@ class PartnerSales
             }
             foreach ($plans as $id => $plan) {
                 $row = $rows[$id];
-                if (filled($row['price'] ?? null)) {
-                    $price = (int) round((float) str_replace(',', '.', $row['price']) * 100);
-                    if ($price < 1) {
-                        throw ValidationException::withMessages(["rows.$id.price" => 'Informe um valor maior que zero.']);
-                    }
-                    $plan->price_cents = $price;
+                $parts = explode('.', str_replace(',', '.', $row['price']));
+                $price = (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
+                if ($price < 1) {
+                    throw ValidationException::withMessages(["rows.$id.price" => 'Informe um valor maior que zero.']);
                 }
+                $plan->price_cents = $price;
                 if (array_key_exists('certificate_hours', $row)) {
                     $plan->certificate_hours = filled($row['certificate_hours']) ? (int) $row['certificate_hours'] : null;
                 }

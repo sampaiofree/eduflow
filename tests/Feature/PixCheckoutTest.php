@@ -176,6 +176,11 @@ test('a first partner course accepts Pix with manual support and only a confirme
     $sales->callAction('supportWhatsapp', data: ['whatsapp' => '(11) 99999-1111'])->assertActionMounted('confirmSupportWhatsapp');
     $sales->fillForm(['code' => $code])->callMountedAction()->assertHasNoActionErrors()
         ->assertSet("rows.$pix->id.pix_code", PIX_FIXED_PRICE)
+        ->set("rows.$external->id.price", '99,99')
+        ->set("rows.$pix->id.price", '59,90')->call('publish')->assertHasErrors("rows.$pix->id.pix_code")
+        ->assertSeeText('O valor do Pix é diferente do preço do plano.');
+    expect($pix->fresh()->price_cents)->toBe(4990)->and($external->fresh()->price_cents)->toBe(4990);
+    $sales->set("rows.$pix->id.price", '49,90')
         ->set("rows.$pix->id.pix_code", '000201')->call('publish')->assertHasErrors("rows.$pix->id.pix_code")
         ->set("rows.$pix->id.pix_code", PIX_FIXED_PRICE)->call('publish')->assertHasNoErrors()
         ->assertRedirect(PartnerDashboard::getUrl());
@@ -187,6 +192,7 @@ test('a first partner course accepts Pix with manual support and only a confirme
     expect($draft->refresh()->status)->toBe('published')
         ->and($pix->refresh()->checkout_url)->toBeNull()->and($pix->pix_code)->toBe(PIX_FIXED_PRICE)
         ->and($external->refresh()->checkout_url)->toBe($checkout)->and($external->pix_code)->toBeNull()
+        ->and($external->price_cents)->toBe(9999)->and($pix->price_cents)->toBe(4990)
         ->and($partner->refresh()->whatsapp)->toBe('5511999991111');
     $this->getJson($url)->assertNotFound();
     $this->actingAs($root)->withSession(['school_context_id' => $official->id]);

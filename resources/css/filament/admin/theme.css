@@ -5,6 +5,7 @@
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
 @source '../../../views/public/content-list.blade.php';
+@source '../../../views/public/school-logo-design.blade.php';
 @source '../../../views/public/global-credit-package.blade.php';
 
 @font-face {

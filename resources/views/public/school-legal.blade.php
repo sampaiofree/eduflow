@@ -11,7 +11,13 @@
     <a href="#main-content" class="skip-link">Pular para o conteúdo</a>
     <header class="border-b border-slate-200 bg-white">
         <div class="mx-auto flex max-w-3xl flex-col gap-4 px-5 py-6 sm:flex-row sm:items-center sm:justify-between sm:px-8">
-            <p class="font-bold text-brand-ink">{{ $school->name }}</p>
+            <p class="font-bold text-brand-ink">
+                @if($school->logo_design)
+                    @include('public.school-logo-design')
+                @else
+                    {{ $school->name }}
+                @endif
+            </p>
             <nav aria-label="Informações legais" class="flex flex-wrap gap-4 text-sm font-semibold">
                 <a href="{{ $school->effectiveTermsUrl() }}" @unless($isPrivacy) aria-current="page" @endunless class="underline underline-offset-4">Termos</a>
                 <a href="{{ $school->effectivePrivacyUrl() }}" @if($isPrivacy) aria-current="page" @endif class="underline underline-offset-4">Privacidade</a>

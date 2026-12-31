@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Services\CoursePublishing;
 use App\Services\SchoolLegalDocuments;
 use Dom\HTMLDocument;
+use Filament\Schemas\Components\Section;
 use Livewire\Livewire;
 
 test('public legal pages show the school details and default text without login', function (string $document, string $title, string $excerpt): void {
@@ -104,6 +105,7 @@ test('school administrators see the default documents and can customize or clear
     $this->actingAs($admin);
     setAdminPanel();
     $editor = Livewire::test(EditSchool::class, ['record' => $school->id])
+        ->assertSchemaComponentExists('external-legal-links', checkComponentUsing: fn (Section $section): bool => $section->isCollapsed())
         ->assertFormSet(['terms_text' => SchoolLegalDocuments::TERMS_TEXT, 'privacy_text' => SchoolLegalDocuments::PRIVACY_TEXT]);
 
     $editor->fillForm(['terms_text' => 'Termos personalizados.', 'privacy_text' => 'Privacidade personalizada.'])
@@ -124,12 +126,28 @@ test('new school forms start with editable default documents', function (): void
     setAdminPanel();
 
     Livewire::test(CreateSchool::class)
+        ->assertSchemaComponentExists('external-legal-links', checkComponentUsing: fn (Section $section): bool => $section->isCollapsible() && $section->isCollapsed())
         ->assertFormSet(['terms_text' => SchoolLegalDocuments::TERMS_TEXT, 'privacy_text' => SchoolLegalDocuments::PRIVACY_TEXT])
         ->fillForm(['name' => 'Nova Escola', 'slug' => 'nova-escola', 'terms_text' => 'Termos iniciais editados.'])
         ->call('create')->assertHasNoFormErrors();
 
     $this->assertDatabaseHas('schools', ['slug' => 'nova-escola', 'terms_text' => 'Termos iniciais editados.', 'privacy_text' => SchoolLegalDocuments::PRIVACY_TEXT]);
 });
+
+test('school editors see and preserve existing external legal links', function (string $field): void {
+    fakeSchoolStorage();
+    $url = 'https://example.test/documento';
+    $school = School::factory()->create([$field => $url]);
+    $this->actingAs(User::factory()->hasAttached($school)->create());
+    setAdminPanel();
+
+    Livewire::test(EditSchool::class, ['record' => $school->id])
+        ->assertSchemaComponentExists('external-legal-links', checkComponentUsing: fn (Section $section): bool => ! $section->isCollapsed())
+        ->assertFormSet([$field => $url])
+        ->call('save')->assertHasNoFormErrors();
+
+    $this->assertDatabaseHas('schools', ['id' => $school->id, $field => $url]);
+})->with(['terms_url', 'privacy_url']);
 
 test('school editors reject documents that exceed the supported length', function (string $field): void {
     $school = School::factory()->create();

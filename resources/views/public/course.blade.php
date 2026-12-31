@@ -51,6 +51,11 @@
 @if($presentation)
     @include('public.course-presentation')
 @else
+@if($school->logo_design && ! $memberStudy && ! $item)
+    <div class="page-width py-3 text-brand-ink">
+        @include('public.school-logo-design')
+    </div>
+@endif
 @if($item?->type === 'video' && !$memberStudy)
     <header class="site-header border-b border-slate-200 bg-white">
         <div class="page-width">
@@ -72,7 +77,7 @@
     @if(!$item && !$isOfferTab && !$hasCourseCover)
         <div class="mb-7 flex items-start justify-between gap-3">
             <div class="min-w-0 flex-1">
-                @if($homeVariant === 'minimalista')
+                @if($homeVariant === 'minimalista' && ! $school->logo_design)
                     <div class="mb-2">
                         @include('public.school-brand', [
                             'showLogo' => true,

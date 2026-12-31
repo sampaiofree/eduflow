@@ -35,7 +35,7 @@
                 @elseif($plans->isEmpty())
                     <p class="text-(--admin-muted)">Os planos deste curso usam matrícula manual. Para vender pela página do curso, edite um plano e escolha checkout externo ou Pix.</p>
                 @else
-                    <p class="text-(--admin-muted)">Cole o link de checkout ou o código Pix de cada plano que quer vender. Os planos em branco ficam fora da venda.</p>
+                    <p class="text-(--admin-muted)">Confira o preço de cada plano e cole o link de checkout ou o código Pix. Planos sem link ou código ficam fora da venda.</p>
                     @if($course->status === 'published')
                         <p class="attention">Ao salvar, as alterações dos planos ativos aparecem na página do curso. Limpar o link ou o código retira o plano de venda.</p>
                     @endif
@@ -57,21 +57,10 @@
                             <h3 id="plan-name-{{ $plan->id }}" class="text-base font-semibold">{{ $plan->name }}</h3>
                             @unless($canManageIntegrations)
                                 <span class="text-sm text-(--admin-muted)">
-                                    <strong>{{ $plan->formattedPrice() }}</strong> · {{ $plan->certificate_hours ? 'Certificado de '.$plan->certificate_hours.' h' : 'Sem certificado' }}
+                                    {{ $plan->certificate_hours ? 'Certificado de '.$plan->certificate_hours.' h' : 'Sem certificado' }}
                                 </span>
                             @endunless
                         </div>
-                        @if($canManageIntegrations)
-                            <label>Preço no site (R$)
-                                <input inputmode="decimal" wire:model.blur="rows.{{ $plan->id }}.price">
-                                @error("rows.$plan->id.price")<small>{{ $message }}</small>@enderror
-                            </label>
-                            <label>Horas do certificado
-                                <input type="number" min="1" max="100000" step="1" placeholder="Sem certificado" wire:model.blur="rows.{{ $plan->id }}.certificate_hours">
-                                <small>Deixe em branco para não oferecer certificado. Vale para novas matrículas.</small>
-                                @error("rows.$plan->id.certificate_hours")<small>{{ $message }}</small>@enderror
-                            </label>
-                        @endif
                         <fieldset class="min-w-0 sm:col-span-2">
                             <legend class="sr-only">Forma de pagamento de {{ $plan->name }}</legend>
                             <div class="flex flex-wrap gap-2">
@@ -83,13 +72,20 @@
                                 @endforeach
                             </div>
                         </fieldset>
+                        <div class="min-w-0 space-y-1.5">
+                            <label for="plan-price-{{ $plan->id }}">Preço no site (R$)<span class="sr-only"> de {{ $plan->name }}</span></label>
+                            <input id="plan-price-{{ $plan->id }}" type="text" inputmode="decimal" placeholder="49,90"
+                                wire:model="rows.{{ $plan->id }}.price" required autocomplete="off"
+                                @error("rows.$plan->id.price") aria-invalid="true" aria-describedby="price-error-{{ $plan->id }}" @enderror>
+                            @error("rows.$plan->id.price")<small role="alert" id="price-error-{{ $plan->id }}" class="text-red-700 dark:text-red-300">{{ $message }}</small>@enderror
+                        </div>
                         @if($isPix)
-                            <div wire:key="pix-{{ $plan->id }}" class="min-w-0 space-y-3 sm:col-span-2">
+                            <div wire:key="pix-{{ $plan->id }}" class="min-w-0 space-y-3">
                                 <div class="space-y-1.5">
                                     <label for="pix-code-{{ $plan->id }}">Código Pix Copia e Cola<span class="sr-only"> de {{ $plan->name }}</span></label>
                                     <p id="pix-help-{{ $plan->id }}" class="text-sm text-(--admin-muted)">
-                                        No app do banco da escola, gere um Pix estático reutilizável {{ $canManageIntegrations ? 'com o preço indicado acima' : 'de '.$plan->formattedPrice() }}.
-                                        Se gerar sem valor, o aluno precisará digitá-lo no banco. Cole o código completo aqui. Uma chave Pix ou um link não funcionam.
+                                        Gere um Pix estático reutilizável no banco e cole o código completo. Se mudar o preço, gere um novo Pix com o mesmo valor do plano ou use um código sem valor definido.
+                                        Nesse caso, o aluno digita o valor no banco.
                                     </p>
                                     <textarea id="pix-code-{{ $plan->id }}" wire:model="rows.{{ $plan->id }}.pix_code" rows="3" placeholder="000201…"
                                         autocomplete="off" autocapitalize="off" spellcheck="false"
@@ -110,7 +106,7 @@
                                 @endif
                             </div>
                         @else
-                            <div wire:key="external-{{ $plan->id }}" class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center sm:col-span-2"
+                            <div wire:key="external-{{ $plan->id }}" class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center"
                                 x-data="{
                                     link: $wire.entangle('rows.{{ $plan->id }}.url'),
                                     get destination() {
@@ -128,7 +124,15 @@
                                     Testar<span class="sr-only"> checkout de {{ $plan->name }} em outra aba</span> <x-heroicon-m-arrow-top-right-on-square class="size-4" />
                                 </a>
                                 @error("rows.$plan->id.url")<small role="alert" id="url-error-{{ $plan->id }}" class="col-span-2 mt-1 text-red-700 dark:text-red-300">{{ $message }}</small>@enderror
+                                <small class="col-span-2 mt-1.5 text-(--admin-muted)">O preço do site não altera o valor cobrado no checkout. Confira se os dois valores são iguais.</small>
                             </div>
+                        @endif
+                        @if($canManageIntegrations)
+                            <label class="sm:col-span-2">Horas do certificado
+                                <input type="number" min="1" max="100000" step="1" placeholder="Sem certificado" wire:model.blur="rows.{{ $plan->id }}.certificate_hours">
+                                <small>Deixe em branco para não oferecer certificado. Vale para novas matrículas.</small>
+                                @error("rows.$plan->id.certificate_hours")<small>{{ $message }}</small>@enderror
+                            </label>
                         @endif
                     </div>
                     @if($canManageIntegrations && !$isPix && $plan->checkout_mode === 'external')

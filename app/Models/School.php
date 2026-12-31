@@ -6,6 +6,7 @@ use App\Services\CourseData;
 use App\Services\CourseFiles;
 use App\Services\SchoolIntegrationSettings;
 use App\Services\SchoolLegalDocuments;
+use App\Services\SchoolLogo;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -16,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
-#[Fillable(['name', 'slug', 'logo_path', 'primary_color', 'cta_color', 'whatsapp', 'whatsapp_button_enabled', 'whatsapp_button_pages', 'whatsapp_button_delay', 'whatsapp_button_message', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token', 'faq'])]
+#[Fillable(['name', 'slug', 'logo_path', 'logo_design', 'primary_color', 'cta_color', 'whatsapp', 'whatsapp_button_enabled', 'whatsapp_button_pages', 'whatsapp_button_delay', 'whatsapp_button_message', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token', 'faq'])]
 #[Hidden(['meta_access_token', 'faq', 'certificate_template_front_path', 'certificate_template_back_path', 'certificate_layout_map', 'smtp_password', 'chait_webhook_url', 'chait_messages', 'enrollment_api_token_hash', 'licensing_producer_enabled', 'licensing_payment_secret', 'licensing_payment_account'])]
 class School extends Model
 {
@@ -49,6 +50,7 @@ class School extends Model
             'tracking_notice_enabled' => 'boolean',
             'tracking_requires_consent' => 'boolean',
             'meta_access_token' => 'encrypted',
+            'logo_design' => 'array',
             'faq' => 'array',
             'certificate_layout_map' => 'array',
             'integrations_access' => 'boolean',
@@ -86,9 +88,11 @@ class School extends Model
             }
 
             Validator::make(array_replace($school->getAttributes(), [
+                'logo_design' => $school->logo_design,
                 'faq' => $school->faq,
                 'whatsapp_button_pages' => $school->whatsapp_button_pages,
             ]), [
+                ...SchoolLogo::rules(),
                 'name' => 'required|string|max:255',
                 'slug' => ['required', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', 'max:100', Rule::notIn(config('eduflow.reserved_slugs')), Rule::unique('schools')->ignore($school->id)],
                 'primary_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/', 'cta_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/',

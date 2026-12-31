@@ -71,6 +71,7 @@ test('only the new personal WhatsApp receives its code and a wrong password neve
 });
 
 test('password changes require both current channels and cannot be confirmed with swapped codes', function (): void {
+    config(['cache.default' => 'database']);
     $page = Livewire::test(EditProfile::class)->set('data.password', 'NewPassword123')->set('data.passwordConfirmation', 'NewPassword123')
         ->set('data.currentPassword', 'password')->call('save')->assertHasNoErrors()
         ->assertSet('data.password', null)->assertSet('data.passwordConfirmation', null);

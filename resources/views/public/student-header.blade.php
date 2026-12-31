@@ -1,7 +1,9 @@
 <header @class(['student-header', 'student-header-authenticated' => $authenticated])>
     <div class="mx-auto flex min-h-20 max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-8">
         <div class="student-brand min-w-0 text-lg font-bold">
-            @if($school->logo_path)
+            @if($school->logo_design)
+                @include('public.school-logo-design')
+            @elseif($school->logo_path)
                 <div x-data="{ failed: false }">
                     <img class="h-12 max-w-48 rounded-lg bg-white p-1.5 object-contain object-left" src="{{ route('student.logo', $school->slug) }}" alt="{{ $school->name }}" fetchpriority="high" x-show="!failed" x-on:error="failed = true">
                     <span x-cloak x-show="failed">

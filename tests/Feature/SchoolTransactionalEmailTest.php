@@ -131,6 +131,22 @@ test('school logo and support links never use another school or the current requ
     app(SchoolTransactionalEmail::class)->recovery($connections, $school, 'aluno@example.test', '003829');
 });
 
+test('school email keeps the school name and omits a previous upload when an icon is active', function (): void {
+    $school = School::factory()->make([
+        'name' => 'Escola Horizonte',
+        'logo_path' => 'schools/horizonte/logo.png',
+        'logo_design' => ['palette' => 'blue', 'icon' => 'academic-cap'],
+    ]);
+    $connections = Mockery::mock(SchoolIntegrationConnections::class);
+    $connections->shouldReceive('sendEmail')->once()->withArgs(function (School $sender, string $recipient, string $subject, string $text, string $html): bool {
+        expect($html)->toContain('Escola Horizonte')->not->toContain('/marca-escola');
+
+        return true;
+    });
+
+    app(SchoolTransactionalEmail::class)->recovery($connections, $school, 'aluno@example.test', '003829');
+});
+
 test('recovery skips expired replaced exhausted and foreign challenges and inactive schools', function (string $condition): void {
     $this->freezeTime();
     $school = School::factory()->create();

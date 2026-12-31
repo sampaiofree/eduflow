@@ -13,6 +13,7 @@ use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\Pages\ManageLicensing;
 use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\VideosRelationManager;
+use App\Filament\Resources\Schools\Pages\ManageCertificateTemplate;
 use App\Filament\Resources\Schools\Pages\ManageIntegrations;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Jobs\CopyLicensedCourse;
@@ -174,7 +175,7 @@ test('a school with a course imports the complete official template without spen
         ->and($copy->checkout_url)->toBeNull()
         ->and($copy->status)->toBe('inactive');
     Livewire::test(EditCourse::class, ['record' => $draft->id])->assertOk()
-        ->assertActionHidden('duplicate')->assertActionHidden('certificateTemplate');
+        ->assertActionHidden('duplicate')->assertActionVisible('certificateTemplate');
     $plansUrl = CourseResource::plansUrl($draft);
     $this->get(PartnerSalesPage::getUrl(['course' => $draft->id]))->assertOk()
         ->assertSee('Editar planos')->assertSee($plansUrl)->assertDontSee('Configurar modelo');
@@ -402,10 +403,9 @@ test('the partner sidebar separates school records, catalog imports, finances an
     $response->assertDontSee('Opções avançadas');
     $this->get(CourseResource::getUrl())->assertOk()->assertDontSee('Criar curso licenciado')->assertDontSee('Ver cursos disponíveis');
     $this->get(CourseResource::getUrl('create'))->assertForbidden();
-    $this->get(SchoolResource::getUrl('edit', ['record' => $school]))->assertOk()->assertDontSee('Modelo padrão de certificado')->assertDontSee('Cloudflare R2');
-    foreach (['storage', 'certificate-template'] as $page) {
-        $this->get(SchoolResource::getUrl($page, ['record' => $school]))->assertForbidden();
-    }
+    $this->get(SchoolResource::getUrl('edit', ['record' => $school]))->assertOk()->assertSee('Modelo padrão de certificado')->assertDontSee('Cloudflare R2');
+    $this->get(SchoolResource::getUrl('certificate-template', ['record' => $school]))->assertOk()->assertSee('Salvar modelo');
+    $this->get(SchoolResource::getUrl('storage', ['record' => $school]))->assertForbidden();
 
     $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
     $groups = [];
@@ -420,7 +420,7 @@ test('the partner sidebar separates school records, catalog imports, finances an
         'Minha escola' => ['Meus cursos', 'Alunos e matrículas', 'Certificados emitidos'],
         'Catálogo EduFlow' => ['Importar cursos'],
         'Financeiro' => ['Créditos'],
-        'Configurações da escola' => ['Dados da escola'],
+        'Configurações da escola' => ['Dados da escola', 'Modelo de certificado'],
     ]);
     expect(trim($document->querySelector('.fi-sidebar-nav a[aria-current="page"]')->textContent))->toBe('Importar cursos');
 });
@@ -509,12 +509,17 @@ test('a partner adds support and publishes an imported plan with its checkout li
 
     $codes = partnerCodeDelivery($official, '', 0);
     $sales = Livewire::withQueryParams(['course' => $draft->id])->test(PartnerSalesPage::class)
-        ->assertSeeText('Link do checkout')->assertSeeText($original->formattedPrice())
-        ->assertDontSeeText(['Preço no site', 'Horas do certificado', 'Matrícula automática', 'Conectar plataforma', 'Webhook', 'ID do produto', 'ID da oferta'])
+        ->assertSeeText(['Link do checkout', 'Preço no site (R$)'])->assertSet("rows.$plan->id.price", '49,90')
+        ->assertSee('wire:model="rows.'.$plan->id.'.price"', false)
+        ->assertDontSeeText(['Horas do certificado', 'Matrícula automática', 'Conectar plataforma', 'Webhook', 'ID do produto', 'ID da oferta'])
         ->assertSeeText(['Salvar e publicar', 'Salvar rascunho', '1 crédito por matrícula'])
         ->call('publish')->assertHasErrors('rows')
         ->set("rows.$plan->id.url", 'http://checkout.example.test')->call('publish')->assertHasErrors("rows.$plan->id.url")
         ->set("rows.$plan->id.url", $url)
+        ->set("rows.$plan->id.price", '')->call('publish')->assertHasErrors("rows.$plan->id.price")
+        ->set("rows.$plan->id.price", '0,00')->call('publish')->assertHasErrors("rows.$plan->id.price")
+        ->set("rows.$plan->id.price", '99,999')->call('publish')->assertHasErrors("rows.$plan->id.price")
+        ->set("rows.$plan->id.price", '79,95')
         ->call('publish')->assertHasErrors('whatsapp')->assertSee('Cadastre o WhatsApp de suporte')
         ->callAction('supportWhatsapp', ['whatsapp' => '(11) 99999-1234'])->assertActionMounted('confirmSupportWhatsapp');
     $sales->fillForm(['code' => $codes->whatsapp[0]])->callMountedAction()->assertHasNoActionErrors()
@@ -524,15 +529,19 @@ test('a partner adds support and publishes an imported plan with its checkout li
     expect($draft->refresh()->status)->toBe('published')
         ->and($plan->refresh()->status)->toBe('active')
         ->and($plan->checkout_url)->toBe($url)
-        ->and($plan->price_cents)->toBe($original->price_cents)
+        ->and($plan->price_cents)->toBe(7995)
+        ->and($original->fresh()->price_cents)->toBe(4990)
         ->and($plan->certificate_hours)->toBe(40)
         ->and($plan->paymentOfferMappings()->exists())->toBeFalse()
         ->and($partner->enrollmentWebhooks()->exists())->toBeFalse();
 
     Livewire::withQueryParams(['course' => $draft->id])->test(PartnerSalesPage::class)
         ->assertDontSeeText('Salvar e publicar')->call('publish')->assertHasErrors('reviewed')
+        ->assertSet("rows.$plan->id.price", '79,95')->set("rows.$plan->id.price", '89.5')
         ->call('save')->assertHasNoErrors()->assertSeeText('Confira antes de publicar')
+        ->assertSeeText('R$ 89,50')
         ->assertDontSeeText(['Configure o envio de acesso', 'Envio de acesso configurado']);
+    expect($plan->refresh()->price_cents)->toBe(8950)->and($plan->checkout_url)->toBe($url);
 
     Livewire::test(PartnerDashboard::class)->assertSeeText(['Créditos insuficientes', 'Resgatar créditos'])
         ->set('document', '11111111111')->call('redeem', false)->assertHasErrors('document')
@@ -1425,6 +1434,70 @@ test('a failed publication leaves no partial copy of the official certificate', 
     expect($course->fresh()->status)->toBe('draft');
     expect($school->fresh()->certificate_template_front_path)->toBeNull();
     expect($disk->allFiles())->toBe($files);
+});
+
+test('a partner can customize an inherited certificate and keep it on later imports', function (): void {
+    fakeSchoolStorage(false);
+    [$official] = partnerOfficial();
+    SchoolStorageSetting::factory()->for($official)->create();
+    configureSchoolCertificate($official, true);
+    $school = School::factory()->create();
+    app(SchoolWallet::class)->enroll($school);
+    $offers = Course::factory()->count(2)->for($official)->create()->map(function (Course $course): LicensingOffer {
+        partnerCatalogPlan($course);
+        $offer = app(LicensingOfferWriter::class)->save($course, ['headline' => $course->title, 'selection_mode' => 'all']);
+        app(PartnerCatalog::class)->publish($offer, 'available', true);
+
+        return $offer->refresh();
+    });
+    $this->actingAs(User::factory()->hasAttached($school)->create())->withSession(['school_context_id' => $school->id]);
+    $catalog = app(PartnerCatalog::class);
+    $catalog->add($school->id, $offers[0]->id, $offers[0]->revision, true);
+    $inherited = $school->refresh()->certificate_template_front_path;
+    $map = $school->certificate_layout_map;
+    $map['hours']['align'] = 'right';
+    $art = UploadedFile::fake()->image('personalizado.png', 1200, 840);
+    $bytes = $art->get();
+
+    Livewire::test(ManageCertificateTemplate::class, ['record' => $school->id])
+        ->assertSet('ready', true)
+        ->fillForm(['template_front_path' => null])
+        ->fillForm(['template_front_path' => [$art], 'reviewed_template' => true, 'layout_map' => $map])
+        ->call('save')->assertHasNoFormErrors()->assertNotified('Modelo pronto para uso');
+
+    $custom = $school->refresh()->certificate_template_front_path;
+    expect($custom)->not->toBe($inherited)->toStartWith('schools/'.$school->id.'/');
+    expect(app(CertificateMedia::class)->read($school, $custom, 'templates'))->toBe($bytes);
+    $this->get(route('preview.school-certificate.test', [$school, 'front']))->assertOk();
+    $this->get(route('preview.school-certificate.test', [$official, 'front']))->assertNotFound();
+    $this->get(SchoolResource::getUrl('certificate-template', ['record' => $official]))->assertNotFound();
+    $catalog->add($school->id, $offers[1]->id, $offers[1]->revision, true);
+    expect($school->refresh()->certificate_template_front_path)->toBe($custom);
+    expect($school->certificate_layout_map)->toEqual($map);
+    expect($official->fresh()->certificate_layout_map['hours']['align'])->toBe('center');
+});
+
+test('a partner keeps the current certificate when the replacement exceeds the school quota', function (): void {
+    fakeSchoolStorage(false);
+    [$official] = partnerOfficial();
+    SchoolStorageSetting::factory()->for($official)->create();
+    $platform = app(PartnerPlatform::class);
+    $platform->configure(array_replace($platform->options(), ['quota' => 1]));
+    $school = School::factory()->create();
+    app(SchoolWallet::class)->enroll($school);
+    configureSchoolCertificate($school);
+    $original = $school->certificate_template_front_path;
+    $this->actingAs(User::factory()->hasAttached($school)->create())->withSession(['school_context_id' => $school->id]);
+    $png = UploadedFile::fake()->image('frente.png', 1000, 700)->get();
+    $replacement = UploadedFile::fake()->createWithContent('nova.png', str_pad($png, 1024 * 1024));
+
+    Livewire::test(ManageCertificateTemplate::class, ['record' => $school->id])
+        ->fillForm(['template_front_path' => null])
+        ->fillForm(['template_front_path' => [$replacement], 'reviewed_template' => true])
+        ->call('save')->assertHasFormErrors(['layout_map'])->assertSee('Limite de personalização atingido');
+
+    expect($school->refresh()->certificate_template_front_path)->toBe($original);
+    $this->get(route('preview.school-certificate.test', [$school, 'front']))->assertOk();
 });
 
 test('partner inherits both sides only when the school has no artwork and can edit plan hours independently', function (bool $ownTemplate): void {

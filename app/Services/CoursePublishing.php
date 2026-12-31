@@ -13,7 +13,7 @@ class CoursePublishing
 
     public const string SUPPORT_WARNING = 'Cadastre o WhatsApp de suporte da escola e confirme o código para liberar a página pública. Os alunos precisam dele para receber o acesso e recuperar a senha.';
 
-    private const string PARTNER_TEMPLATE_WARNING = 'O certificado deste curso está indisponível. Entre em contato com a escola responsável antes de publicar.';
+    private const string PARTNER_TEMPLATE_WARNING = 'O modelo de certificado está indisponível. Revise a arte e os campos em Configurações da escola → Modelo de certificado antes de publicar.';
 
     public function assertPublishable(Course $course, bool $publishing = false): void
     {

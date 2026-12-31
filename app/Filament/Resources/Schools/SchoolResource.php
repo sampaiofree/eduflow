@@ -15,8 +15,10 @@ use App\Services\CourseFiles;
 use App\Services\PartnerRegistration;
 use App\Services\SchoolContext;
 use App\Services\SchoolLegalDocuments;
+use App\Services\SchoolLogo;
 use App\Services\SchoolStorage;
 use BackedEnum;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\CheckboxList;
@@ -27,6 +29,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Forms\Components\ViewField;
 use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
@@ -100,7 +103,7 @@ class SchoolResource extends Resource
                 ->isActiveWhen(fn (): bool => $recordPageIsActive('edit'))
                 ->url(static::getUrl('edit', ['record' => $school])),
             NavigationItem::make('Modelo de certificado')
-                ->visible(! $school->partner_since)
+                ->visible(auth()->user()->can('update', $school))
                 ->icon(Heroicon::OutlinedDocumentText)->group(self::SETTINGS_NAVIGATION_GROUP)->sort(4)
                 ->isActiveWhen(fn (): bool => $recordPageIsActive('certificate-template'))
                 ->url(static::getUrl('certificate-template', ['record' => $school])),
@@ -136,15 +139,25 @@ class SchoolResource extends Resource
         return $schema->components([
             TextInput::make('name')->label('Nome')->required()->maxLength(255)->live(onBlur: true)->afterStateUpdated(fn ($state, $set, $operation) => $operation === 'create' ? $set('slug', app(PartnerRegistration::class)->address((string) $state)) : null),
             TextInput::make('slug')->label('Endereço da escola')->helperText(fn (?School $record): string => $record ? 'Use este endereço para seus alunos entrarem na escola. '.route('student.login', $record->slug) : 'Geramos uma sugestão disponível a partir do nome.')->required()->maxLength(100)->unique(ignoreRecord: true)->rules(['regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::notIn(config('eduflow.reserved_slugs'))]),
-            FileUpload::make('logo_path')->label('Logotipo')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
-                ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->preventFilePathTampering()
-                ->getUploadedFileUsing(fn (string $file, ?School $record): ?array => $record?->logo_path === $file
-                    ? app(CourseFiles::class)->previewFile($file, route('preview.school-logo', $record))
-                    : null)
-                ->helperText(fn (?School $record): string => 'Recomendado: 600 × 200 px, em formato horizontal. Prefira PNG com fundo transparente. Aceita JPG, PNG ou WebP de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
-                    .($record && ! $record->partner_since && ! app(SchoolStorage::class)->brand($record->id) ? ' '.SchoolStorage::SETUP_REQUIRED : ''))
-                ->disabled(fn (?School $record): bool => $record && ! app(SchoolStorage::class)->brand($record->id))
-                ->visibleOn('edit'),
+            Section::make('Logotipo')->schema([
+                ViewField::make('logo_design')->label('Criar logotipo')->hiddenLabel()
+                    ->view('filament.resources.schools.logo-editor')
+                    ->rule(fn (): Closure => function (string $attribute, mixed $value, Closure $fail): void {
+                        if (validator(['logo_design' => $value], SchoolLogo::rules())->fails()) {
+                            $fail('Escolha uma cor e um ícone disponíveis para o logotipo.');
+                        }
+                    }),
+                FileUpload::make('logo_path')->label('Imagem da escola')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
+                    ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->preventFilePathTampering()
+                    ->getUploadedFileUsing(fn (string $file, ?School $record): ?array => $record?->logo_path === $file
+                        ? app(CourseFiles::class)->previewFile($file, route('preview.school-logo', $record))
+                        : null)
+                    ->helperText(fn (?School $record): string => 'Recomendado: 600 × 200 px, em formato horizontal. Prefira PNG com fundo transparente. Aceita JPG, PNG ou WebP de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
+                        .($record && ! $record->partner_since && ! app(SchoolStorage::class)->brand($record->id) ? ' '.SchoolStorage::SETUP_REQUIRED : ''))
+                    ->disabled(fn (?School $record): bool => $record && ! app(SchoolStorage::class)->brand($record->id))
+                    ->hiddenJs('!! $get("logo_design")')
+                    ->visibleOn('edit'),
+            ])->columnSpanFull(),
             Section::make('Visual das páginas de venda')
                 ->description('O azul destaca a escola e o verde identifica as ações de cadastro e matrícula. Ao salvar, a paleta vale para todos os cursos da escola.')
                 ->schema([
@@ -196,20 +209,26 @@ class SchoolResource extends Resource
                 ->trim()
                 ->columnSpanFull()
                 ->visibleOn('edit'),
-            TextInput::make('terms_url')->label('Link dos termos')->rules(['nullable', 'url:https'])
-                ->helperText('Deixe em branco para usar a página de termos da própria escola.'),
-            TextInput::make('privacy_url')->label('Link de privacidade')->rules(['nullable', 'url:https'])
-                ->helperText('Deixe em branco para usar a página de privacidade da própria escola.'),
             Textarea::make('terms_text')->label('Texto dos termos')
                 ->default(SchoolLegalDocuments::TERMS_TEXT)
                 ->formatStateUsing(fn (?string $state): string => filled($state) ? $state : SchoolLegalDocuments::TERMS_TEXT)
-                ->helperText('Personalize o texto da página própria. Em branco, usa o modelo padrão. O link externo tem prioridade quando preenchido.')
+                ->helperText('Personalize os termos ou deixe em branco para usar o modelo padrão.')
                 ->rules(['nullable', 'string'])->maxLength(10000)->rows(12)->trim()->columnSpanFull(),
             Textarea::make('privacy_text')->label('Texto da política de privacidade')
                 ->default(SchoolLegalDocuments::PRIVACY_TEXT)
                 ->formatStateUsing(fn (?string $state): string => filled($state) ? $state : SchoolLegalDocuments::PRIVACY_TEXT)
-                ->helperText('Personalize o texto da página própria. Em branco, usa o modelo padrão. O link externo tem prioridade quando preenchido.')
+                ->helperText('Personalize a política de privacidade ou deixe em branco para usar o modelo padrão.')
                 ->rules(['nullable', 'string'])->maxLength(10000)->rows(12)->trim()->columnSpanFull(),
+            Section::make('Links externos de termos e privacidade')
+                ->key('external-legal-links')
+                ->collapsible()
+                ->collapsed(fn (Get $get): bool => blank($get('terms_url')) && blank($get('privacy_url')))
+                ->schema([
+                    TextInput::make('terms_url')->label('Link dos termos')->rules(['nullable', 'url:https'])
+                        ->helperText('Se preenchido, este link tem prioridade sobre o texto dos termos.'),
+                    TextInput::make('privacy_url')->label('Link de privacidade')->rules(['nullable', 'url:https'])
+                        ->helperText('Se preenchido, este link tem prioridade sobre o texto da política de privacidade.'),
+                ])->columns(2)->columnSpanFull(),
             Toggle::make('tracking_notice_enabled')->label('Exibir aviso de rastreamento')->default(false),
             Toggle::make('tracking_requires_consent')->label('Aguardar aceite para rastrear')->default(false)
                 ->helperText('Quando ativado, o aviso permite aceitar ou recusar.'),

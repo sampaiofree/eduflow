@@ -70,7 +70,6 @@ class EditSchool extends EditRecord
                     Notification::make()->title('Permissão de produtora atualizada')->success()->send();
                 }),
             Action::make('certificateTemplate')->label('Modelo padrão de certificado')
-                ->visible(fn (): bool => ! $this->getRecord()->partner_since)
                 ->url(fn (): string => SchoolResource::getUrl('certificate-template', ['record' => $this->getRecord()])),
             Action::make('faqInstructions')->label('Baixar instruções do FAQ')->action(function () {
                 return response()->streamDownload(function (): void {
@@ -107,7 +106,9 @@ class EditSchool extends EditRecord
                 }
             }
 
-            if (($data['logo_path'] ?? null) instanceof UploadedFile) {
+            if (filled($data['logo_design'] ?? null)) {
+                unset($data['logo_path']);
+            } elseif (($data['logo_path'] ?? null) instanceof UploadedFile) {
                 $data['logo_path'] = $school->partner_since ? $optimize($data['logo_path'], 'brand')['path'] : $store($data['logo_path'], 'brand');
             }
 

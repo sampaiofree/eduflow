@@ -49,7 +49,7 @@ class ManageCertificateTemplate extends Page
 
     private function loadConfiguration(): void
     {
-        Gate::authorize('manageSchoolAssets', $this->getRecord());
+        Gate::authorize('update', $this->getRecord());
         $this->record = $this->getRecord()->fresh();
         $template = app(CertificateTemplateResolver::class)->school($this->getRecord());
         $this->revision = $template->revision();
@@ -66,7 +66,9 @@ class ManageCertificateTemplate extends Page
     {
         return $schema->statePath('data')->components([
             Section::make('Arte e campos compartilhados')
-                ->description('Obrigatório para publicar cursos. Este modelo vale para todas as novas emissões da escola. Os certificados já emitidos permanecem inalterados.')
+                ->description($this->getRecord()->partner_since
+                    ? 'Personalize o modelo da sua escola. As alterações valem para as próximas emissões de todos os seus cursos. Novas importações preservam sua personalização.'
+                    : 'Obrigatório para publicar cursos. Este modelo vale para todas as novas emissões da escola. Os certificados já emitidos permanecem inalterados.')
                 ->schema([
                     $this->upload('front', 'Arte da frente'),
                     $this->upload('back', 'Arte do verso (opcional)'),
@@ -91,14 +93,14 @@ class ManageCertificateTemplate extends Page
 
     public function save(): void
     {
-        Gate::authorize('manageSchoolAssets', $this->getRecord());
+        Gate::authorize('update', $this->getRecord());
         try {
             app(SchoolCertificateTemplateSettings::class)->save($this->getRecord(), $this->form->getState(), $this->revision);
             $this->loadConfiguration();
             Notification::make()->title($this->ready ? 'Modelo pronto para uso' : 'Configuração salva — modelo incompleto')->success()->send();
         } catch (ValidationException $exception) {
             foreach ($exception->errors() as $field => $messages) {
-                $this->addError('data.'.$field, $messages[0]);
+                $this->addError('data.'.($field === 'file' ? 'layout_map' : $field), $messages[0]);
             }
         }
     }

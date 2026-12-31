@@ -36,7 +36,7 @@ class SupportWhatsappVerification
             $expires = now()->addMinutes(10);
             Cache::put($key, [
                 'phone' => $phone, 'previous' => $school->whatsapp, 'digest' => $this->digest($key, $phone, $code),
-                'attempts' => 0, 'expires' => $expires,
+                'attempts' => 0, 'expires' => $expires->timestamp,
             ], $expires);
         });
 
@@ -47,7 +47,7 @@ class SupportWhatsappVerification
     {
         $this->locked($school, function (string $key) use ($school, $phone, $code): void {
             $pending = Cache::get($key);
-            if (! $pending || $pending['phone'] !== $phone || $pending['expires']->isPast()) {
+            if (! $pending || $pending['phone'] !== $phone || ! is_int($pending['expires'] ?? null) || $pending['expires'] <= now()->timestamp) {
                 throw ValidationException::withMessages(['code' => 'Código inválido ou expirado. Solicite outro código.']);
             }
             if (! hash_equals($pending['digest'], $this->digest($key, $phone, $code))) {
@@ -55,7 +55,7 @@ class SupportWhatsappVerification
                     Cache::forget($key);
                     throw ValidationException::withMessages(['code' => 'Limite de tentativas atingido. Solicite outro código.']);
                 }
-                Cache::put($key, $pending, $pending['expires']);
+                Cache::put($key, $pending, $pending['expires'] - now()->timestamp);
                 throw ValidationException::withMessages(['code' => 'Código incorreto. Confira os seis dígitos.']);
             }
 
