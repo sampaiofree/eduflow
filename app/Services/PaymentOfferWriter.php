@@ -69,6 +69,9 @@ class PaymentOfferWriter
             if (! $plan) {
                 throw ValidationException::withMessages(['plan_id' => 'Selecione um plano ativo de um curso publicado desta escola.']);
             }
+            if ($plan->checkout_mode === 'pix') {
+                throw ValidationException::withMessages(['plan_id' => 'Planos com Pix manual não aceitam vínculos de matrícula automática.']);
+            }
             $used = Enrollment::where('school_id', $school->id)->where('external_product_id', $data['external_product_id'])->where('external_offer_id', $data['external_offer_id'])->where('plan_id', '!=', $plan->id)->exists();
             $changesUsed = $mapping->exists && ($mapping->external_product_id !== $data['external_product_id'] || $mapping->external_offer_id !== $data['external_offer_id'] || $mapping->plan_id !== $plan->id)
                 && Enrollment::where('school_id', $school->id)->where('external_product_id', $mapping->external_product_id)->where('external_offer_id', $mapping->external_offer_id)->exists();
@@ -110,7 +113,6 @@ class PaymentOfferWriter
 
     private function authorize(School $school): void
     {
-        Gate::authorize('update', $school);
-        abort_unless(app(SchoolContext::class)->requireCurrent()->id === $school->id && $school->status === 'active', 403);
+        abort_unless(Gate::allows('manageIntegrations', $school), 403);
     }
 }

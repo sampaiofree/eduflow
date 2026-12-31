@@ -118,6 +118,7 @@ test('only eligible partners can follow a ready checkout and never manage global
     [$school, $offer, $hook] = globalSalesCatalog();
     Livewire::test(GlobalCreditSales::class)->set('plan', globalSalesPlan())->call('save')->assertHasNoErrors();
     $partner = School::factory()->create(['partner_since' => now()]);
+    Course::factory()->for($partner)->create();
     $buyer = User::factory()->hasAttached($partner)->create();
     $this->actingAs($buyer)->withSession(['school_context_id' => $partner->id]);
     $this->get(GlobalCreditSales::getUrl())->assertForbidden();
@@ -167,6 +168,13 @@ test('an original price survives draft preview and publication without changing 
     $this->get(route('global-credits.show'))->assertOk()->assertSeeText('Mais popular')
         ->assertSeeText('50% de desconto')->assertSeeText('Você economiza R$ 119,90')->assertSeeText('R$ 7,99 por crédito')
         ->assertSeeText('15 créditos no total');
+    $partner = School::factory()->create(['partner_since' => now()]);
+    Course::factory()->for($partner)->create();
+    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+    $this->get(PartnerCredits::getUrl())->assertOk()->assertSee('credit-package')->assertSeeText('Mais popular')
+        ->assertSeeText('50% de desconto')->assertSeeText('Você economiza R$ 119,90')->assertSeeText('R$ 7,99 por crédito')
+        ->assertSeeText('15 créditos no total')->assertSeeText('Validade de 90 dias')->assertSeeText('Pagamento único')
+        ->assertSeeText('Comprar 12 créditos')->assertSee($plan['checkout_url']);
     $this->assertDatabaseHas('licensing_packages', ['original_price_cents' => 23980, 'price_cents' => 11990, 'checkout_url' => $plan['checkout_url']]);
 });
 
@@ -229,6 +237,7 @@ test('a package created in the admin delivers a single activation by official em
     $total = 12 + $bonus;
     Livewire::test(GlobalCreditSales::class)->set('plan', globalSalesPlan() + ['bonus_credits' => $bonus])->call('save')->assertHasNoErrors();
     $partner = School::factory()->create(['partner_since' => now()]);
+    Course::factory()->for($partner)->create();
     $buyer = User::factory()->hasAttached($partner)->create();
     auth()->logout();
     Http::preventStrayRequests();
@@ -342,11 +351,12 @@ test('registration from the public sales page returns the verified owner to the 
     app()->instance(SchoolIntegrationConnections::class, $connections);
     $start = route('partner.create', ['origem' => 'creditos']);
     $this->get(route('global-credits.show'))->assertOk()->assertSee($start);
-    $this->get($start)->assertOk();
+    $this->get($start)->assertOk()->assertSeeText('Você voltará aos pacotes de créditos');
     $this->post(route('partner.store'), ['name' => 'Lia', 'school_name' => 'Escola Horizonte', 'email' => 'owner@example.test', 'password' => 'MinhaEscola123', 'whatsapp' => '11999991234'])
         ->assertRedirectToRoute('partner.check');
     Http::assertNothingSent();
     $this->post(route('partner.verify'), ['code' => $emailCode])->assertRedirectToRoute('partner.check')->assertSessionHasNoErrors();
+    $this->get(route('partner.check'))->assertOk()->assertSeeText('Confirmar e ver pacotes')->assertSee($start);
     Http::assertSentCount(1);
     $payload = Http::recorded()->sole()[0]->data();
     expect($payload)->toMatchArray(['event' => 'school.registration_code', 'whatsapp' => '5511999991234']);

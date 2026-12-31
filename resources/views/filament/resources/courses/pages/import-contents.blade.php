@@ -48,7 +48,7 @@
                         <select wire:model.live="source" class="mt-2 block w-full rounded-lg border-gray-300 bg-white text-gray-950 dark:bg-gray-900 dark:text-white"><option value="text">Lista de títulos premium</option></select>
                     </label>
                 @endif
-                @if($type === 'pdf' && !$storageReady)
+                @if($type === 'pdf' && !$storageReady && !$this->getRecord()->school->partner_since)
                     <p class="text-sm">{{ \App\Services\SchoolStorage::SETUP_REQUIRED }}</p>
                 @endif
                 @error('storage')<p role="alert" class="text-sm text-red-600">{{ $message }}</p>@enderror

@@ -121,11 +121,24 @@
         @endif
         @if(!$school)
             <label>Buscar escola<input wire:model.live.debounce.350ms="search" type="search" placeholder="Digite o nome da escola"></label>
-            <div class="grid gap-2 sm:grid-cols-2">
+            <p class="text-sm text-(--admin-muted)">O acesso às integrações permite configurar e-mail, WhatsApp e webhooks de matrícula.</p>
+            <div class="divide-y divide-(--admin-border)">
                 @forelse($schools as $item)
-                    <a class="secondary justify-between! text-left!" wire:key="school-{{ $item->id }}" href="{{ $this::getUrl(['section' => 'schools', 'school' => $item->id]) }}">
-                        {{ $item->name }} <x-heroicon-o-chevron-right class="size-4 shrink-0"/>
-                    </a>
+                    <div wire:key="school-{{ $item->id }}" class="flex min-w-0 flex-wrap items-center gap-3 py-3">
+                        <a class="min-w-0 basis-full justify-start! sm:flex-1" href="{{ $this::getUrl(['section' => 'schools', 'school' => $item->id]) }}">
+                            {{ $item->name }} <x-heroicon-o-chevron-right class="size-4 shrink-0"/>
+                        </a>
+                        <x-filament::badge :color="$item->integrations_access ? 'success' : 'gray'">
+                            {{ $item->integrations_access ? 'Liberadas' : 'Bloqueadas' }}
+                        </x-filament::badge>
+                        <button type="button" class="secondary" wire:loading.attr="disabled"
+                            aria-label="{{ $item->integrations_access ? 'Revogar integrações de' : 'Liberar integrações para' }} {{ $item->name }}"
+                            wire:click="setIntegrationAccess({{ $item->id }}, {{ $item->integrations_access ? 'false' : 'true' }})"
+                            wire:confirm="{{ $item->integrations_access ? 'Revogar o acesso às integrações de' : 'Liberar as integrações para' }} {{ $item->name }}?">
+                            {{ $item->integrations_access ? 'Revogar integrações' : 'Liberar integrações' }}
+                        </button>
+                        {{ ($this->deleteSchoolAction)(['id' => $item->id])->iconButton()->tooltip('Excluir '.$item->name) }}
+                    </div>
                 @empty
                     <p class="text-sm text-(--admin-muted)">{{ $search ? 'Nenhuma escola encontrada. Tente outro nome.' : 'Ainda não há escolas parceiras ativas.' }}</p>
                 @endforelse
@@ -174,6 +187,9 @@
                     @endif
                 </details>
             @endif
+            <div class="flex justify-end border-t border-(--admin-border) pt-4">
+                {{ ($this->deleteSchoolAction)(['id' => $school->id])->outlined() }}
+            </div>
         @endif
     </section>
     @elseif($section === 'courses')

@@ -75,7 +75,9 @@ class PublicTrackingController extends Controller
             'certificate_click', 'certificate_content_view' => ($presentation ? $offers : true) && $record->plans()->where('school_id', $record->school_id)
                 ->where('status', 'active')->where('certificate_hours', '>', 0)->whereKey($subject)
                 ->whereIn('id', app(LicensedCourseComposition::class)->eligiblePlanIds($record))->exists(),
-            'checkout_click' => $record->plans()->where('status', 'active')->whereNotNull('checkout_url')->whereKey($subject)->exists(),
+            'checkout_click' => $record->plans()->where('status', 'active')->whereKey($subject)
+                ->where(fn ($query) => $query->whereNotNull('checkout_url')
+                    ->orWhere(fn ($pix) => $pix->where('checkout_mode', 'pix')->whereNotNull('pix_code')))->exists(),
             'plans_view' => $record->plans()->where('status', 'active')->exists(),
             'registration_open' => $record->acceptsRegistration() && ! $registered,
             'presentation_view' => $presentation,
@@ -93,7 +95,7 @@ class PublicTrackingController extends Controller
         $record = $access->resolve($school, $course);
         $offer = $record->plans()->where('status', 'active')->whereKey($plan)->firstOrFail();
         abort_unless(app(LicenseBalance::class)->admitsNewEnrollments($record) && app(LicensedCourseComposition::class)->planEligible($offer, true), 404, 'Novas matrículas temporariamente indisponíveis.');
-        if ($offer->checkout_mode === 'manual') {
+        if ($offer->checkout_mode !== 'external') {
             return redirect()->route('public.course', ['school' => $school, 'course' => $course, 'tab' => 'planos']);
         }
         $destination = $offer->checkout_url;

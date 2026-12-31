@@ -22,12 +22,28 @@
                 <h1 class="text-3xl font-extrabold tracking-tight">{{ $screen === 'login' ? 'Acesse sua conta' : $title }}</h1>
                 <p class="text-slate-600">{{ [
                     'login' => 'Entre com seu e-mail ou WhatsApp e sua senha.',
-                    'recover' => 'Informe seu e-mail ou WhatsApp cadastrado para solicitar um código.',
+                    'recover' => $usesSupport ? 'Para criar ou recuperar sua senha, peça um código ao suporte da escola pelo WhatsApp.' : 'Informe seu e-mail ou WhatsApp cadastrado para solicitar um código.',
                     'reset' => 'Informe o código recebido e escolha sua nova senha.',
                     'change' => ($initialPassword ?? false) ? 'Escolha uma senha pessoal para continuar.' : 'Confirme sua senha atual e escolha uma nova senha.',
                 ][$screen] }}</p>
             </header>
             <div class="grid gap-5">
+                @if($usesSupport && in_array($screen, ['login', 'recover'], true))
+                    <div class="grid gap-3 rounded-xl bg-brand/7 p-4 text-sm text-brand-ink">
+                        @if($screen === 'login')
+                            <p><strong>Primeiro acesso ou esqueceu a senha?</strong> Fale com o suporte da escola pelo WhatsApp. O acesso não é enviado automaticamente.</p>
+                        @endif
+                        @if($school->supportWhatsapp())
+                            <a class="student-primary w-full" href="https://wa.me/{{ $school->supportWhatsapp() }}?text={{ rawurlencode('Olá! Preciso de ajuda para acessar minha conta na escola '.$school->name.'.') }}" target="_blank" rel="noopener noreferrer">
+                                <i data-lucide="message-circle" class="size-5"></i>Falar com o suporte pelo WhatsApp
+                            </a>
+                        @else
+                            <p>A escola ainda não informou um número de suporte. Entre em contato com o responsável pela matrícula.</p>
+                        @endif
+                        <a class="text-center font-semibold underline underline-offset-4" href="{{ route('student.reset', $school->slug) }}">Já tenho um código</a>
+                    </div>
+                @endif
+                @unless($usesSupport && $screen === 'recover')
                 <form method="POST" action="{{ route('student.'.$screen, $school->slug) }}" class="space-y-4" x-data="{ sending: false }" x-on:submit="if (sending) { $event.preventDefault() } else { sending = true }" x-on:pageshow.window="sending = false">
                     @csrf
                     @if(in_array($screen, ['login', 'recover', 'reset'], true))
@@ -86,7 +102,8 @@
                         <span x-show="!sending">{{ ['login' => 'Entrar', 'recover' => 'Enviar código', 'reset' => 'Redefinir senha', 'change' => ($initialPassword ?? false) ? 'Cadastrar senha e acessar' : 'Salvar nova senha'][$screen] }}</span><span x-cloak x-show="sending">Aguarde…</span>
                     </button>
                 </form>
-                @if($screen === 'login')
+                @endunless
+                @if($screen === 'login' && !$usesSupport)
                     <a class="min-h-11 content-center text-center text-sm font-semibold text-brand-ink underline underline-offset-4" href="{{ route('student.recover', $school->slug) }}">Esqueci minha senha</a>
                 @elseif($screen === 'reset')
                     <a class="min-h-11 content-center text-center text-sm font-semibold text-brand-ink underline underline-offset-4" href="{{ route('student.recover', $school->slug) }}">Solicitar outro código</a>

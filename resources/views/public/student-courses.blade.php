@@ -18,7 +18,7 @@
             @if($courses->isEmpty())
                 <div class="student-panel grid gap-2">
                     <p class="font-semibold">Você ainda não tem cursos disponíveis nesta escola.</p>
-                    @if($school->whatsapp)
+                    @if($school->supportWhatsapp())
                         <p class="text-sm text-slate-600">Se precisar de orientação sobre sua matrícula, use Ajuda no cabeçalho.</p>
                     @endif
                 </div>

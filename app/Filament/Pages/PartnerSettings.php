@@ -9,13 +9,19 @@ use App\Models\School;
 use App\Services\PartnerCatalog;
 use App\Services\PartnerPlatform;
 use App\Services\PartnerRegistration;
+use App\Services\PartnerSchoolDeletion;
 use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
 use App\Services\SchoolWallet;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -58,6 +64,13 @@ class PartnerSettings extends Page
 
     #[Locked]
     public string $command;
+
+    /** @var array{id: int, name: string, slug: string, administrators: list<int>}|null */
+    #[Locked]
+    public ?array $deletion = null;
+
+    #[Locked]
+    public ?string $deletionCode = null;
 
     public static function shouldRegisterNavigation(): bool
     {
@@ -128,6 +141,72 @@ class PartnerSettings extends Page
     {
         app(SchoolWallet::class)->enroll(School::findOrFail($this->selected));
         $this->choose($this->selected);
+    }
+
+    public function setIntegrationAccess(int $schoolId, bool $enabled): void
+    {
+        abort_unless(static::canAccess() && $this->section === 'schools', 403);
+        $school = DB::transaction(function () use ($schoolId, $enabled): School {
+            $school = School::lockForUpdate()->findOrFail($schoolId);
+            Gate::authorize('grantIntegrationAccess', $school);
+            $school->forceFill(['integrations_access' => $enabled])->save();
+
+            return $school;
+        });
+
+        Log::info('Acesso às integrações atualizado', ['school_id' => $school->id, 'user_id' => auth()->id(), 'enabled' => $enabled]);
+        Notification::make()->title($enabled ? 'Integrações liberadas' : 'Acesso às integrações revogado')->body($school->name)->success()->send();
+    }
+
+    public function deleteSchoolAction(): Action
+    {
+        return Action::make('deleteSchool')->label('Excluir escola')->color('danger')->icon('heroicon-o-trash')
+            ->visible(fn (): bool => $this->section === 'schools' && static::canAccess())
+            ->requiresConfirmation()->modalWidth('md')
+            ->fillForm(function (array $arguments): array {
+                $school = School::findOrFail((int) ($arguments['id'] ?? 0));
+                $this->deletion = app(PartnerSchoolDeletion::class)->preview($school);
+                $this->deletionCode = (string) random_int(100000, 999999);
+
+                return ['code' => ''];
+            })
+            ->modalHeading(fn (): string => 'Excluir '.($this->deletion['name'] ?? 'escola').'?')
+            ->modalDescription(function (): string {
+                $count = count($this->deletion['administrators'] ?? []);
+                $accounts = match ($count) {
+                    0 => 'Nenhuma conta administrativa será apagada.',
+                    1 => 'Também será apagada 1 conta administrativa exclusiva desta escola.',
+                    default => "Também serão apagadas $count contas administrativas exclusivas desta escola.",
+                };
+                $slug = $this->deletion['slug'] ?? '';
+
+                return "Esta ação é irreversível. Você vai apagar a escola /$slug, seus cursos, alunos, matrículas, certificados e créditos. $accounts Superadministradores e contas compartilhadas serão preservados.";
+            })
+            ->schema([
+                TextInput::make('code')->label(fn (): string => "Digite o código {$this->deletionCode} para confirmar")
+                    ->autocomplete('off')->inputMode('numeric')->required()->length(6)
+                    ->rule(fn (): string => 'in:'.$this->deletionCode)
+                    ->validationMessages(['in' => 'O código não confere. Digite o número exibido acima.']),
+            ])
+            ->modalSubmitActionLabel('Excluir definitivamente')->modalCancelActionLabel('Cancelar')
+            ->action(function (array $data, array $arguments, Action $action): void {
+                abort_unless(static::canAccess() && $this->section === 'schools' && $this->deletion
+                    && $this->deletion['id'] === (int) ($arguments['id'] ?? 0)
+                    && $this->deletionCode !== null && $data['code'] === $this->deletionCode, 403);
+                try {
+                    app(PartnerSchoolDeletion::class)->delete($this->deletion);
+                } catch (ValidationException $exception) {
+                    Notification::make()->title('Não foi possível excluir')->body($exception->validator->errors()->first())->danger()->send();
+                    $action->halt();
+                } catch (QueryException $exception) {
+                    report($exception);
+                    Notification::make()->title('Não foi possível excluir a escola')->body('Confira os vínculos existentes antes de tentar novamente.')->danger()->send();
+                    $action->halt();
+                }
+                $this->reset('deletion', 'deletionCode', 'selected');
+                Notification::make()->title('Escola excluída definitivamente')->success()->send();
+                $this->redirect(static::getUrl(['section' => 'schools']));
+            });
     }
 
     public function adjust(): void

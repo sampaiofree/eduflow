@@ -165,7 +165,7 @@ class CourseResource extends Resource
                         : null)
                     ->helperText(fn (?Course $record): string => 'Recomendado: 960 × 540 px (16:9), em formato horizontal. Aceita JPG, PNG ou WebP estático de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
                         .($record && ! app(SchoolStorage::class)->brand($record->school_id)
-                            ? ' '.SchoolStorage::SETUP_REQUIRED
+                            ? ($record->school->partner_since ? ' O envio de capas está indisponível no momento.' : ' '.SchoolStorage::SETUP_REQUIRED)
                             : ' Clique em Salvar alterações para aplicar a capa. A imagem aparece inteira na variante comercial. Se quiser exibir a logo da escola no banner, inclua-a na própria arte.'))
                     ->disabled(fn (?Course $record): bool => $record && ! app(SchoolStorage::class)->brand($record->school_id))
                     ->visible(fn (string $operation): bool => $operation === 'edit' && config('eduflow.course_cover_upload')),

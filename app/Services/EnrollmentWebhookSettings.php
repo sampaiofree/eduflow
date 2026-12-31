@@ -17,8 +17,7 @@ class EnrollmentWebhookSettings
 {
     public function authorize(School $school): void
     {
-        Gate::authorize('update', $school);
-        abort_unless(app(SchoolContext::class)->requireCurrent()->id === $school->id && $school->status === 'active', 403);
+        abort_unless(Gate::allows('manageIntegrations', $school), 403);
     }
 
     public function create(School $school, string $name): EnrollmentWebhook

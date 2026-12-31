@@ -11,8 +11,13 @@ use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Courses\Pages\CreateCourse;
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\Pages\ManageLicensing;
+use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\VideosRelationManager;
+use App\Filament\Resources\Schools\Pages\ManageIntegrations;
+use App\Filament\Resources\Schools\SchoolResource;
 use App\Jobs\CopyLicensedCourse;
+use App\Jobs\PrepareCatalogPages;
+use App\Jobs\SendEnrollmentNotice;
 use App\Jobs\SendLicensingClaim;
 use App\Models\Content;
 use App\Models\ContentPage;
@@ -30,6 +35,7 @@ use App\Models\School;
 use App\Models\SchoolLicense;
 use App\Models\SchoolStorageSetting;
 use App\Models\User;
+use App\Services\CatalogMaterials;
 use App\Services\CertificateMedia;
 use App\Services\CourseDuplication;
 use App\Services\CourseFiles;
@@ -51,7 +57,9 @@ use App\Services\SchoolWallet;
 use Dom\HTMLDocument;
 use Filament\Actions\CreateAction;
 use Illuminate\Filesystem\AwsS3V3Adapter;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -80,6 +88,13 @@ function partnerOfficial(): array
     return [$official, $root];
 }
 
+function partnerCatalogPlan(Course $course, ?Content $content = null): void
+{
+    $content ??= Content::factory()->for($course)->freeVideo()->create(['access_level' => 'paid']);
+    $plan = Plan::factory()->for($course)->active()->create();
+    $plan->contents()->attach($content, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+}
+
 function partnerCodeDelivery(School $official, string $recipient, int $emails = 1, int $messages = 1): stdClass
 {
     $codes = (object) ['email' => [], 'whatsapp' => []];
@@ -104,7 +119,7 @@ function partnerCodeDelivery(School $official, string $recipient, int $emails = 
     return $codes;
 }
 
-test('a new school can import just the lessons of an official template without spending its welcome credits', function (): void {
+test('a school with a course imports the complete official template without spending its welcome credits', function (): void {
     [$official] = partnerOfficial();
     config(['eduflow.licensing.sales_enabled' => true]);
     Livewire::test(CreateCourse::class)->fillForm(['title' => 'Gestão de projetos', 'slug' => 'gestao-de-projetos'])
@@ -140,21 +155,29 @@ test('a new school can import just the lessons of an official template without s
     $this->post(route('partner.verify'), ['code' => $codes->email[0]])->assertRedirectToRoute('partner.check');
     $this->post(route('partner.verify'), ['code' => $codes->whatsapp[0]])->assertRedirect(PartnerCatalogPage::getUrl());
     $partner = auth()->user()->schools()->sole();
+    $existing = Course::factory()->for($partner)->create();
     expect(app(SchoolWallet::class)->balance($partner->id))->toBe(0);
     Livewire::test(PartnerCredits::class)->set('document', '52998224725')->call('redeem', false)->assertHasNoErrors();
 
     Livewire::test(PartnerCatalogPage::class)->assertSee($course->title)
-        ->set('selection', [$offer->id])->call('reviewSelection')->assertSet("formats.$offer->id", 'template')
-        ->set("formats.$offer->id", 'content')->call('backToCatalog')->assertSet('selection', [$offer->id])
-        ->call('reviewSelection')->assertSet("formats.$offer->id", 'content')->call('add')->assertHasNoErrors();
+        ->set('selection', [$offer->id])->call('reviewSelection')->assertSee('Curso completo')
+        ->assertDontSee('Somente conteúdo')->assertDontSee('Opções avançadas')
+        ->call('backToCatalog')->assertSet('selection', [$offer->id])
+        ->assertSeeText('Adicionar à escola')->call('add')->assertHasNoErrors();
 
-    $draft = $partner->courses()->sole();
+    $draft = $partner->courses()->whereKeyNot($existing)->sole();
     expect($draft->status)->toBe('draft');
     expect($draft->contents()->sole()->title)->toBe('Planejamento');
-    expect($draft->plans()->count())->toBe(0);
+    $copy = $draft->plans()->sole();
+    expect($copy->name)->toBe($plan->name)
+        ->and($copy->price_cents)->toBe($plan->price_cents)
+        ->and($copy->checkout_url)->toBeNull()
+        ->and($copy->status)->toBe('inactive');
+    Livewire::test(EditCourse::class, ['record' => $draft->id])->assertOk()
+        ->assertActionHidden('duplicate')->assertActionHidden('certificateTemplate');
     $plansUrl = CourseResource::plansUrl($draft);
     $this->get(PartnerSalesPage::getUrl(['course' => $draft->id]))->assertOk()
-        ->assertSee('Criar primeiro plano')->assertSee($plansUrl)->assertDontSee('Adicione seus links de pagamento');
+        ->assertSee('Editar planos')->assertSee($plansUrl)->assertDontSee('Configurar modelo');
     $this->get($plansUrl)->assertOk()->assertSee('Planos');
     expect(app(SchoolWallet::class)->balance($partner->id))->toBe(10);
     $this->assertDatabaseCount('licensing_orders', 0);
@@ -172,6 +195,7 @@ test('local signup can open the catalog without a sender or a confirmation email
     $this->get(route('filament.admin.auth.login'))->assertOk()->assertSee('Criar minha escola grátis');
     $this->get(route('partner.create'))->assertOk()
         ->assertDontSee('O envio de confirmações está temporariamente indisponível.')
+        ->assertDontSee('name="whatsapp"', false)
         ->assertSee('Confirmação automática');
     $data = ['name' => 'Ana', 'email' => 'ana@example.test', 'password' => 'SenhaParceira123', 'school_name' => 'Escola Ana'];
     $this->post(route('partner.store'), ['_token' => csrf_token()] + $data)->assertRedirect(PartnerCatalogPage::getUrl())
@@ -182,7 +206,16 @@ test('local signup can open the catalog without a sender or a confirmation email
     expect($school->name)->toBe($data['school_name'])
         ->and(session('school_context_id'))->toBe($school->id)
         ->and($user->email_verified_at)->not->toBeNull();
-    $this->get(PartnerCatalogPage::getUrl())->assertOk();
+    $this->get(PartnerCatalogPage::getUrl())->assertOk()
+        ->assertSeeText(['Quais cursos você quer vender?', 'Adicionar à escola'])
+        ->assertDontSeeText(['Continuar', 'Saldo da escola', 'Informar CPF ou CNPJ', 'Opções avançadas', 'Voltar ao início', 'Escolher cursos'])
+        ->assertDontSee('fi-sidebar-nav')->assertDontSee('fi-topbar-ctn');
+    $this->get(route('filament.admin.pages.dashboard'))->assertRedirect(PartnerCatalogPage::getUrl());
+    $this->get(PartnerDashboard::getUrl())->assertRedirect(PartnerCatalogPage::getUrl());
+    $this->get(CourseResource::getUrl())->assertRedirect(PartnerCatalogPage::getUrl());
+    $this->get(PartnerSalesPage::getUrl())->assertRedirect(PartnerCatalogPage::getUrl());
+    $this->get(PartnerCredits::getUrl())->assertRedirect(PartnerCatalogPage::getUrl());
+    $this->get(MyLicenses::getUrl())->assertRedirect(PartnerCatalogPage::getUrl());
     auth()->logout();
     $this->post(route('partner.store'), ['_token' => csrf_token()] + $data)->assertSessionHasErrors('email');
     $this->assertDatabaseCount('schools', 2);
@@ -216,21 +249,27 @@ test('the public form creates one isolated school after verification and honours
         ->assertSeeHtml('value="'.route('partner.create').'"');
     auth()->logout();
     $this->get('/admin/login')->assertOk()->assertSee('Criar minha escola grátis');
-    $this->get(route('partner.create'))->assertOk()->assertSee('Crie sua escola grátis');
+    $this->get(route('partner.create'))->assertOk()->assertSee('Crie sua escola grátis')
+        ->assertSeeText(['Escolha os cursos', 'Cole o link do checkout', 'Publique e compartilhe'])
+        ->assertDontSeeText('Personalize sua escola');
     $codes = partnerCodeDelivery($official, 'ana@example.test', emails: 2, messages: 2);
     $input = ['name' => 'Ana', 'email' => 'ana@example.test', 'password' => 'SenhaParceira123', 'school_name' => 'Admin', 'is_superadmin' => true, 'whatsapp' => '(11) 99999-1234'];
     $this->post(route('partner.store'), $input)->assertRedirectToRoute('partner.check');
-    $this->get(route('partner.check'))->assertOk()->assertSee('Confira seu e-mail')->assertDontSee($input['email']);
+    $this->get(route('partner.check'))->assertOk()->assertSee('Confira seu e-mail')->assertDontSee($input['email'])
+        ->assertSeeText(['Confirmar e-mail e continuar', 'Reenviar código por e-mail', 'Não recebeu o código?'])
+        ->assertSee('autocomplete="one-time-code"', false);
     $this->assertDatabaseCount('schools', 1);
     $this->assertDatabaseCount('users', 1);
     $this->travel(31)->minutes();
-    $this->get(route('partner.check'))->assertOk()->assertSee('Peça um novo código');
+    $this->get(route('partner.check'))->assertOk()->assertSee('Peça um novo código')
+        ->assertSeeText('Reenviar código por e-mail')->assertDontSee('name="code"', false);
     $this->post(route('partner.verify'), ['code' => $codes->email[0]])->assertSessionHasErrors('code');
     $this->post(route('partner.resend'))->assertRedirectToRoute('partner.check');
     $this->post(route('partner.verify'), ['code' => $codes->email[0]])->assertSessionHasErrors('code');
     expect($codes->whatsapp)->toBeEmpty();
     $this->post(route('partner.verify'), ['code' => $codes->email[1]])->assertRedirectToRoute('partner.check');
-    $this->get(route('partner.check'))->assertOk()->assertSee('Confirme seu WhatsApp')->assertSee('1234')->assertDontSee('5511999991234');
+    $this->get(route('partner.check'))->assertOk()->assertSee('Confirme seu WhatsApp')->assertSee('1234')->assertDontSee('5511999991234')
+        ->assertSeeText(['E-mail confirmado', 'Confirmar e escolher cursos']);
     $this->assertDatabaseCount('schools', 1);
     $this->assertDatabaseCount('users', 1);
     $this->post(route('partner.verify'), ['code' => $codes->email[1]])->assertSessionHasErrors('code');
@@ -275,6 +314,9 @@ test('public signup validates the phone before sending either code', function ()
 
     $this->post(route('partner.store'), $data)->assertSessionHasErrors(['whatsapp' => 'Informe seu WhatsApp com DDD.']);
     $this->post(route('partner.store'), $data + ['whatsapp' => '123'])->assertSessionHasErrors(['whatsapp' => 'Informe um WhatsApp válido com DDD.']);
+    $this->withCookie(session()->getName(), session()->getId())->get(route('partner.create'))
+        ->assertOk()->assertSee('aria-describedby="whatsapp-error"', false)
+        ->assertSeeText('Informe um WhatsApp válido com DDD.')->assertSee($data['school_name'])->assertDontSee($data['password']);
     $this->assertDatabaseCount('partner_registrations', 0);
 });
 
@@ -351,10 +393,19 @@ test('the partner sidebar separates school records, catalog imports, finances an
     partnerOfficial();
     $school = School::factory()->create();
     app(SchoolWallet::class)->enroll($school);
+    Course::factory()->for($school)->create();
     $user = User::factory()->hasAttached($school)->create();
 
     $response = $this->actingAs($user)->withSession(['school_context_id' => $school->id])
         ->get(PartnerCatalogPage::getUrl())->assertOk();
+
+    $response->assertDontSee('Opções avançadas');
+    $this->get(CourseResource::getUrl())->assertOk()->assertDontSee('Criar curso licenciado')->assertDontSee('Ver cursos disponíveis');
+    $this->get(CourseResource::getUrl('create'))->assertForbidden();
+    $this->get(SchoolResource::getUrl('edit', ['record' => $school]))->assertOk()->assertDontSee('Modelo padrão de certificado')->assertDontSee('Cloudflare R2');
+    foreach (['storage', 'certificate-template'] as $page) {
+        $this->get(SchoolResource::getUrl($page, ['record' => $school]))->assertForbidden();
+    }
 
     $document = HTMLDocument::createFromString($response->getContent(), LIBXML_NOERROR);
     $groups = [];
@@ -368,10 +419,165 @@ test('the partner sidebar separates school records, catalog imports, finances an
         '' => ['Início'],
         'Minha escola' => ['Meus cursos', 'Alunos e matrículas', 'Certificados emitidos'],
         'Catálogo EduFlow' => ['Importar cursos'],
-        'Financeiro' => ['Créditos', 'Pagamentos'],
-        'Configurações da escola' => ['Dados da escola', 'Armazenamento', 'Integrações', 'Modelo de certificado'],
+        'Financeiro' => ['Créditos'],
+        'Configurações da escola' => ['Dados da escola'],
     ]);
     expect(trim($document->querySelector('.fi-sidebar-nav a[aria-current="page"]')->textContent))->toBe('Importar cursos');
+});
+
+test('the platform grants and revokes all integration settings per licensed school including open pages', function (): void {
+    [$official, $root] = partnerOfficial();
+    $school = School::factory()->create();
+    $other = School::factory()->create();
+    app(SchoolWallet::class)->enroll($school);
+    $course = Course::factory()->for($school)->create();
+    Plan::factory()->for($course)->create(['checkout_mode' => 'external']);
+    $webhook = EnrollmentWebhook::factory()->for($school)->create();
+    $user = User::factory()->hasAttached($school)->create();
+    $routes = [
+        SchoolResource::getUrl('integrations', ['record' => $school]),
+        SchoolResource::getUrl('webhooks', ['record' => $school]),
+        SchoolResource::getUrl('webhook', ['record' => $school, 'webhook' => $webhook]),
+        PartnerPayments::getUrl(),
+    ];
+
+    $this->get(SchoolResource::getUrl('integrations', ['record' => $official]))->assertOk();
+    $this->actingAs($user)->withSession(['school_context_id' => $school->id]);
+    $this->get(PartnerSettings::getUrl(['section' => 'schools']))->assertForbidden();
+    $this->get(PartnerSalesPage::getUrl(['course' => $course->id]))->assertOk()
+        ->assertDontSee(PartnerPayments::getUrl())->assertDontSeeText('Falta vincular uma oferta');
+    foreach ($routes as $url) {
+        $this->get($url)->assertForbidden();
+    }
+    expect($user->can('grantIntegrationAccess', $school))->toBeFalse();
+
+    $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
+    $list = Livewire::withQueryParams(['section' => 'schools'])->test(PartnerSettings::class)
+        ->assertSee('Liberar integrações')->assertDontSee('Revogar integrações')
+        ->call('setIntegrationAccess', $school->id, true)->assertSee('Revogar integrações');
+    expect($school->refresh()->integrations_access)->toBeTrue()
+        ->and($other->refresh()->integrations_access)->toBeFalse();
+
+    $this->actingAs($user)->withSession(['school_context_id' => $school->id]);
+    foreach ($routes as $url) {
+        $this->get($url)->assertOk();
+    }
+    $sales = Livewire::withQueryParams(['course' => $course->id])->test(PartnerSalesPage::class)
+        ->assertOk()->assertSee(PartnerPayments::getUrl())->assertSeeText('Vincular oferta');
+    $settings = Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->assertSee('E-mail (SMTP)')->assertSee('Webhook do Chait');
+    $payments = Livewire::test(PartnerPayments::class);
+
+    $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
+    $list->call('setIntegrationAccess', $school->id, false)->assertDontSee('Revogar integrações');
+    expect($school->refresh()->integrations_access)->toBeFalse();
+    $list->call('setIntegrationAccess', $official->id, true)->assertForbidden();
+
+    $this->actingAs($user)->withSession(['school_context_id' => $school->id]);
+    $settings->call('saveChait')->assertForbidden();
+    $payments->call('connect')->assertForbidden();
+    $sales->call('$refresh')->assertDontSee(PartnerPayments::getUrl())->assertDontSeeText('Falta vincular uma oferta');
+    expect($school->enrollmentWebhooks()->count())->toBe(1);
+});
+
+test('a partner adds support and publishes an imported plan with its checkout link', function (): void {
+    fakeSchoolStorage(false);
+    [$official] = partnerOfficial();
+    Livewire::test(PartnerSettings::class)->set('options.welcome', 'automatic')
+        ->set('options.quantity', 10)->call('configure')->assertHasNoErrors();
+    SchoolStorageSetting::factory()->for($official)->create();
+    configureSchoolCertificate($official);
+    $source = Course::factory()->for($official)->create();
+    partnerCatalogPlan($source);
+    $original = $source->plans()->sole();
+    $original->update(['certificate_hours' => 40]);
+    $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    app(PartnerCatalog::class)->publish($offer, 'available', true);
+    $partner = School::factory()->create();
+    app(SchoolWallet::class)->enroll($partner);
+    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+
+    $catalog = Livewire::test(PartnerCatalogPage::class)->set('selection', [$offer->id])->call('add')->assertHasNoErrors();
+    $draft = $partner->courses()->sole();
+    $catalog->call('progress')->assertRedirect(PartnerSalesPage::getUrl(['course' => $draft->id]));
+    $plan = $draft->plans()->sole();
+    $url = 'https://checkout.example.test/curso';
+
+    Livewire::test(PlansRelationManager::class, ['ownerRecord' => $draft, 'pageClass' => EditCourse::class])
+        ->assertTableActionVisible('configureSales')
+        ->mountTableAction('create')->assertTableActionDataSet(['checkout_mode' => 'external', 'status' => 'inactive']);
+
+    $codes = partnerCodeDelivery($official, '', 0);
+    $sales = Livewire::withQueryParams(['course' => $draft->id])->test(PartnerSalesPage::class)
+        ->assertSeeText('Link do checkout')->assertSeeText($original->formattedPrice())
+        ->assertDontSeeText(['Preço no site', 'Horas do certificado', 'Matrícula automática', 'Conectar plataforma', 'Webhook', 'ID do produto', 'ID da oferta'])
+        ->assertSeeText(['Salvar e publicar', 'Salvar rascunho', '1 crédito por matrícula'])
+        ->call('publish')->assertHasErrors('rows')
+        ->set("rows.$plan->id.url", 'http://checkout.example.test')->call('publish')->assertHasErrors("rows.$plan->id.url")
+        ->set("rows.$plan->id.url", $url)
+        ->call('publish')->assertHasErrors('whatsapp')->assertSee('Cadastre o WhatsApp de suporte')
+        ->callAction('supportWhatsapp', ['whatsapp' => '(11) 99999-1234'])->assertActionMounted('confirmSupportWhatsapp');
+    $sales->fillForm(['code' => $codes->whatsapp[0]])->callMountedAction()->assertHasNoActionErrors()
+        ->assertDontSeeText(['Matrícula automática', 'Configure o envio de acesso', 'Envio de acesso configurado'])
+        ->call('publish')->assertHasNoErrors()->assertRedirect(PartnerDashboard::getUrl());
+
+    expect($draft->refresh()->status)->toBe('published')
+        ->and($plan->refresh()->status)->toBe('active')
+        ->and($plan->checkout_url)->toBe($url)
+        ->and($plan->price_cents)->toBe($original->price_cents)
+        ->and($plan->certificate_hours)->toBe(40)
+        ->and($plan->paymentOfferMappings()->exists())->toBeFalse()
+        ->and($partner->enrollmentWebhooks()->exists())->toBeFalse();
+
+    Livewire::withQueryParams(['course' => $draft->id])->test(PartnerSalesPage::class)
+        ->assertDontSeeText('Salvar e publicar')->call('publish')->assertHasErrors('reviewed')
+        ->call('save')->assertHasNoErrors()->assertSeeText('Confira antes de publicar')
+        ->assertDontSeeText(['Configure o envio de acesso', 'Envio de acesso configurado']);
+
+    Livewire::test(PartnerDashboard::class)->assertSeeText(['Créditos insuficientes', 'Resgatar créditos'])
+        ->set('document', '11111111111')->call('redeem', false)->assertHasErrors('document')
+        ->set('document', '52998224725')->call('redeem', false)->assertHasNoErrors()
+        ->assertDontSeeText(['Créditos insuficientes', 'Resgatar créditos'])
+        ->assertSeeText(['Abrir página', 'Copiar link', 'Matricular aluno'])
+        ->assertSee(route('public.course', [$partner->slug, $draft->slug]))
+        ->mountAction('enroll')->assertSchemaStateSet(['course_id' => $draft->id, 'plan_id' => $plan->id]);
+    expect(app(SchoolWallet::class)->balance($partner->id))->toBe(10);
+    $this->get(PartnerCredits::getUrl())->assertOk()->assertSeeText('Voltar aos meus cursos')->assertDontSeeText('Resgatar créditos');
+
+    $official->forceFill(['smtp_enabled' => false])->save();
+    $this->get(PartnerDashboard::getUrl())->assertOk()->assertSeeText('WhatsApp de suporte')
+        ->assertDontSeeText('Verificar envio');
+    Queue::fake();
+    $enrollment = app(EnrollmentWriter::class)->create(auth()->user(), [
+        'name' => 'Aluno', 'email' => 'aluno@example.test', 'whatsapp' => '+5527999999001', 'course_id' => $draft->id,
+        'plan_id' => $plan->id, 'command_id' => 'delivery-off',
+    ]);
+    expect($enrollment->delivery['email']['status'])->toBe('skipped')
+        ->and($enrollment->delivery['chait']['status'])->toBe('skipped')
+        ->and(app(SchoolWallet::class)->balance($partner->id))->toBe(9);
+    Queue::assertNotPushed(SendEnrollmentNotice::class);
+});
+
+test('a partner can choose a course inside the preview and manage selections hidden by search', function (): void {
+    [$official] = partnerOfficial();
+    $partner = School::factory()->create();
+    app(SchoolWallet::class)->enroll($partner);
+    $source = Course::factory()->for($official)->create(['title' => 'Finanças pessoais']);
+    partnerCatalogPlan($source);
+    $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    app(PartnerCatalog::class)->publish($offer, 'available', true);
+    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+
+    Livewire::test(PartnerCatalogPage::class)
+        ->mountAction('viewContent', ['id' => $offer->id])->assertMountedActionModalSee(['Selecionar curso'])
+        ->callMountedAction()->assertSet('selection', [$offer->id])
+        ->set('search', 'busca-sem-resultado')->assertSeeText(['1 curso selecionado fora desta página', $source->title, 'Limpar busca'])
+        ->call('clearSearch')->assertSet('search', '')->assertSet('selection', [$offer->id])
+        ->mountAction('viewContent', ['id' => $offer->id])->assertMountedActionModalSee(['Desmarcar curso'])
+        ->callMountedAction()->assertSet('selection', [])
+        ->set('selection', [(string) $offer->id])->set('search', 'outro curso')
+        ->call('removeSelection', $offer->id)->assertSet('selection', [])->assertDontSeeText($source->title);
+    $this->assertDatabaseCount('licensing_imports', 0);
 });
 
 test('the catalog opens an ordered course outline without changing the partner selection', function (): void {
@@ -400,12 +606,15 @@ test('the catalog opens an ordered course outline without changing the partner s
         ->set('selection', [$offer->id])->mountAction('viewContent', ['id' => $offer->id])
         ->assertActionMounted('viewContent')
         ->assertMountedActionModalSee([route('partner.preview', [$offer, $videos->first()]), route('partner.preview', [$offer, $material])])
-        ->assertMountedActionModalDontSee(['Aula fora da oferta', $videos->first()->video_url]);
+        ->assertMountedActionModalDontSee(['Aula fora da oferta', $videos->first()->video_url, 'Selecionar curso', 'Desmarcar curso']);
     $this->assertThat(
         ['Conteúdo do curso', 'Aulas', 'Fundamentos', 'Introdução', 'Exemplos', 'Prática', 'Projeto final', 'Apostilas', 'Guia avulso'],
         new SeeInOrder($page->getMountedActionModalHtml()),
     );
-    $page->unmountAction()->assertSet('selection', [$offer->id]);
+    $page->unmountAction()->assertSet('selection', [$offer->id])
+        ->assertSee('Em preparação')->assertDontSee('id="offer-'.$offer->id.'"', false)
+        ->call('reviewSelection')->assertHasErrors('selection')->assertSet('review', []);
+    $this->assertDatabaseCount('licensing_imports', 0);
 });
 
 test('a partner previews catalog lessons before and after importing without buying access', function (string $level, string $url, string $embed): void {
@@ -520,15 +729,16 @@ test('a local catalog import completes without a database worker and opens sales
     $partner = School::factory()->create();
     app(SchoolWallet::class)->enroll($partner);
     $source = Course::factory()->for($official)->create();
-    Content::factory()->for($source)->freeVideo()->create();
+    partnerCatalogPlan($source);
     $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
-    app(PartnerCatalog::class)->publish($offer, 'available');
+    app(PartnerCatalog::class)->publish($offer, 'available', true);
     $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
     $this->app->instance('env', 'local');
     config(['queue.default' => 'database']);
 
     $page = Livewire::test(PartnerCatalogPage::class)->set('selection', [$offer->id])
-        ->call('reviewSelection')->call('add')->assertHasNoErrors()->assertSee('Adicionando…');
+        ->call('add')->assertHasNoErrors()->assertSee('Estamos construindo sua escola')
+        ->assertDontSee('Adicionar à escola')->assertDontSee('Voltar ao catálogo')->assertDontSee('Somente conteúdo');
     defer()->invoke();
 
     $draft = $partner->courses()->sole();
@@ -566,7 +776,7 @@ test('local catalog previews and imports private development media with the plan
     $this->get(route('partner.preview.page', [$offer->id, $material->id, $page->id, 'v' => $material->refresh()->file_version]))
         ->assertOk()->assertStreamedContent($bytes);
     $catalog = Livewire::test(PartnerCatalogPage::class)->set('selection', [$offer->id])
-        ->call('reviewSelection')->call('add')->assertHasNoErrors()->assertSee('Adicionado');
+        ->call('add')->assertHasNoErrors()->assertSee('Estamos construindo sua escola');
 
     $draft = $partner->courses()->sole();
     $catalog->call('progress')->assertRedirect(PartnerSalesPage::getUrl(['course' => $draft->id]));
@@ -580,6 +790,7 @@ test('local catalog previews and imports private development media with the plan
 });
 
 test('catalog identifies missing media, keeps tracking other imports and retries the same drafts', function (): void {
+    Queue::fake([CopyLicensedCourse::class, PrepareCatalogPages::class]);
     fakeSchoolStorage(false);
     [$official] = partnerOfficial();
     SchoolStorageSetting::factory()->for($official)->create();
@@ -597,28 +808,30 @@ test('catalog identifies missing media, keeps tracking other imports and retries
     $plan = Plan::factory()->for($source)->active()->create();
     $plan->contents()->attach($material, ['school_id' => $official->id, 'course_id' => $source->id]);
     $other = Course::factory()->for($official)->create();
-    Content::factory()->for($other)->freeVideo()->create();
+    partnerCatalogPlan($other);
     $ids = [];
     foreach ([$source, $other] as $course) {
         $offer = app(LicensingOfferWriter::class)->save($course, ['headline' => $course->title, 'selection_mode' => 'all']);
-        app(PartnerCatalog::class)->publish($offer, 'available', $course->is($source));
+        app(PartnerCatalog::class)->publish($offer, 'available', true);
         $ids[] = $offer->id;
     }
     $disk->delete([$page->image_path, $cover]);
     $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
-    Queue::fake([CopyLicensedCourse::class]);
-    $catalog = Livewire::test(PartnerCatalogPage::class)->set('selection', $ids)->call('reviewSelection')->call('add');
+    Queue::assertPushed(PrepareCatalogPages::class, 1);
+    $catalog = Livewire::test(PartnerCatalogPage::class)->set('selection', $ids)->call('add');
     Queue::assertPushed(CopyLicensedCourse::class, 2);
     $imports = $catalog->get('imports');
     $import = app(LicenseImport::class);
     $import->run($imports[$ids[0]]);
-    $catalog->call('progress')->assertSee('Não foi possível acessar a apostila')->assertSee('wire:poll.2s="progress"', false);
+    $catalog->call('progress')->assertSee('Estamos construindo sua escola')->assertDontSee('Voltar ao catálogo')
+        ->assertSee('wire:poll.2s="progress"', false)->assertNoRedirect();
     $import->run($imports[$ids[1]]);
-    $catalog->call('progress')->assertSee('Adicionado')->assertDontSee('Adicionando…')->assertNoRedirect();
+    $catalog->call('progress')->assertSee('Adicionado')->assertSee('Não foi possível acessar a apostila')
+        ->assertSee('Tentar novamente os que falharam')->assertNoRedirect();
     $disk->put($page->image_path, $bytes);
     $catalog->call('add');
     $import->run($imports[$ids[0]]);
-    $catalog->call('progress')->assertSee('Não foi possível acessar a capa')->assertSee('Somente conteúdo');
+    $catalog->call('progress')->assertSee('Não foi possível acessar a capa')->assertDontSee('Somente conteúdo');
     $disk->put($cover, $bytes);
     $catalog->call('add');
     $import->run($imports[$ids[0]]);
@@ -627,6 +840,33 @@ test('catalog identifies missing media, keeps tracking other imports and retries
     $this->assertDatabaseCount('licensing_imports', 2);
     expect($partner->courses()->count())->toBe(2);
     $this->assertDatabaseHas('licensing_imports', ['id' => $imports[$ids[0]], 'state' => 'complete', 'failure_code' => null]);
+});
+
+test('reopening the first selection waits for the entire batch even after one course is ready', function (): void {
+    [$official] = partnerOfficial();
+    $partner = School::factory()->create();
+    app(SchoolWallet::class)->enroll($partner);
+    $ids = [];
+    foreach (Course::factory()->for($official)->count(2)->create() as $course) {
+        partnerCatalogPlan($course);
+        $offer = app(LicensingOfferWriter::class)->save($course, ['headline' => $course->title, 'selection_mode' => 'all']);
+        app(PartnerCatalog::class)->publish($offer, 'available', true);
+        $ids[] = $offer->id;
+    }
+    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+    Queue::fake([CopyLicensedCourse::class]);
+
+    $imports = Livewire::test(PartnerCatalogPage::class)->set('selection', $ids)->call('add')->get('imports');
+    app(LicenseImport::class)->run($imports[$ids[0]]);
+    $this->get(PartnerDashboard::getUrl())->assertRedirect(PartnerCatalogPage::getUrl());
+    $page = Livewire::test(PartnerCatalogPage::class)->assertSee('Estamos construindo sua escola')
+        ->assertSee('Cursos adicionados · 1 de 2')
+        ->assertDontSee('Selecionar')->assertDontSee('Voltar ao catálogo')->call('progress')->assertNoRedirect();
+
+    app(LicenseImport::class)->run($imports[$ids[1]]);
+    $page->call('progress')->assertRedirect(PartnerSalesPage::getUrl());
+    $this->get(PartnerSalesPage::getUrl())->assertOk()->assertSeeText('Configurar meus cursos')->assertSee('fi-sidebar-nav');
+    Queue::assertPushed(CopyLicensedCourse::class, 2);
 });
 
 test('the production catalog keeps one pending job for repeated requests until a worker runs', function (): void {
@@ -649,6 +889,9 @@ test('the production catalog keeps one pending job for repeated requests until a
     expect($repeat)->toBe($id);
     $this->assertDatabaseHas('licensing_imports', ['id' => $id, 'state' => 'pending']);
     $this->assertDatabaseCount('jobs', 1);
+    $this->get(PartnerDashboard::getUrl())->assertRedirect(PartnerCatalogPage::getUrl());
+    $this->get(PartnerCatalogPage::getUrl())->assertOk()->assertSeeText('Estamos construindo sua escola')
+        ->assertDontSee('fi-sidebar-nav')->assertDontSeeText(['Selecionar', 'Adicionar à escola', 'Voltar ao catálogo']);
 });
 
 test('a partner imports two drafts at zero, publishes one and consumes ten to nine to eight exactly once', function (): void {
@@ -656,7 +899,7 @@ test('a partner imports two drafts at zero, publishes one and consumes ten to ni
     [$official,$root] = partnerOfficial();
     SchoolStorageSetting::factory()->for($official)->create();
     $wallet = app(SchoolWallet::class);
-    $partner = School::factory()->create(['name' => 'Escola Piloto']);
+    $partner = School::factory()->create(['name' => 'Escola Piloto', 'whatsapp' => '5511999991234', 'whatsapp_verified_at' => now(), 'smtp_enabled' => true, 'smtp_verified_at' => now()]);
     $wallet->enroll($partner);
     $user = User::factory()->hasAttached($partner)->create();
     $source = Course::factory()->for($official)->create(['title' => 'Auxiliar Administrativo']);
@@ -671,18 +914,19 @@ test('a partner imports two drafts at zero, publishes one and consumes ten to ni
     $material = Content::factory()->for($other)->create(['access_level' => 'paid', 'material_format' => 'images']);
     ContentPage::factory()->for($material)->create();
     $material->update(['status' => 'published']);
+    partnerCatalogPlan($other, $material);
     $ids = [];
     foreach ([$source, $other] as $origin) {
         $offer = app(LicensingOfferWriter::class)->save($origin, ['headline' => $origin->title, 'selection_mode' => 'all']);
-        app(PartnerCatalog::class)->publish($offer, 'available', $origin->is($source));
+        app(PartnerCatalog::class)->publish($offer, 'available', true);
         $ids[] = $offer->id;
     }
     $this->actingAs($user)->withSession(['school_context_id' => $partner->id]);
     Livewire::test(PartnerCatalogPage::class)->assertOk()->assertSee('Auxiliar Administrativo')
         ->assertSee('data-palette="orange"', false)->assertSee('Carreira')
-        ->set('selection', $ids)->call('reviewSelection')
-        ->assertDontSee('Como deseja adicionar?')->assertSee('Curso pronto para venda')->assertSee('Somente conteúdo')
-        ->call('add')->call('add')->assertHasNoErrors();
+        ->set('selection', $ids)->call('add')->call('add')->assertHasNoErrors()
+        ->assertDontSee('Curso pronto para venda')->assertDontSee('Somente conteúdo')
+        ->call('progress')->assertRedirect(PartnerSalesPage::getUrl());
     expect(DB::table('licensing_imports')->pluck('state')->all())->toBe(['complete', 'complete']);
     $this->assertDatabaseCount('licensing_orders', 0);
     expect($partner->courses()->count())->toBe(2);
@@ -691,11 +935,19 @@ test('a partner imports two drafts at zero, publishes one and consumes ten to ni
     $course->update(['cover_design' => ['palette' => 'purple'] + $design]);
     expect($source->refresh()->cover_design)->toEqual($design);
     $otherDraft = $partner->courses()->where('title', $other->title)->firstOrFail();
-    expect($otherDraft->plans()->count())->toBe(0);
+    expect($otherDraft->plans()->sole()->status)->toBe('inactive');
     expect(schoolMediaDisk($official)->allFiles('official'))->toHaveCount(1);
     expect($course->plans()->whereNull('checkout_url')->where('status', 'inactive')->count())->toBe(2);
-    configureSchoolCertificate($partner);
+    expect($partner->refresh()->certificate_template_front_path)->toBeNull();
+    configureSchoolCertificate($official, true);
     $basic = $course->plans()->where('name', 'Básico')->firstOrFail();
+    $advanced = $course->plans()->where('name', 'Avançado')->sole();
+    Livewire::withQueryParams(['course' => $course->id])->test(PartnerSalesPage::class)
+        ->set("rows.$basic->id.url", 'https://checkout.example.test/pay')
+        ->set("rows.$advanced->id.url", 'https://checkout.example.test/pay')
+        ->call('publish')->assertHasErrors('duplicates')->assertSeeText('Conferi os links repetidos');
+    expect($course->refresh()->status)->toBe('draft')
+        ->and($course->plans()->whereNotNull('checkout_url')->exists())->toBeFalse();
     Livewire::withQueryParams(['course' => $course->id])->test(PartnerSalesPage::class)->assertOk()
         ->set("rows.$basic->id.url", 'https://user:pass@checkout.example.test')->call('save')->assertHasErrors(["rows.$basic->id.url"])
         ->set("rows.$basic->id.certificate_hours", 80)
@@ -703,14 +955,18 @@ test('a partner imports two drafts at zero, publishes one and consumes ten to ni
     expect($course->refresh()->status)->toBe('published');
     expect($course->plans()->where('status', 'active')->count())->toBe(1);
     expect($otherDraft->refresh()->status)->toBe('draft');
+    expect($partner->refresh()->certificate_layout_map)->toEqual($official->certificate_layout_map);
+    expect($partner->certificate_template_back_path)->not->toBeNull()->not->toBe($official->certificate_template_back_path);
+    expect(app(SchoolStorage::class)->settings($partner->id))->toBeNull();
     $this->get(route('public.course', [$partner->slug, $course->slug]))->assertOk()->assertDontSee('checkout.example.test');
     $this->get(route('filament.admin.pages.dashboard'))->assertRedirect(PartnerDashboard::getUrl());
     $this->get(PartnerDashboard::getUrl())->assertOk()->assertSee('Início')->assertSee('Copiar link')->assertSee('Continuar configuração');
     $this->get(PartnerCredits::getUrl())->assertOk();
     $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
     $wallet->adjust($partner->id, 10, null, (string) Str::uuid(), 'Piloto');
+    Livewire::withQueryParams(['section' => 'schools'])->test(PartnerSettings::class)->call('setIntegrationAccess', $partner->id, true);
     $this->actingAs($user)->withSession(['school_context_id' => $partner->id]);
-    $this->mock(SchoolIntegrationConnections::class)->shouldReceive('sendEmail')->times(3)->withArgs(fn (School $sender, string $email, string $subject, string $text, string $html): bool => $sender->is($official) && str_contains($html, 'Escola Piloto'));
+    $this->mock(SchoolIntegrationConnections::class)->shouldReceive('sendEmail')->times(3)->withArgs(fn (School $sender, string $email, string $subject, string $text, string $html): bool => $sender->is($partner) && str_contains($html, 'Escola Piloto'));
     $writer = app(EnrollmentWriter::class);
     $manual = $writer->create($user, ['name' => 'Aluno Manual', 'email' => 'manual@example.test', 'whatsapp' => '+5527999999001', 'course_id' => $course->id, 'plan_id' => $basic->id, 'command_id' => 'manual']);
     expect($manual->refresh()->delivery['email']['status'])->toBe('accepted')
@@ -751,15 +1007,19 @@ test('a partner imports two drafts at zero, publishes one and consumes ten to ni
     $this->postJson($url, $manualPayment, $sign($manualPayment))->assertJsonPath('results.0.status', 'pending');
     $page->call('$refresh')->assertSee('Conferir matrícula existente');
     $this->assertDatabaseCount('school_credit_uses', 3);
-    $this->get(MyLicenses::getUrl())->assertOk()->assertSee('montar um combo');
+    $this->get(MyLicenses::getUrl())->assertForbidden();
     $copy = $course->contents()->sole();
+    $original = $copy->only(['title', 'video_url']);
     $revision = DB::table('partner_revisions')->where('content_id', $copy->id)->value('id');
     $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
     app(CourseRecordWriter::class)->save($source, Content::class, ['title' => 'Aula revisada', 'video_url' => 'https://www.youtube.com/watch?v=H9vcvSoHOfg'], $video);
-    expect($copy->refresh()->title)->toBe('Aula revisada');
+    expect($copy->refresh()->only(['title', 'video_url']))->toBe($original);
+    $this->assertDatabaseCount('licensing_imports', 2);
     $this->actingAs($user)->withSession(['school_context_id' => $partner->id]);
+    app(LicenseImport::class)->prepare($course->courseLicenses()->sole()->schoolLicense, 'manual-update', $course->id, update: true);
+    expect($copy->refresh()->title)->toBe('Aula revisada');
     app(PartnerRevisions::class)->restore($course, $revision);
-    expect($copy->refresh()->title)->not->toBe('Aula revisada');
+    expect($copy->refresh()->only(['title', 'video_url']))->toBe($original);
     $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
     $lot = DB::table('school_credit_lots')->where('school_id', $partner->id)->sole();
     $wallet->reverse($partner->id, $lot->id, 'Estorno');
@@ -867,7 +1127,7 @@ test('combos require full payment per origin and a commercial block preserves ex
     fakeSchoolStorage(false);
     [$official,$root] = partnerOfficial();
     SchoolStorageSetting::factory()->for($official)->create();
-    $school = School::factory()->create();
+    $school = School::factory()->create(['integrations_access' => true, 'smtp_enabled' => true, 'smtp_verified_at' => now()]);
     $wallet = app(SchoolWallet::class);
     $wallet->enroll($school);
     $user = User::factory()->hasAttached($school)->create();
@@ -932,6 +1192,7 @@ test('verified paid packages fund only the confirmed partner wallet and refund o
     $partner = School::factory()->create();
     $wallet = app(SchoolWallet::class);
     $wallet->enroll($partner);
+    Course::factory()->for($partner)->create();
     $buyer = User::factory()->hasAttached($partner)->create();
     $course = Course::factory()->for($official)->create();
     Content::factory()->for($course)->freeVideo()->create();
@@ -993,9 +1254,9 @@ test('partner brand quota counts replacement images and preserves the current lo
 });
 
 test('two schools reuse one protected revision and cannot read each other’s pages', function (): void {
-    fakeSchoolStorage(false);
+    $storage = fakeSchoolStorage(false);
     [$official,$root] = partnerOfficial();
-    SchoolStorageSetting::factory()->for($official)->create();
+    $settings = SchoolStorageSetting::factory()->for($official)->create();
     $course = Course::factory()->for($official)->create();
     $material = Content::factory()->for($course)->create(['access_level' => 'paid', 'material_format' => 'images']);
     ContentPage::factory()->for($material)->create();
@@ -1003,14 +1264,21 @@ test('two schools reuse one protected revision and cannot read each other’s pa
     $offer = app(LicensingOfferWriter::class)->save($course, ['headline' => $course->title, 'selection_mode' => 'all']);
     app(PartnerCatalog::class)->publish($offer, 'available');
     $offer->refresh();
+    $disk = schoolMediaDisk($official);
+    expect($disk->allFiles('official'))->toHaveCount(1);
+    $unavailable = Mockery::mock(FilesystemAdapter::class);
+    $unavailable->shouldNotReceive('readStream', 'put', 'fileExists');
     foreach ([0, 1] as $index) {
         $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
         $partner = School::factory()->create();
         app(SchoolWallet::class)->enroll($partner);
         $user = User::factory()->hasAttached($partner)->create();
         $this->actingAs($user)->withSession(['school_context_id' => $partner->id]);
+        $storage->replaceDisk($settings, $unavailable);
         app(PartnerCatalog::class)->add($partner->id, $offer->id, $offer->revision, false);
+        $storage->replaceDisk($settings, $disk);
         $draft = $partner->courses()->sole();
+        expect($draft->licensing_import_pending)->toBeFalse();
         $content = $draft->contents()->sole();
         $page = $content->pages()->sole();
         $links[] = route('preview.material.page', [$draft, $content->id, $page->id, 'v' => $content->file_version]);
@@ -1024,6 +1292,134 @@ test('two schools reuse one protected revision and cannot read each other’s pa
     $copy = $duplicate->contents()->sole();
     $this->get(route('preview.material.page', [$duplicate, $copy->id, $copy->pages()->sole()->id, 'v' => $copy->file_version]))->assertOk();
     expect(schoolMediaDisk($official)->allFiles('official'))->toHaveCount(1);
+});
+
+test('catalog preparation splits pages into batches and ignores superseded work', function (): void {
+    Queue::fake([PrepareCatalogPages::class]);
+    [$official] = partnerOfficial();
+    fakeSchoolStorage(false);
+    SchoolStorageSetting::factory()->for($official)->create();
+    $course = Course::factory()->for($official)->create();
+    $book = Content::factory()->for($course)->freeVisual()->create();
+    foreach (range(2, 6) as $order) {
+        ContentPage::factory()->for($book)->create(['sort_order' => $order]);
+    }
+    $offer = app(LicensingOfferWriter::class)->save($course, ['headline' => $course->title, 'selection_mode' => 'all']);
+    app(PartnerCatalog::class)->publish($offer, 'available');
+    Queue::assertPushed(PrepareCatalogPages::class, 2);
+    $jobs = Queue::pushed(PrepareCatalogPages::class);
+    $materials = app(CatalogMaterials::class);
+    $jobs->first()->handle($materials);
+    expect($book->pages()->whereNotNull('shared_material')->count())->toBe(5);
+
+    app(CourseRecordWriter::class)->save($course, Content::class, ['title' => 'Versão nova'], $book);
+    $jobs->last()->handle($materials);
+    expect($book->pages()->whereNotNull('shared_material')->count())->toBe(5);
+    $current = Queue::pushed(PrepareCatalogPages::class)->where('revision', '!=', $jobs->first()->revision);
+    expect($current)->toHaveCount(2);
+    foreach ($current as $job) {
+        $job->handle($materials);
+    }
+    expect($book->pages()->whereNotNull('shared_material')->count())->toBe(6);
+});
+
+test('the catalog command resumes missing variants once and leaves existing partner revisions untouched', function (): void {
+    Queue::fake([PrepareCatalogPages::class]);
+    [$official, $root] = partnerOfficial();
+    fakeSchoolStorage(false);
+    SchoolStorageSetting::factory()->for($official)->create();
+    $source = Course::factory()->for($official)->create();
+    $book = Content::factory()->for($source)->freeVisual()->create(['title' => 'Primeira edição']);
+    $page = $book->pages()->sole();
+    $reading = app(CourseFiles::class)->prefix($source).'material-pages/reading.webp';
+    $page->update(['reading_path' => $reading]);
+    $disk = schoolMediaDisk($official);
+    $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    $catalog = app(PartnerCatalog::class);
+    $catalog->publish($offer, 'available');
+    Queue::assertPushed(PrepareCatalogPages::class, 1);
+    expect($page->fresh()->shared_material)->toBeNull();
+    $this->artisan('eduflow:prepare-catalog-materials')->assertFailed();
+    expect($page->fresh()->shared_material)->toBeNull();
+
+    $disk->put($reading, UploadedFile::fake()->image('reading.webp', 20, 40)->get());
+    $this->artisan('eduflow:prepare-catalog-materials', ['--course' => $source->id])->assertSuccessful();
+    $first = $page->fresh()->shared_material;
+    expect($first['hashes']['reading_path'])->not->toBe($first['hashes']['image_path']);
+    $offer->refresh();
+    $import = function () use ($catalog, $offer): Content {
+        $partner = School::factory()->create();
+        app(SchoolWallet::class)->enroll($partner);
+        $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+        $catalog->add($partner->id, $offer->id, $offer->revision, false);
+
+        return $partner->courses()->sole()->contents()->sole();
+    };
+    $original = $import();
+    $originalPath = $original->pages()->sole()->reading_path;
+    $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
+    app(CourseRecordWriter::class)->save($source, Content::class, ['title' => 'Segunda edição'], $book);
+    $this->artisan('eduflow:prepare-catalog-materials')->assertSuccessful();
+    expect($page->fresh()->shared_material['fingerprint'])->not->toBe($first['fingerprint']);
+    $updated = $import();
+    expect($original->refresh()->title)->toBe('Primeira edição');
+    expect($original->pages()->sole()->reading_path)->toBe($originalPath);
+    expect($updated->title)->toBe('Segunda edição');
+    expect($updated->licensedCopy()->source_revision)->not->toBe($original->licensedCopy()->source_revision);
+    $this->assertDatabaseCount('licensing_imports', 2);
+});
+
+test('an automatic revision queued before the pause cannot overwrite a partner course', function (): void {
+    [$official] = partnerOfficial();
+    $source = Course::factory()->for($official)->create();
+    Content::factory()->for($source)->freeVideo()->create();
+    $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    $catalog = app(PartnerCatalog::class);
+    $catalog->publish($offer, 'available');
+    $partner = School::factory()->create();
+    app(SchoolWallet::class)->enroll($partner);
+    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+    $id = $catalog->add($partner->id, $offer->id, $offer->refresh()->revision, false);
+    $copy = $partner->courses()->sole()->contents()->sole();
+    $original = $copy->only(['title', 'video_url', 'file_version']);
+    $row = (array) DB::table('licensing_imports')->find($id);
+    unset($row['id']);
+    $row['state'] = 'pending';
+    $row['completed_at'] = null;
+    $row['command_id'] = 'queued-revision';
+    $row['manifest'] = Crypt::encryptString(json_encode(['previous' => $copy->licensedCopy()->source_revision, 'content' => $copy->id]));
+    $queued = DB::table('licensing_imports')->insertGetId($row);
+
+    app(LicenseImport::class)->run($queued);
+
+    $this->assertDatabaseHas('licensing_imports', ['id' => $queued, 'state' => 'failed', 'failure_code' => 'propagation_paused']);
+    expect($copy->refresh()->only(['title', 'video_url', 'file_version']))->toBe($original);
+    $this->assertDatabaseCount('partner_revisions', 1);
+});
+
+test('a failed publication leaves no partial copy of the official certificate', function (): void {
+    fakeSchoolStorage(false);
+    [$official] = partnerOfficial();
+    SchoolStorageSetting::factory()->for($official)->create();
+    $school = School::factory()->create();
+    app(SchoolWallet::class)->enroll($school);
+    $source = Course::factory()->for($official)->create();
+    partnerCatalogPlan($source);
+    $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    app(PartnerCatalog::class)->publish($offer, 'available', true);
+    $this->actingAs(User::factory()->hasAttached($school)->create())->withSession(['school_context_id' => $school->id]);
+    app(PartnerCatalog::class)->add($school->id, $offer->id, $offer->refresh()->revision, true);
+    $course = $school->courses()->sole();
+    configureSchoolCertificate($official, true);
+    $disk = schoolMediaDisk($official);
+    $files = $disk->allFiles();
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->callAction('publish')->assertHasErrors('plans');
+
+    expect($course->fresh()->status)->toBe('draft');
+    expect($school->fresh()->certificate_template_front_path)->toBeNull();
+    expect($disk->allFiles())->toBe($files);
 });
 
 test('partner inherits both sides only when the school has no artwork and can edit plan hours independently', function (bool $ownTemplate): void {

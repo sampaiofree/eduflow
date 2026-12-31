@@ -61,6 +61,19 @@ class SchoolTransactionalEmail
         ]);
     }
 
+    public function profileCode(SchoolIntegrationConnections $connections, School $school, string $recipient, #[SensitiveParameter] string $code): void
+    {
+        $this->send($connections, $school, $recipient, [
+            'subject' => 'Confirme a alteração do seu perfil no EduFlow',
+            'preheader' => 'Use este código para confirmar seu e-mail.',
+            'title' => 'Confirme seu e-mail',
+            'intro' => 'Digite este código na tela do seu perfil no EduFlow.',
+            'code' => $code,
+            'warning' => 'O código vale por 10 minutos. Não compartilhe este código.',
+            'note' => 'Se você não pediu uma alteração no perfil, ignore esta mensagem.',
+        ]);
+    }
+
     public function recovery(SchoolIntegrationConnections $connections, School $school, string $recipient, #[SensitiveParameter] string $code): void
     {
         $this->send($connections, $school, $recipient, [
@@ -142,8 +155,8 @@ class SchoolTransactionalEmail
             'ctaForeground' => $this->colors->foreground($school->cta_color),
             'brandInk' => $this->colors->onSurface($school->primary_color),
             'logoUrl' => $school->logo_path ? $this->url($school, 'logo') : null,
-            'helpUrl' => isset($content['helpTitle']) && preg_match('/\A[1-9][0-9]{9,14}\z/', $school->whatsapp ?? '')
-                ? 'https://wa.me/'.$school->whatsapp.'?text='.rawurlencode('Olá! Preciso de ajuda para entrar no meu curso.') : null,
+            'helpUrl' => isset($content['helpTitle']) && preg_match('/\A[1-9][0-9]{9,14}\z/', $school->supportWhatsapp() ?? '')
+                ? 'https://wa.me/'.$school->supportWhatsapp().'?text='.rawurlencode('Olá! Preciso de ajuda para entrar no meu curso.') : null,
             'footer' => 'Equipe de atendimento',
         ];
 

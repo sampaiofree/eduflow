@@ -9,6 +9,8 @@ use Livewire\Attributes\Locked;
 
 abstract class PartnerPage extends Page
 {
+    use VerifiesSupportWhatsapp;
+
     #[Locked]
     public int $schoolId;
 
@@ -25,6 +27,11 @@ abstract class PartnerPage extends Page
     public function hydrate(): void
     {
         $this->school();
+    }
+
+    protected function supportSchool(): School
+    {
+        return $this->school();
     }
 
     protected function school(): School

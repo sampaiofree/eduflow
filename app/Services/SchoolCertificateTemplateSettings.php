@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\Course;
 use App\Models\School;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -37,6 +39,29 @@ class SchoolCertificateTemplateSettings
         $destination->certificate_layout_map = $template->layout_map;
         $this->renderer->validateConfiguration($destination, $this->resolver->school($destination));
         $destination->save();
+    }
+
+    public function inheritForPublication(Course $course): void
+    {
+        $school = $course->school;
+        if (! $school->partner_since || $school->certificate_template_front_path || ! app(LicensedCourseComposition::class)->hasOfficialOrigins($course)) {
+            return;
+        }
+
+        $source = School::find(app(SchoolCapabilities::class)->officialSchoolId());
+        if (! $source || ! $this->resolver->configured($source)) {
+            return;
+        }
+
+        $storage = app(SchoolStorage::class);
+        $settings = $storage->requireBrand($school->id);
+        $created = [];
+        DB::afterRollBack(static function () use ($storage, $settings, &$created): void {
+            if ($created) {
+                $storage->deleteUncommitted($settings->school_id, $settings->version, $created);
+            }
+        });
+        $this->inherit($source, $school, $created);
     }
 
     /** @param array<string, mixed> $data */

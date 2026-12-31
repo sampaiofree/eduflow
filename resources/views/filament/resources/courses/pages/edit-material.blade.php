@@ -57,6 +57,8 @@
                             @change="sendFiles($event.target.files); $event.target.value = ''" :disabled="sending">
                         <span class="mt-2 block text-sm">Até {{ config('eduflow.image_batch_max_files') }} arquivos por lote e {{ config('eduflow.image_max_kb') / 1024 }} MB por imagem.</span>
                     </label>
+                @elseif($this->getRecord()->school->partner_since)
+                    <p class="text-sm">O envio de novas páginas está indisponível para esta escola.</p>
                 @else
                     <p class="text-sm">{{ \App\Services\SchoolStorage::SETUP_REQUIRED }}</p>
                     <a target="_blank" rel="noopener" class="text-primary-600 underline" href="{{ \App\Filament\Resources\Schools\SchoolResource::getUrl('storage',['record'=>$this->getRecord()->school_id]) }}">Conectar armazenamento</a>

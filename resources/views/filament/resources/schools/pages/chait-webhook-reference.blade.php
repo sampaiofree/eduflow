@@ -7,8 +7,8 @@
         ['lead_id', 'number', 'Identificador do lead.', 'Inscrição gratuita'],
         ['course_url', 'string', 'Link público do curso no qual o lead se inscreveu.', 'Inscrição gratuita'],
         ['courses', 'array', 'Lista de cursos em compras agrupadas, com enrollment_id, course e plan em cada item.', 'Matrículas agrupadas'],
-        ['code', 'string', 'Código de seis dígitos. Preserve os zeros à esquerda.', 'Recuperação e cadastro de escola'],
-        ['expires_in_minutes', 'number', 'Validade em minutos.', 'Recuperação, cadastro e créditos'],
+        ['code', 'string', 'Código de seis dígitos. Preserve os zeros à esquerda.', 'Recuperação, cadastro e perfil'],
+        ['expires_in_minutes', 'number', 'Validade em minutos.', 'Recuperação, cadastro, perfil e créditos'],
         ['school', 'string', 'Nome da escola.', 'Inscrição gratuita, matrículas e créditos'],
         ['credits', 'number', 'Total de créditos, incluindo bônus.', 'Créditos aprovados'],
         ['bonus_credits', 'number', 'Quantidade de créditos de bônus.', 'Créditos aprovados'],
@@ -24,6 +24,7 @@
     ];
     $descriptions = [
         'school.registration_code' => 'Após confirmar o e-mail, o responsável recebe o código de confirmação do WhatsApp.',
+        'school.profile_code' => 'O responsável confirma o WhatsApp para editar o perfil ou cadastrar um novo número.',
         'school.credits_approved' => 'Pagamento aprovado pela escola oficial. O total de créditos inclui o bônus.',
         'lead.registered' => 'Lead realizou uma inscrição gratuita. Enviado somente após o formulário válido, uma vez por lead e curso.',
         'student.enrolled' => 'Novo acesso ou reenvio com geração de senha temporária. Exige criação de senha pessoal no próximo acesso.',

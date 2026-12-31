@@ -7,6 +7,8 @@ use App\Models\Lead;
 use App\Models\School;
 use App\Services\BrandColor;
 use App\Services\CourseAccess;
+use App\Services\PartnerPlatform;
+use App\Services\StudentRecovery;
 use Illuminate\Auth\SessionGuard;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -148,32 +150,25 @@ class StudentAccessController extends Controller
 
     public function recover(Request $request, School $studentSchool): RedirectResponse
     {
+        $platform = app(PartnerPlatform::class);
+        if ($platform->usesSupport($studentSchool)) {
+            return $this->redirect($studentSchool, 'recover');
+        }
+
         $identifier = $request->validate(['identifier' => 'required|string|max:255'])['identifier'];
         $id = (string) Str::ulid();
         $delivery = DB::transaction(function () use ($studentSchool, $identifier, $id): ?array {
             $lead = $this->account($studentSchool, $identifier)->lockForUpdate()->first();
-            if (! $lead || ($lead->password_reset_challenge['issued'] ?? 0) > now()->subMinute()->timestamp) {
-                return null;
-            }
+            $code = $lead ? app(StudentRecovery::class)->issue($lead, $id) : null;
 
-            $previous = $lead->password_reset_challenge;
-            do {
-                $code = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
-            } while ($previous && hash_equals($previous['digest'], $this->digest($lead, $previous['id'], $code)));
-
-            $lead->forceFill(['password_reset_challenge' => [
-                'id' => $id,
-                'digest' => $this->digest($lead, $id, $code),
-                'issued' => now()->timestamp,
-                'expires' => now()->addMinutes(10)->timestamp,
-                'attempts' => 0,
-            ]])->save();
-
-            return ['lead_id' => $lead->id, 'code' => $code];
+            return $code === null ? null : ['lead_id' => $lead->id, 'code' => $code];
         }, 3);
 
         if ($delivery !== null) {
             foreach (['email', 'chait'] as $channel) {
+                if ($studentSchool->requiresIntegrationAccess() && ! ($channel === 'email' ? $platform->emailReady($studentSchool) : $platform->chaitReady($studentSchool))) {
+                    continue;
+                }
                 try {
                     SendStudentRecoveryCode::dispatch($studentSchool->id, $delivery['lead_id'], $id, $channel, $delivery['code'])->afterCommit();
                 } catch (Throwable) {
@@ -200,7 +195,7 @@ class StudentAccessController extends Controller
             if (! $challenge || $challenge['expires'] <= now()->timestamp || $challenge['attempts'] >= 5) {
                 return null;
             }
-            if (! hash_equals($challenge['digest'], $this->digest($lead, $challenge['id'], $input['code']))) {
+            if (! hash_equals($challenge['digest'], app(StudentRecovery::class)->digest($lead, $challenge['id'], $input['code']))) {
                 $challenge['attempts']++;
                 $lead->forceFill(['password_reset_challenge' => $challenge])->save();
 
@@ -286,11 +281,6 @@ class StudentAccessController extends Controller
         return $identity === [] ? $query->whereRaw('1 = 0') : $query->where($identity);
     }
 
-    private function digest(Lead $lead, string $id, #[SensitiveParameter] string $code): string
-    {
-        return hash_hmac('sha256', "student-recovery:{$lead->school_id}:{$lead->id}:{$id}:{$code}", config('app.key'));
-    }
-
     private function newPassword(Request $request): string
     {
         $password = $request->validate(['password' => ['required', 'string', 'max:72', 'confirmed', Password::min(6)]])['password'];
@@ -315,6 +305,7 @@ class StudentAccessController extends Controller
     private function page(School $school, string $screen, string $title, array $data = []): Response
     {
         $brandInk = app(BrandColor::class)->onSurface($school->primary_color);
+        $data['usesSupport'] = app(PartnerPlatform::class)->usesSupport($school);
         $view = $screen === 'courses' ? 'public.student-courses' : 'public.student-access';
 
         return response()->view($view, compact('school', 'screen', 'title', 'brandInk') + $data)->header('Cache-Control', 'private, no-store');

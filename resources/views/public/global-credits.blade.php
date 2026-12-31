@@ -177,7 +177,7 @@
             <div>
                 <p class="eyebrow">Perguntas frequentes</p>
                 <h2>Antes de comprar</h2>
-                @if($school->whatsapp)
+                @if($school->supportWhatsapp())
                     <div class="mt-6">@include('public.support-link')</div>
                 @endif
             </div>

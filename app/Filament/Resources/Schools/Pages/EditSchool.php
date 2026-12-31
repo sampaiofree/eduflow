@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\Schools\Pages;
 
 use App\Filament\Concerns\ReportsDomainErrors;
+use App\Filament\Concerns\VerifiesSupportWhatsapp;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\School;
 use App\Services\CourseFiles;
@@ -22,8 +23,19 @@ use Illuminate\Validation\ValidationException;
 class EditSchool extends EditRecord
 {
     use ReportsDomainErrors;
+    use VerifiesSupportWhatsapp;
 
     protected static string $resource = SchoolResource::class;
+
+    protected function supportSchool(): School
+    {
+        return $this->getRecord();
+    }
+
+    protected function afterSupportWhatsappConfirmed(): void
+    {
+        $this->refreshFormData(['whatsapp']);
+    }
 
     /**
      * @param  array<string, mixed>  $data
@@ -57,7 +69,9 @@ class EditSchool extends EditRecord
                     $this->getRecord()->refresh();
                     Notification::make()->title('Permissão de produtora atualizada')->success()->send();
                 }),
-            Action::make('certificateTemplate')->label('Modelo padrão de certificado')->url(fn (): string => SchoolResource::getUrl('certificate-template', ['record' => $this->getRecord()])),
+            Action::make('certificateTemplate')->label('Modelo padrão de certificado')
+                ->visible(fn (): bool => ! $this->getRecord()->partner_since)
+                ->url(fn (): string => SchoolResource::getUrl('certificate-template', ['record' => $this->getRecord()])),
             Action::make('faqInstructions')->label('Baixar instruções do FAQ')->action(function () {
                 return response()->streamDownload(function (): void {
                     echo "# Instruções para organizar o FAQ\n\nUse ## seguido da pergunta em uma linha. Escreva a resposta nas linhas seguintes. Preserve perguntas, respostas e ordem fornecidas. Não invente conteúdo.\n\n## Como acesso o curso?\nAcesse pelo link recebido.\n";
@@ -97,6 +111,9 @@ class EditSchool extends EditRecord
                 $data['logo_path'] = $school->partner_since ? $optimize($data['logo_path'], 'brand')['path'] : $store($data['logo_path'], 'brand');
             }
 
+            if ($school->requiresIntegrationAccess()) {
+                unset($data['whatsapp']);
+            }
             $school->fill($data);
             $school->save();
         });

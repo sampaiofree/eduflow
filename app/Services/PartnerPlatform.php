@@ -7,7 +7,6 @@ use App\Models\LicensingPackage;
 use App\Models\School;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -82,7 +81,14 @@ class PartnerPlatform
 
     public function registrationSender(): ?School
     {
-        $school = $this->sender();
+        $school = $this->whatsappSender();
+
+        return $school?->smtp_enabled && $school->smtp_verified_at ? $school : null;
+    }
+
+    public function whatsappSender(): ?School
+    {
+        $school = School::whereKey(app(SchoolCapabilities::class)->officialSchoolId())->where('status', 'active')->first();
 
         return $school?->chait_enabled && $school->chait_verified_at && $school->getRawOriginal('chait_webhook_url') ? $school : null;
     }
@@ -99,23 +105,44 @@ class PartnerPlatform
 
     public function emailReady(School $school, bool $verified = false): bool
     {
-        if ($school->smtp_enabled) {
-            return (! $verified && ! $school->partner_since) || $school->smtp_verified_at !== null;
+        if ($school->requiresIntegrationAccess()) {
+            return $school->integrations_access && $school->smtp_enabled && $school->smtp_verified_at !== null;
         }
 
-        return $school->partner_since && $this->sender() !== null;
+        return $school->smtp_enabled && (! $verified || $school->smtp_verified_at !== null);
+    }
+
+    public function chaitReady(School $school, bool $verified = false): bool
+    {
+        if ($school->requiresIntegrationAccess() && ! $school->integrations_access) {
+            return false;
+        }
+
+        return $school->chait_enabled && ((! $verified && ! $school->requiresIntegrationAccess())
+            || ($school->chait_verified_at && $school->getRawOriginal('chait_webhook_url')));
+    }
+
+    public function enrollmentDeliveryReady(School $school): bool
+    {
+        return $this->emailReady($school, true) || $this->chaitReady($school, true);
+    }
+
+    public function usesSupport(School $school): bool
+    {
+        return $school->requiresIntegrationAccess() && ! $this->enrollmentDeliveryReady($school);
+    }
+
+    public function missingSupport(School $school): bool
+    {
+        return $this->usesSupport($school) && blank($school->supportWhatsapp());
     }
 
     public function transport(School $school): School
     {
-        if (! $school->partner_since || $school->smtp_enabled) {
-            return $school;
-        }
-        $sender = $this->sender();
-        if (! $sender || ! RateLimiter::attempt('partner-email:'.$school->id, (int) $this->options()['email_limit'], fn (): bool => true)) {
-            throw ValidationException::withMessages(['email' => 'Envio indisponível. Tente novamente em um minuto.']);
+        if ($school->requiresIntegrationAccess() && ! $this->emailReady($school)) {
+            throw ValidationException::withMessages(['email' => 'Envio de e-mail indisponível nesta escola.']);
         }
 
-        return $sender;
+        return $school;
     }
 }

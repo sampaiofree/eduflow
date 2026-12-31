@@ -10,6 +10,7 @@ use App\Http\Controllers\PartnerRegistrationController;
 use App\Http\Controllers\PreviewCourseController;
 use App\Http\Controllers\PublicAssetController;
 use App\Http\Controllers\PublicCourseController;
+use App\Http\Controllers\PublicPixController;
 use App\Http\Controllers\PublicRegistrationController;
 use App\Http\Controllers\PublicSchoolLegalController;
 use App\Http\Controllers\PublicTrackingController;
@@ -63,6 +64,7 @@ Route::get('/admin/licenciamento/previa/{publicKey}/capa', [PublicAssetControlle
 Route::get('/licenciamento/oferta/{publicKey}', [LicensingOfferController::class, 'show'])->name('licensing.show');
 Route::get('/{school}/{course}/licenciamento', [LicensingOfferController::class, 'course'])->name('licensing.course');
 Route::get('/admin/licenciamento/previa/{publicKey}', [LicensingOfferController::class, 'preview'])->middleware(['auth', EnsureAdministratorIsActive::class])->name('licensing.preview');
+Route::get('/{school}/{course}/planos/{plan}/pix', PublicPixController::class)->whereNumber('plan')->middleware('throttle:30,1')->name('public.pix');
 Route::get('/{school}/{course}/planos/{plan}/upsell', [PublicUpsellController::class, 'show'])->whereNumber('plan')->name('public.upsell');
 Route::post('/{school}/{course}/planos/{plan}/upsell', [PublicUpsellController::class, 'confirm'])->whereNumber('plan')->name('public.upsell.confirm');
 Route::get('/{school}/{course}/cadastro/validacao', [PublicRegistrationController::class, 'challenge'])->middleware('throttle:public-challenge')->name('public.registration.challenge');

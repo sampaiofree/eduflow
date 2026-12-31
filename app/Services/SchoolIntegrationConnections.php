@@ -197,8 +197,8 @@ class SchoolIntegrationConnections
 
             throw new ChaitDeliveryException('http_'.$response->status(), transient: true, retryAfter: $delay);
         }
-        if ($payload['event'] === 'school.registration_code' && $response->ok()) {
-            return $this->registrationConfirmation($response, $body);
+        if (in_array($payload['event'], ['school.registration_code', 'school.profile_code'], true) && $response->ok()) {
+            return $this->codeConfirmation($response, $body);
         }
         if (! $response->ok() || ! is_array($body) || ! is_string($body['status'] ?? null)) {
             throw new ChaitDeliveryException('invalid_confirmation');
@@ -222,7 +222,7 @@ class SchoolIntegrationConnections
     }
 
     /** @return array{status: string, reason: string} */
-    private function registrationConfirmation(Response $response, mixed $body): array
+    private function codeConfirmation(Response $response, mixed $body): array
     {
         if (! is_array($body)) {
             if (strlen($response->body()) > self::MAX_WEBHOOK_RESPONSE_BYTES

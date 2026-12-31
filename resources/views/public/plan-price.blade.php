@@ -6,7 +6,7 @@
     <div class="flex items-center gap-2 rounded-lg bg-slate-100 px-2 py-1.5 text-slate-600">
         <i data-lucide="{{ $plan->checkout_mode === 'manual' ? 'headset' : 'tag' }}" class="size-4 shrink-0" aria-hidden="true"></i>
         <p class="text-xs leading-snug font-semibold">
-            {{ $plan->checkout_mode === 'manual' ? 'Matrícula com a escola' : 'Pagamento online' }}
+            {{ match ($plan->checkout_mode) { 'manual' => 'Matrícula com a escola', 'pix' => 'Pix à vista', default => 'Pagamento online' } }}
         </p>
     </div>
 </div>

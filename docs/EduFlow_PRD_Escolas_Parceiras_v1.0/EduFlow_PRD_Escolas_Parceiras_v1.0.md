@@ -24,7 +24,7 @@ Ao receber 10 créditos, ela matricula uma pessoa manualmente. O aluno recebe o 
 
 Permanecem as regras de cadastro, convites, boas-vindas, restrições, identificação da escola oficial, carteira, lotes, validade, débitos, recuperação, estornos, conciliação e preservação dos direitos dos alunos. Não abrir criação livre ou sublicenciamento para parceiras. Manter recursos anteriores atrás das permissões existentes.
 
-**Única decisão de produto adiada.** Como propagar inclusões e retiradas de aulas ou apostilas para escolas que já importaram o curso. Até a decisão, não alterar automaticamente a composição dos cursos existentes. Preservar materiais já concedidos e vínculos permanentes. A atualização de uma versão do mesmo item está aprovada e segue a seção 6.
+**Propagação pendente (P12, 31/12/2026).** Cada escola recebe a versão atual na importação. Edições, inclusões e retiradas de aulas ou apostilas na origem não alteram automaticamente os cursos já importados. Preservar materiais já concedidos e vínculos permanentes.
 
 ## 2. Início e navegação
 
@@ -178,7 +178,7 @@ O Super Admin configura e testa o R2 global. A aplicação determina o destino p
 
 **Leitura das apostilas.** Validar o acesso ao item local conforme escola, curso, plano e matrícula ou regra de amostra. Só depois resolver a referência privada à versão autorizada. Nunca aceitar caminho de outra escola informado pelo navegador. Não expor URL permanente nem depender da publicação comercial do curso oficial. Preservar acesso legítimo durante bloqueios de novas vendas.
 
-**Atualização automática aprovada.** Identificar o mesmo conteúdo por chave estável e revisão. Validar arquivos e metadados antes de ativar a nova versão. Manter histórico, auditoria, reversão e a versão anterior em falhas. Respeitar restrições de atualização por origem ou escola. Não trocar regras locais de acesso, preço, vínculos, certificados ou materiais próprios. Se uma revisão exigir remover direitos ou substituir um item por outro, impedir a propagação automática e sinalizar para revisão.
+**Atualização automática pausada (P12).** Requisitos para uma futura retomada. Identificar o mesmo conteúdo por chave estável e revisão. Validar arquivos e metadados antes de ativar a nova versão. Manter histórico, auditoria, reversão e a versão anterior em falhas. Respeitar restrições de atualização por origem ou escola. Não trocar regras locais de acesso, preço, vínculos, certificados ou materiais próprios. Se uma revisão exigir remover direitos ou substituir um item por outro, impedir a propagação automática e sinalizar para revisão.
 
 **Legado.** Ler tanto cópias privadas existentes quanto referências centrais. Migrar apenas quando origem, revisão e integridade forem comprovadas. Manter a leitura anterior como retorno seguro até homologar. Reutilizar referências ao duplicar dentro da escola, sem herdar autorização para outra escola.
 
@@ -279,7 +279,7 @@ Executar junto com T01–T36 do PDR de créditos, aplicando as substituições d
 | E06 | Escola sem armazenamento próprio | Logotipo, capa, vitrine, leitura de apostila licenciada, publicação e emissão revisada funcionam com R2 global. Curso só com vídeos não exige R2 próprio. |
 | E07 | Link externo, upload próprio e cota cheia | Link dispensa R2 próprio. Envio próprio solicita conexão no momento correto. Cota não bloqueia estudo nem emissão. |
 | E08 | Duas escolas e um arquivo compartilhado | Uma versão física. Apenas acessos autorizados. Trocar de escola, curso ou ID de página não concede leitura indevida. |
-| E09 | Revisão válida, revisão quebrada, reversão e bloqueio parcial | Atualizar somente o mesmo item autorizado. Manter a última versão válida em falha, restaurar com histórico e respeitar bloqueios. |
+| E09 | Propagação automática pausada (P12) | Editar a origem preserva a versão já importada. Outra escola que importar depois recebe a versão atual. |
 | E10 | Certificado genérico e substituição de arte | Exigir revisão para habilitar emissão, preservar documento anterior e validar frente, verso e leitura do QR. |
 | E11 | Três planos, só um link e outro curso pendente | Publicar apenas o curso escolhido com o plano elegível. Sem destaque, barra ou upgrade apontando para plano indisponível. |
 | E12 | SMTP global, SMTP próprio e falha de envio | Remetente e marca corretos, limite isolado, matrícula preservada, alerta acionável e reenvio sem débito. |

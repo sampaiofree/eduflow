@@ -81,13 +81,14 @@ test('a new school claims five credits imports a private workbook and cancels an
     $plan = app(CourseRecordWriter::class)->save($course, Plan::class, ['name' => 'Plano manual', 'price_cents' => 4900, 'status' => 'active', 'checkout_mode' => 'manual', 'delivery_info' => 'Acesso concedido pela escola']);
     app(CourseRecordWriter::class)->updateContentPlans($course, $course->contents()->pluck('id')->all(), [$plan->id]);
     configureSchoolCertificate($course->school);
+    expect(fn () => app(CoursePublishing::class)->publish($course))->toThrow(ValidationException::class, 'Cadastre o WhatsApp de suporte');
+    $school->update(['whatsapp' => '5527999990000']);
+    $school->forceFill(['whatsapp_verified_at' => now()])->save();
+    $course->refresh();
     app(CoursePublishing::class)->publish($course);
     $data = ['name' => 'Aluno Fictício', 'email' => 'student@example.test', 'whatsapp' => '27999990001', 'plan_id' => $plan->id, 'course_id' => $course->id, 'command_id' => 'journey-enrollment'];
     $enrollments = app(EnrollmentWriter::class);
-    expect(fn () => $enrollments->create($admin, $data))->toThrow(ValidationException::class);
     expect(Enrollment::count())->toBe(0)->and(app(LicenseBalance::class)->balance($license))->toBe(5);
-    $school->forceFill(['smtp_enabled' => true])->save();
-    $school->forceFill(['smtp_verified_at' => now()])->save();
     $enrollment = $enrollments->create($admin, $data);
     expect(app(LicenseBalance::class)->balance($license))->toBe(4);
     $enrollment->lead->forceFill(['password' => Hash::make('StudentTestPassword123'), 'must_change_password' => false])->save();
@@ -101,6 +102,6 @@ test('a new school claims five credits imports a private workbook and cancels an
     expect(app(LicenseBalance::class)->balance($license))->toBe($balance);
     expect($enrollment->fresh()->status)->toBe('cancelled');
     Queue::assertPushed(SendLicensingClaim::class);
-    Queue::assertPushed(SendEnrollmentNotice::class, 2);
+    Queue::assertNotPushed(SendEnrollmentNotice::class);
     Http::assertNothingSent();
 })->with(['legacy with recovery' => [false, true, 5], 'exclusive pilot with recovery' => [true, true, 5], 'single use by default' => [true, false, 4]]);

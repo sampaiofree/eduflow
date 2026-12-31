@@ -10,10 +10,10 @@ class PlanUpsell
 
     public function offer(Plan $source): ?array
     {
-        if ($source->checkout_mode === 'manual' || ! $source->upsell_enabled || $source->status !== 'active' || ! $this->validCheckout($source->checkout_url)) {
+        if ($source->checkout_mode !== 'external' || ! $source->upsell_enabled || $source->status !== 'active' || ! $this->validCheckout($source->checkout_url)) {
             return null;
         }
-        $target = Plan::where('school_id', $source->school_id)->where('course_id', $source->course_id)->where('status', 'active')->find($source->upsell_plan_id);
+        $target = Plan::where('school_id', $source->school_id)->where('course_id', $source->course_id)->where('status', 'active')->where('checkout_mode', 'external')->find($source->upsell_plan_id);
         if (! $target || $target->id === $source->id || $target->price_cents <= $source->price_cents || ! $this->validCheckout($target->checkout_url)) {
             return null;
         }

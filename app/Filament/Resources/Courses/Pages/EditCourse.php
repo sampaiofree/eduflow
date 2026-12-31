@@ -17,6 +17,7 @@ use App\Services\LicenseBalance;
 use App\Services\LicensingContext;
 use App\Services\LicensingSettings;
 use App\Services\PartnerCatalog;
+use App\Services\PartnerPlatform;
 use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
 use Filament\Actions\Action;
@@ -45,7 +46,10 @@ class EditCourse extends EditRecord
 
     public function getSubheading(): ?string
     {
-        if (! app(CertificateTemplateResolver::class)->configured($this->record->school)) {
+        if (app(PartnerPlatform::class)->missingSupport($this->record->school)) {
+            return CoursePublishing::SUPPORT_WARNING;
+        }
+        if (! $this->record->school->partner_since && ! app(CertificateTemplateResolver::class)->configured($this->record->school)) {
             return CoursePublishing::TEMPLATE_WARNING;
         }
         if (app(SchoolCapabilities::class)->exclusive()) {
@@ -116,10 +120,14 @@ class EditCourse extends EditRecord
     protected function getHeaderActions(): array
     {
         $mode = app(SchoolContext::class)->adminMode();
+        $publicPageAvailable = fn (): bool => $mode !== 'platform' && $this->record->status === 'published' && ! app(PartnerPlatform::class)->missingSupport($this->record->school);
 
         return [
+            Action::make('supportSettings')->label('Cadastrar WhatsApp')->color('warning')
+                ->visible(fn (): bool => app(PartnerPlatform::class)->missingSupport($this->record->school) && auth()->user()->can('update', $this->record->school))
+                ->url(fn (): string => SchoolResource::getUrl('edit', ['record' => $this->record->school])),
             Action::make('certificateTemplate')->label('Configurar modelo da escola')->color('warning')
-                ->visible(fn (): bool => ! app(CertificateTemplateResolver::class)->configured($this->record->school) && auth()->user()->can('update', $this->record->school))
+                ->visible(fn (): bool => ! $this->record->school->partner_since && ! app(CertificateTemplateResolver::class)->configured($this->record->school) && auth()->user()->can('update', $this->record->school))
                 ->url(fn (): string => SchoolResource::getUrl('certificate-template', ['record' => $this->record->school])),
             LeadResource::enrollAction($this->record)->visible(fn (): bool => $this->record->isLicensed() && $this->record->status === 'published' && app(LicensingSettings::class)->enabled()),
             Action::make('createManualPlan')->label('Criar plano')->visible(fn (): bool => $this->record->isLicensed() && ! $this->record->plans()->exists())
@@ -149,11 +157,11 @@ class EditCourse extends EditRecord
             Action::make('preview')->label('Prévia')->color('gray')->outlined()->url(fn (): string => route('preview.course', $this->record))->openUrlInNewTab(),
             Action::make('copyPublicLink')->label('Copiar link público')
                 ->color('gray')->outlined()
-                ->visible(fn (): bool => $mode !== 'platform' && $this->record->status === 'published')
+                ->visible($publicPageAvailable)
                 ->fillForm(fn (): array => ['url' => route('public.course', [$this->record->school->slug, $this->record->slug])])
                 ->schema([TextInput::make('url')->label('Link público')->readOnly()->copyable()])
                 ->modalSubmitAction(false)->modalCancelActionLabel('Fechar'),
-            Action::make('public')->label('Abrir página')->color('gray')->outlined()->url(fn (): string => route('public.course', ['school' => $this->record->school->slug, 'course' => $this->record->slug, 'tab' => 'estudar']))->openUrlInNewTab()->visible(fn (): bool => $mode !== 'platform' && $this->record->status === 'published'),
+            Action::make('public')->label('Abrir página')->color('gray')->outlined()->url(fn (): string => route('public.course', ['school' => $this->record->school->slug, 'course' => $this->record->slug, 'tab' => 'estudar']))->openUrlInNewTab()->visible($publicPageAvailable),
             Action::make('publish')->label('Publicar para alunos')->color('primary')->requiresConfirmation()->visible(fn (): bool => $mode !== 'platform' && $this->record->status !== 'published')->action(function (): void {
                 app(CoursePublishing::class)->publish($this->record);
                 $this->record->refresh();
@@ -167,7 +175,7 @@ class EditCourse extends EditRecord
                 app(CoursePublishing::class)->changeStatus($this->record, 'draft');
                 $this->refreshFormData(['status']);
             }),
-            Action::make('duplicate')->label('Duplicar')->color('gray')->outlined()->visible(fn (): bool => app(SchoolCapabilities::class)->duplicateCourse(auth()->user(), $this->record))->requiresConfirmation()->action(function (): void {
+            Action::make('duplicate')->label('Duplicar')->color('gray')->outlined()->visible(fn (): bool => ! $this->record->school->partner_since && app(SchoolCapabilities::class)->duplicateCourse(auth()->user(), $this->record))->requiresConfirmation()->action(function (): void {
                 $copy = app(CourseDuplication::class)->duplicate($this->record);
                 $this->redirect(CourseResource::getUrl('edit', ['record' => $copy]));
             }),

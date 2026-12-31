@@ -175,6 +175,7 @@
                 @endif
             </div>
             @include('public.content-list', ['listType' => $listType, 'currentItem' => null])
+            @include('public.whatsapp-button', ['page' => $listTab])
             @if($memberStudy && $sectionItems->isEmpty())
                 <p class="empty-state">{{ $listType === 'pdf' ? 'Nenhuma apostila disponível no seu plano' : 'Nenhuma aula disponível no seu plano' }}</p>
             @endif
@@ -217,6 +218,13 @@
     @endif
     @include('public.course-legal-footer')
 </main>
+@endif
+@if($presentation || $item || $isOfferTab)
+    @include('public.whatsapp-button', ['page' => $tab])
+@endif
+@if(!$preview && $tab === 'planos' && $newEnrollmentsAvailable && filled($school->supportWhatsapp())
+    && $plans->whereIn('id', $eligiblePlanIds)->whereNotIn('id', $memberPlanIds)->contains('checkout_mode', 'pix'))
+    @include('public.pix-dialog')
 @endif
 @unless(!$presentation && $tab === 'planos')
 @php($navigationTabs = !$memberStudy && $showRegistration ? array_diff_key($tabs, ['planos' => true]) : $tabs)

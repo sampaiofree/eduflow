@@ -27,8 +27,8 @@
                 <h3 class="font-semibold">Dados legais do vendedor</h3>
                 <p class="whitespace-pre-line">{{ $school->legal_info }}</p>
             @endif
-            @if(filled($school->whatsapp))
-                <a href="https://wa.me/{{ $school->whatsapp }}" class="w-fit font-semibold text-brand-ink underline underline-offset-4" target="_blank" rel="noopener noreferrer">WhatsApp: +{{ $school->whatsapp }}</a>
+            @if(filled($school->supportWhatsapp()))
+                <a href="https://wa.me/{{ $school->supportWhatsapp() }}" class="w-fit font-semibold text-brand-ink underline underline-offset-4" target="_blank" rel="noopener noreferrer">WhatsApp: +{{ $school->supportWhatsapp() }}</a>
             @endif
         </section>
         <article aria-label="{{ $title }}" class="whitespace-pre-line text-base leading-8 text-slate-700">{{ $text }}</article>

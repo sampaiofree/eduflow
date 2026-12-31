@@ -73,7 +73,7 @@ class LeadRegistrationChaitDelivery
             $school = School::whereKey($interest->school_id)->where('status', 'active')->first();
             $payload = isset($attempt['payload']) ? json_decode(Crypt::decryptString($attempt['payload']), true, flags: JSON_THROW_ON_ERROR) : null;
             $lead = $interest->lead;
-            if (! $payload || ! $school || ! $school->chait_enabled || ! $interest->registered_at || ! $lead->commercial_contact_allowed
+            if (! $payload || ! $school || ! app(PartnerPlatform::class)->chaitReady($school) || ! $interest->registered_at || ! $lead->commercial_contact_allowed
                 || $lead->school_id !== $school->id || Carbon::parse($attempt['expires_at'])->lte(now())
                 || ($interest->delivery['chait']['id'] ?? null) !== $eventId
                 || ($interest->delivery['chait']['status'] ?? null) !== 'sending'

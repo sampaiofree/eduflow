@@ -159,7 +159,7 @@ class LeadResource extends Resource
     {
         return Action::make('resendAccess')->label('Reenviar acesso')->icon('heroicon-o-paper-airplane')->color('gray')
             ->visible(fn (Lead $record): bool => $school?->status === 'active'
-                && (bool) $record->has_active_enrollment)
+                && ! app(PartnerPlatform::class)->usesSupport($school) && (bool) $record->has_active_enrollment)
             ->modalHeading('Reenviar acesso')->modalSubmitActionLabel('Reenviar acesso')->modalCancelActionLabel('Cancelar')
             ->modalDescription(fn (Lead $record): string => 'Enviar novamente os dados de acesso para '.$record->name.'? A senha atual será mantida, a menos que você escolha gerar uma nova.')
             ->fillForm(function (Lead $record) use ($school): array {
@@ -181,7 +181,7 @@ class LeadResource extends Resource
                     ->descriptions(fn (Lead $record): array => [
                         'email' => ! $school || ! app(PartnerPlatform::class)->emailReady($school) ? 'E-mail não habilitado nesta escola.'
                             : (blank($record->email) ? 'Aluno sem e-mail cadastrado.' : 'Enviar para '.$record->email),
-                        'chait' => ! $school?->chait_enabled ? 'Chait não habilitado nesta escola.'
+                        'chait' => ! $school || ! app(PartnerPlatform::class)->chaitReady($school) ? 'Chait não habilitado nesta escola.'
                             : (blank($record->whatsapp_normalized) ? 'Aluno sem WhatsApp cadastrado.' : 'Enviar para +'.$record->whatsapp_normalized),
                     ]),
             ])
@@ -283,12 +283,17 @@ class LeadResource extends Resource
             ])
             ->action(function (array $data, Action $action, $record = null): void {
                 try {
-                    app(EnrollmentWriter::class)->create(auth()->user(), $data, $record instanceof Lead ? $record : null);
+                    $enrollment = app(EnrollmentWriter::class)->create(auth()->user(), $data, $record instanceof Lead ? $record : null);
                 } catch (ValidationException $exception) {
                     Notification::make()->title('Confira os dados da matrícula')->body($exception->validator->errors()->first())->danger()->send();
                     $action->halt();
                 }
-                Notification::make()->title('Matrícula confirmada')->success()->send();
+                $notice = Notification::make()->title('Matrícula confirmada')->success();
+                if (app(PartnerPlatform::class)->usesSupport(app(SchoolContext::class)->requireCurrent())) {
+                    $notice->body('Confirme a identidade do aluno e gere o código de acesso para enviar pelo WhatsApp cadastrado.')
+                        ->actions([Action::make('studentAccess')->label('Abrir matrícula')->url(self::getUrl('view', ['record' => $enrollment->lead_id]))])->persistent();
+                }
+                $notice->send();
             });
     }
 

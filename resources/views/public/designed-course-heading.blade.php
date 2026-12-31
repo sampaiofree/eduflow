@@ -7,7 +7,7 @@
             'coverSummary' => \App\Services\CourseCover::contentSummary($contents),
         ])
     </div>
-    @if(filled($heroDescription) || ($showSupport && $school->whatsapp))
+    @if(filled($heroDescription) || ($showSupport && $school->supportWhatsapp()))
         <div class="grid justify-items-start gap-3">
             @if(filled($heroDescription))
                 @if($showSupport)

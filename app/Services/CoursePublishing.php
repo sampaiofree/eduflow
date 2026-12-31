@@ -11,6 +11,10 @@ class CoursePublishing
 {
     public const string TEMPLATE_WARNING = 'Configure o modelo de certificado da escola antes de publicar o curso.';
 
+    public const string SUPPORT_WARNING = 'Cadastre o WhatsApp de suporte da escola e confirme o código para liberar a página pública. Os alunos precisam dele para receber o acesso e recuperar a senha.';
+
+    private const string PARTNER_TEMPLATE_WARNING = 'O certificado deste curso está indisponível. Entre em contato com a escola responsável antes de publicar.';
+
     public function assertPublishable(Course $course, bool $publishing = false): void
     {
         app(LicensedCourseComposition::class)->assertPublishable($course, $publishing);
@@ -20,6 +24,9 @@ class CoursePublishing
         $errors = [];
         if ($course->school->status !== 'active') {
             $errors['school'] = 'Ative a escola antes de publicar o curso.';
+        }
+        if ($publishing && app(PartnerPlatform::class)->missingSupport($course->school)) {
+            throw ValidationException::withMessages(['whatsapp' => self::SUPPORT_WARNING]);
         }
         foreach ($active as $plan) {
             app(CourseRecordWriter::class)->validateRecord($plan);
@@ -49,12 +56,12 @@ class CoursePublishing
             $resolver = app(CertificateTemplateResolver::class);
             $template = $resolver->school($course->school);
             if (! $resolver->ready($template)) {
-                $errors['certificate_template'] = self::TEMPLATE_WARNING;
+                $errors['certificate_template'] = $course->school->partner_since ? self::PARTNER_TEMPLATE_WARNING : self::TEMPLATE_WARNING;
             } else {
                 try {
                     app(CertificateRenderer::class)->validateConfiguration($course->school, $template);
                 } catch (MediaUnavailable|ValidationException) {
-                    $errors['certificate_template'] = 'Não foi possível validar o modelo de certificado. Confira as artes e o armazenamento da escola.';
+                    $errors['certificate_template'] = $course->school->partner_since ? self::PARTNER_TEMPLATE_WARNING : 'Não foi possível validar o modelo de certificado. Confira as artes e o armazenamento da escola.';
                 }
             }
         }
@@ -74,6 +81,11 @@ class CoursePublishing
                 app(SchoolStorage::class)->requireSettings($course->school_id);
             }
             $locked = Course::lockForUpdate()->findOrFail($course->id);
+            try {
+                app(SchoolCertificateTemplateSettings::class)->inheritForPublication($locked);
+            } catch (MediaUnavailable|ValidationException) {
+                throw ValidationException::withMessages(['certificate_template' => self::PARTNER_TEMPLATE_WARNING]);
+            }
             $this->assertPublishable($locked, true);
             $locked->forceFill(['status' => 'published', 'first_published_at' => $locked->first_published_at ?? now()])->save();
             Log::info('Curso publicado', ['course_id' => $locked->id, 'school_id' => $locked->school_id, 'user_id' => auth()->id()]);

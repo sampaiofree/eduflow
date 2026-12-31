@@ -20,6 +20,9 @@ class EnrollmentChaitDelivery
 {
     public function prepare(Enrollment $enrollment, School $school, #[SensitiveParameter] ?string $password): void
     {
+        if (($enrollment->delivery['chait']['status'] ?? null) !== 'pending') {
+            return;
+        }
         $enrollment->loadMissing(['lead', 'course', 'plan']);
         $lead = $enrollment->lead;
         $delivery = $enrollment->delivery;
@@ -80,7 +83,7 @@ class EnrollmentChaitDelivery
             $school = School::whereKey($enrollment->school_id)->where('status', 'active')->first();
             $payload = isset($attempt['payload']) ? json_decode(Crypt::decryptString($attempt['payload']), true, flags: JSON_THROW_ON_ERROR) : null;
             $lead = $enrollment->lead;
-            if (! $payload || ! $school || ! $school->chait_enabled || $enrollment->status !== 'active'
+            if (! $payload || ! $school || ! app(PartnerPlatform::class)->chaitReady($school) || $enrollment->status !== 'active'
                 || $lead->school_id !== $school->id || Carbon::parse($attempt['expires_at'])->lte(now())
                 || ($enrollment->delivery['chait']['id'] ?? null) !== $eventId
                 || ($enrollment->delivery['chait']['status'] ?? null) !== 'sending'

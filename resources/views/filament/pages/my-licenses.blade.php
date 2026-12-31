@@ -1,4 +1,10 @@
 <x-filament-panels::page>
+    @if(app(\App\Services\PartnerPlatform::class)->missingSupport($school))
+        <x-filament::section heading="WhatsApp de suporte obrigatório">
+            <p class="mb-3 text-sm">Você pode importar os cursos agora. Para liberar as páginas públicas, cadastre e confirme o WhatsApp pelo qual os alunos vão solicitar o acesso e recuperar a senha.</p>
+            <x-filament::button tag="a" :href="\App\Filament\Resources\Schools\SchoolResource::getUrl('edit', ['record' => $school])">Cadastrar WhatsApp</x-filament::button>
+        </x-filament::section>
+    @endif
     @if($school->partner_since)
         <x-filament::section heading="Selecionar conteúdos ou montar um combo">
             @foreach($licenses as $license)
@@ -57,9 +63,10 @@
             </x-filament::section>
         @endforeach
         {{ $licenses->links() }}
-        @unless($storageReady && $deliveryReady)<x-filament::section heading="Preparar minha escola">
-            <div class="flex flex-wrap gap-2">@unless($storageReady)<x-filament::button tag="a" color="gray" :href="$this->storageUrl($school->id)">Configurar armazenamento</x-filament::button>@endunless @unless($deliveryReady)<x-filament::button tag="a" color="gray" :href="$this->integrationsUrl($school->id)">Configurar envio</x-filament::button>@endunless</div>
-        </x-filament::section>@endunless
+        @php($configureDelivery = !$deliveryReady && auth()->user()->can('manageIntegrations', $school))
+        @if(!$storageReady || $configureDelivery)<x-filament::section heading="Preparar minha escola">
+            <div class="flex flex-wrap gap-2">@unless($storageReady)<x-filament::button tag="a" color="gray" :href="$this->storageUrl($school->id)">Configurar armazenamento</x-filament::button>@endunless @if($configureDelivery)<x-filament::button tag="a" color="gray" :href="$this->integrationsUrl($school->id)">Configurar envio</x-filament::button>@endif</div>
+        </x-filament::section>@endif
         @if($detail)
             <x-filament::section :heading="'Extrato · '.$detail->offer->headline">
                 <div class="grid gap-2 text-sm">

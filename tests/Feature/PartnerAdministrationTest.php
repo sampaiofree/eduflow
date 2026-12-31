@@ -191,3 +191,50 @@ test('a stale reversal cannot invalidate credits until the administrator reviews
         ->assertHasNoErrors()->assertSet('balance', 3);
     expect($wallet->reconcile($school->id))->toBeTrue();
 });
+
+test('a school invitation cannot add an administrator who already manages a different school', function (): void {
+    officialPartnerProducer();
+    $school = School::factory()->create(['partner_since' => now()]);
+    $recipient = User::factory()->hasAttached(School::factory()->create())->create();
+    $this->mock(SchoolIntegrationConnections::class)->shouldNotReceive('sendEmail');
+
+    Livewire::test(PartnerSettings::class)->call('choose', $school->id)
+        ->set('invite', ['name' => $recipient->name, 'email' => $recipient->email])->call('sendInvite')
+        ->assertHasErrors('invite.email')->assertSee('Este administrador já está vinculado a outra escola.');
+
+    $this->assertDatabaseCount('partner_registrations', 0);
+});
+
+test('an invitation stops working if the recipient joins another school before accepting', function (): void {
+    officialPartnerProducer();
+    $school = School::factory()->create(['partner_since' => now()]);
+    $recipient = User::factory()->create();
+    $this->mock(SchoolIntegrationConnections::class)->shouldReceive('sendEmail')->once()
+        ->withArgs(function (School $sender, string $email, string $subject, string $body) use (&$token): bool {
+            preg_match('~/confirmar/([a-zA-Z0-9]+)~', $body, $matches);
+            $token = $matches[1];
+
+            return true;
+        });
+    Livewire::test(PartnerSettings::class)->call('choose', $school->id)->set('invite', [
+        'name' => $recipient->name, 'email' => $recipient->email,
+    ])->call('sendInvite')->assertHasNoErrors();
+    $other = School::factory()->create();
+    $recipient->schools()->attach($other);
+
+    $this->actingAs($recipient)->post(route('partner.activate', $token))->assertConflict();
+
+    expect($recipient->schools()->sole()->is($other))->toBeTrue();
+    $this->assertDatabaseHas('partner_registrations', ['school_id' => $school->id, 'used_at' => null]);
+});
+
+test('ambiguous historic memberships do not authorize school management until corrected', function (): void {
+    officialPartnerProducer();
+    $schools = School::factory()->count(2)->create();
+    $admin = User::factory()->hasAttached($schools)->create();
+
+    expect($admin->canManageSchool($schools[0]->id))->toBeFalse();
+    expect($admin->canManageSchool($schools[1]->id))->toBeFalse();
+    expect(auth()->user()->canManageSchool($schools[1]->id))->toBeTrue();
+    $this->actingAs($admin)->get(PartnerSettings::getUrl())->assertForbidden();
+});

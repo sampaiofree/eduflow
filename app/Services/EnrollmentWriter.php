@@ -295,7 +295,7 @@ class EnrollmentWriter
             $course = Course::where('school_id', $school->id)->publiclyVisible()->whereKey($data['course_id'])->lockForUpdate()->first();
             $plan = $course ? Plan::where('school_id', $school->id)->where('course_id', $course->id)
                 ->where('status', 'active')->whereKey($data['plan_id'])->sharedLock()->first() : null;
-            if (! $plan) {
+            if (! $plan || ($plan->checkout_mode === 'pix' && ($webhook || $tokenHash !== null))) {
                 abort_if($tokenHash !== null, 404, 'Curso ou plano indisponível.');
                 throw ValidationException::withMessages(['plan_id' => 'Selecione um plano ativo de um curso publicado desta escola.']);
             }
@@ -307,8 +307,11 @@ class EnrollmentWriter
             if ($licensed && ! app(LicensingSettings::class)->allowsNewLicensedEnrollments()) {
                 throw ValidationException::withMessages(['plan_id' => 'Novas matrículas licenciadas estão temporariamente bloqueadas.']);
             }
-            if ($licensed && ($source === 'manual' || $currentSchool->partner_since) && ! (app(PartnerPlatform::class)->emailReady($currentSchool, true) || ($currentSchool->chait_enabled && $currentSchool->chait_verified_at && filled($currentSchool->chait_webhook_url)))) {
-                Log::info('Matrícula licenciada bloqueada por entrega', ['school_id' => $school->id, 'course_id' => $course->id]);
+            $platform = app(PartnerPlatform::class);
+            if ($platform->missingSupport($currentSchool)) {
+                throw ValidationException::withMessages(['plan_id' => 'Cadastre o WhatsApp de suporte da escola antes de matricular.']);
+            }
+            if ($licensed && $source === 'manual' && ! $currentSchool->requiresIntegrationAccess() && ! $platform->enrollmentDeliveryReady($currentSchool)) {
                 throw ValidationException::withMessages(['plan_id' => 'Configure o e-mail ou o Chait da sua escola antes de matricular.']);
             }
 
@@ -341,6 +344,9 @@ class EnrollmentWriter
                 $this->ensureAvailable($school, $lead->id, $plan->id);
             }
             $lead->email = $email;
+            if ($lead->password === null && $platform->usesSupport($currentSchool)) {
+                $lead->forceFill(['password' => Hash::make(Str::random(48)), 'must_change_password' => true, 'temporary_password_expires_at' => null]);
+            }
             $password = $lead->password === null ? $this->temporaryPassword($lead) : null;
             $lead->save();
 
@@ -348,7 +354,7 @@ class EnrollmentWriter
             $enrollment->forceFill([
                 'school_id' => $school->id, 'lead_id' => $lead->id, 'course_id' => $course->id, 'plan_id' => $plan->id,
                 'source' => $source, 'external_reference' => $reference, 'external_payload_hash' => $licensed || $reference !== null ? $fingerprint : null,
-                'delivery' => $this->pendingDelivery(),
+                'delivery' => $this->pendingDelivery($currentSchool, $lead),
                 ...($licensed && $source === 'manual' ? ['command_id' => $commandId ?? (string) Str::ulid()] : []),
                 ...($webhook !== null ? ['enrollment_webhook_id' => $webhook->id, 'external_product_id' => $data['external_product_id'] ?? null, 'external_offer_id' => $data['external_offer_id']] : []),
             ])->save();
@@ -470,7 +476,7 @@ class EnrollmentWriter
     {
         return array_values(array_filter(['email', 'chait'], fn (string $channel): bool => $channel === 'email'
             ? app(PartnerPlatform::class)->emailReady($school) && filled($lead->email)
-            : $school->chait_enabled && filled($lead->whatsapp_normalized)));
+            : app(PartnerPlatform::class)->chaitReady($school) && filled($lead->whatsapp_normalized)));
     }
 
     /** @param list<string> $channels */
@@ -480,6 +486,9 @@ class EnrollmentWriter
         [$current, $password] = DB::transaction(function () use ($school, $enrollment, $channels, $generateNewPassword): array {
             $current = $this->locked($school, $enrollment);
             $lead = Lead::where('school_id', $school->id)->whereKey($current->lead_id)->lockForUpdate()->firstOrFail();
+            if (app(PartnerPlatform::class)->usesSupport($school)) {
+                throw ValidationException::withMessages(['channels' => 'Use o WhatsApp de suporte para entregar o código de acesso.']);
+            }
             if ($current->status !== 'active' || ! $lead->password) {
                 throw ValidationException::withMessages(['enrollment' => 'Esta ação não está disponível para a matrícula e a credencial atuais.']);
             }
@@ -488,7 +497,7 @@ class EnrollmentWriter
                 $password = $this->temporaryPassword($lead);
                 $lead->save();
             }
-            $pending = array_intersect_key($this->pendingDelivery(), array_flip($channels));
+            $pending = array_intersect_key($this->pendingDelivery($school, $lead), array_flip($channels));
             $current->forceFill(['delivery' => array_replace($current->delivery ?? [], $pending)])->save();
             if (in_array('chait', $channels, true)) {
                 $this->chaitDelivery->prepare($current, $school, $password);
@@ -541,12 +550,15 @@ class EnrollmentWriter
         return $password;
     }
 
-    private function pendingDelivery(): array
+    private function pendingDelivery(School $school, Lead $lead): array
     {
-        return [
-            'email' => ['id' => (string) Str::ulid(), 'status' => 'pending'],
-            'chait' => ['id' => (string) Str::ulid(), 'status' => 'pending'],
-        ];
+        $channels = $school->requiresIntegrationAccess() ? self::availableChannels($school, $lead) : ['email', 'chait'];
+        $delivery = [];
+        foreach (['email', 'chait'] as $channel) {
+            $delivery[$channel] = ['id' => (string) Str::ulid(), 'status' => in_array($channel, $channels, true) ? 'pending' : 'skipped'];
+        }
+
+        return $delivery;
     }
 
     private function cancelPending(array $delivery): array
@@ -566,6 +578,9 @@ class EnrollmentWriter
     {
         DB::afterCommit(function () use ($enrollment, $password, $channels): void {
             foreach (array_intersect_key($enrollment->delivery, array_flip($channels)) as $channel => $notification) {
+                if ($notification['status'] !== 'pending') {
+                    continue;
+                }
                 try {
                     SendEnrollmentNotice::dispatch($enrollment->id, $channel, $notification['id'], $channel === 'chait' ? null : $password);
                 } catch (Throwable) {

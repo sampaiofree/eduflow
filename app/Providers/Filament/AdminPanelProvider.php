@@ -3,6 +3,7 @@
 namespace App\Providers\Filament;
 
 use App\Filament\AdminNavigation;
+use App\Filament\Pages\Auth\EditProfile;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Http\Middleware\EnsureAdministratorIsActive;
 use App\Services\PartnerPlatform;
@@ -44,7 +45,7 @@ class AdminPanelProvider extends PanelProvider
             ->passwordReset()
             ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER, fn () => view('filament.partner-login', ['open' => app(PartnerPlatform::class)->publicRegistrationAvailable()]))
             ->brandName('EduFlow')
-            ->profile()
+            ->profile(EditProfile::class)
             ->navigation(AdminNavigation::build(...))
             ->navigationGroups([
                 NavigationGroup::make(SchoolResource::SCHOOL_NAVIGATION_GROUP)

@@ -15,6 +15,7 @@ A revisão foi documental/estática. Não executou suítes, não verificou produ
 | P09 | Confirmação financeira, reembolso/chargeback automático e atribuição de receita | API/webhooks concedem matrículas com dados mapeados. O fluxo legado do aluno não registra liquidação/receita. O licenciamento tem adaptador financeiro normalizado, com homologação de provedor real pendente. |
 | P11 | Atualização dos textos legais padrão embutidos | SchoolLegalDocuments ainda contém a descrição de acesso pago externo e dados de captação, sem descrever integralmente conta, matrícula e emissão atuais. A revisão preservou esses textos por estarem em código. |
 | P10 | Correção/segunda emissão excepcional e motivo de revogação | Emissão é única. O painel desativa/reativa, sem editar documento finalizado, cobrar correção ou exigir motivo. A proposta original previa revoked com motivo; o modelo atual usa disabled. |
+| P12 | Propagação de atualizações de cursos para escolas parceiras | Pausada em 31/12/2026. Cada escola mantém a versão importada das aulas e apostilas. Novas importações usam a versão atual do catálogo. |
 
 P03–P05 são pendências anteriores ainda aplicáveis. P08 vem das anotações atuais. P09 e parte de P10 descrevem limites de escopo e diferenças com planejamento; não são autorização para implementá-los.
 
@@ -45,6 +46,10 @@ P03–P05 são pendências anteriores ainda aplicáveis. P08 vem das anotações
 ### P11 — Textos legais padrão embutidos
 
 [SchoolLegalDocuments](../app/Services/SchoolLegalDocuments.php) ainda descreve a entrega paga como externa e usa a base anterior de captação. Atualizar os arquivos Markdown não altera o texto servido pela aplicação. A documentação atual descreve o produto; a revisão do texto padrão e dos documentos cadastrados por escola permanece separada, sem mudanças PHP nesta tarefa.
+
+### P12 — Propagação de atualizações dos cursos
+
+Definir quando e como oferecer às parceiras as edições, inclusões e retiradas de aulas e apostilas da escola oficial. Preparar arquivos compartilhados para novas importações não altera os cursos já importados. Antes de retomar a propagação, definir critérios de aprovação, conferir permissões e garantir histórico e reversão sem perda de acesso dos alunos. Ver [requisitos das escolas parceiras](EduFlow_PRD_Escolas_Parceiras_v1.0.md).
 
 ## 2. Pontos antigos resolvidos e diferenças atuais
 

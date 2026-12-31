@@ -1,15 +1,27 @@
 <div class="mx-auto mt-8 max-w-3xl text-center">
     @if($plans->isNotEmpty() && ($preview || $newEnrollmentsAvailable))
         @php($hasManualEnrollment = $plans->contains('checkout_mode', 'manual'))
+        @php($hasPix = $plans->contains('checkout_mode', 'pix'))
         <section aria-labelledby="secure-purchase-title" class="flex items-start gap-3 rounded-2xl bg-white p-4 text-left sm:p-5">
-            <i data-lucide="{{ $hasManualEnrollment ? 'headset' : 'shield-check' }}" class="size-6 shrink-0 text-brand-ink" aria-hidden="true"></i>
+            <i data-lucide="{{ $hasManualEnrollment || $hasPix ? 'headset' : 'shield-check' }}" class="size-6 shrink-0 text-brand-ink" aria-hidden="true"></i>
             <div class="grid gap-1">
-                @if($hasManualEnrollment)
+                @if($hasManualEnrollment || $hasPix)
                     <h2 id="secure-purchase-title" class="font-bold">Como fazer sua matrícula</h2>
-                    <p class="text-sm leading-relaxed text-slate-600">Nos planos com matrícula pela escola, fale com a equipe para combinar o pagamento e receber as instruções de acesso.</p>
+                    @if($hasPix)
+                        <p class="text-sm leading-relaxed text-slate-600">Ao pagar com Pix, envie o comprovante pelo WhatsApp. A escola confere o pagamento e libera seu acesso.</p>
+                    @endif
+                    @if($hasManualEnrollment)
+                        <p class="text-sm leading-relaxed text-slate-600">Nos planos com matrícula pela escola, fale com a equipe para combinar o pagamento e receber as instruções de acesso.</p>
+                    @endif
                 @else
                     <h2 id="secure-purchase-title" class="font-bold">Compra segura</h2>
+                    @if(app(\App\Services\PartnerPlatform::class)->usesSupport($school))
+                    <p class="text-sm leading-relaxed text-slate-600">Confira o plano e o valor antes de pagar. Depois, solicite seu acesso pelo WhatsApp de suporte da escola.</p>
+                    @elseif($school->requiresIntegrationAccess() && ! app(\App\Services\PartnerPlatform::class)->emailReady($school))
+                    <p class="text-sm leading-relaxed text-slate-600">Confira o plano, o valor e seu WhatsApp antes de pagar. Receba seu acesso pelo WhatsApp após a confirmação do pagamento.</p>
+                    @else
                     <p class="text-sm leading-relaxed text-slate-600">Confira o plano, o valor e seu e-mail antes de pagar. Receba seu acesso por e-mail após a confirmação do pagamento.</p>
+                    @endif
                 @endif
             </div>
         </section>

@@ -1,25 +1,29 @@
 <x-filament-panels::page>
 <div class="partner workspace">
     @include('filament.partner-steps', ['step' => 3])
+    @include('filament.partner-support')
     @if(!$course)
         <h2>Configurar meus cursos</h2>
+        <p class="text-(--admin-muted)">Comece por um curso. Você pode publicar os demais depois, no painel da escola.</p>
         @foreach($courses as $item)
-            @php($plans=$item->plans->where('checkout_mode','external'))
+            @php($plans = $item->plans->whereIn('checkout_mode', \App\Services\PartnerSales::CHECKOUT_MODES))
+            @php($configured = $plans->filter(fn ($plan) => filled($plan->checkout_mode === 'pix' ? $plan->pix_code : $plan->checkout_url))->count())
             <div class="panel flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h3 class="text-base font-semibold">{{ $item->title }}</h3>
-                    <p class="text-(--admin-muted)">{{ $plans->isNotEmpty() ? $plans->whereNotNull('checkout_url')->count().' de '.$plans->count().' planos com link' : ($item->plans->isEmpty() ? 'Sem planos' : 'Matrícula manual') }}</p>
+                    <span class="badge">{{ match($item->status) { 'published' => 'Publicado', 'archived' => 'Arquivado', default => 'Rascunho' } }}</span>
+                    <p class="text-(--admin-muted)">{{ $plans->isNotEmpty() ? $configured.' de '.$plans->count().' planos com pagamento configurado' : ($item->plans->isEmpty() ? 'Sem planos' : 'Matrícula manual') }}</p>
                 </div>
                 @if($item->plans->isEmpty())
                     <a class="secondary max-sm:w-full" href="{{ \App\Filament\Resources\Courses\CourseResource::plansUrl($item) }}">Criar primeiro plano <x-heroicon-m-arrow-right class="size-4" /></a>
                 @else
-                    <a class="secondary max-sm:w-full" href="{{ $this::getUrl(['course'=>$item->id]) }}">Continuar configuração <x-heroicon-m-arrow-right class="size-4" /></a>
+                    <a @class(['max-sm:w-full', 'primary' => $loop->first && $item->status === 'draft', 'secondary' => !$loop->first || $item->status !== 'draft']) href="{{ $this::getUrl(['course'=>$item->id]) }}">{{ $item->status === 'published' ? 'Editar vendas' : 'Continuar configuração' }} <x-heroicon-m-arrow-right class="size-4" /></a>
                 @endif
             </div>
         @endforeach
         {{ $courses->links() }}
     @else
-        @php($plans = $course->plans->where('checkout_mode', 'external'))
+        @php($plans = $course->plans->whereIn('checkout_mode', \App\Services\PartnerSales::CHECKOUT_MODES))
         <section class="panel space-y-5">
             <header class="space-y-2">
                 <div class="flex flex-wrap items-center gap-2">
@@ -29,48 +33,113 @@
                 @if($course->plans->isEmpty())
                     <p class="text-(--admin-muted)">Este curso ainda não tem planos. Para vender, crie um plano e vincule as aulas ou apostilas pagas. Se o curso tiver uma amostra gratuita, você pode publicá-la sem um plano.</p>
                 @elseif($plans->isEmpty())
-                    <p class="text-(--admin-muted)">Os planos deste curso usam matrícula manual. Para vender por link, altere a modalidade do plano para checkout externo.</p>
+                    <p class="text-(--admin-muted)">Os planos deste curso usam matrícula manual. Para vender pela página do curso, edite um plano e escolha checkout externo ou Pix.</p>
                 @else
-                    <p class="text-(--admin-muted)">Adicione seus links de pagamento. Você pode começar com apenas um plano. Deixe os demais links em branco para mantê-los fora da venda.</p>
+                    <p class="text-(--admin-muted)">Cole o link de checkout ou o código Pix de cada plano que quer vender. Os planos em branco ficam fora da venda.</p>
+                    @if($course->status === 'published')
+                        <p class="attention">Ao salvar, as alterações dos planos ativos aparecem na página do curso. Limpar o link ou o código retira o plano de venda.</p>
+                    @endif
                     <details class="group">
-                        <summary><x-heroicon-o-question-mark-circle class="size-5" />Onde encontro esse link?<x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" /></summary>
-                        <p class="notice">Na plataforma de pagamento, abra o produto, selecione a oferta e copie o link da página de pagamento. Testar abre a página sem confirmar preço, pagamento ou matrícula.</p>
+                        <summary><x-heroicon-o-question-mark-circle class="size-5" />Qual forma de pagamento escolher?<x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" /></summary>
+                        <div class="notice space-y-2">
+                            <p><strong>Link do checkout</strong> · Copie o endereço da página de pagamento da sua plataforma. Use “Testar” para abrir a página e conferir o valor.</p>
+                            <p><strong>Pix Copia e Cola</strong> · O aluno paga pelo banco e envia o comprovante pelo WhatsApp. Você confere o recebimento na conta da escola e faz a matrícula pelo painel.</p>
+                        </div>
                     </details>
                 @endif
             </header>
-            @if($errors->any())<p role="alert" class="attention">{{ $errors->first() }}</p>@endif
+
             @foreach($plans as $plan)
+                @php($isPix = ($rows[$plan->id]['checkout_mode'] ?? null) === 'pix')
                 <section wire:key="sales-plan-{{ $plan->id }}" class="overflow-hidden rounded-xl border border-(--admin-border)">
                     <div class="grid items-start gap-4 p-4 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:p-5">
-                        <h3 class="text-base font-semibold sm:col-span-2">{{ $plan->name }}</h3>
-                        <label>Preço no site (R$)
-                            <input inputmode="decimal" wire:model.blur="rows.{{ $plan->id }}.price">
-                            @error("rows.$plan->id.price")<small>{{ $message }}</small>@enderror
-                        </label>
-                        <label>Horas do certificado
-                            <input type="number" min="1" max="100000" step="1" placeholder="Sem certificado" wire:model.blur="rows.{{ $plan->id }}.certificate_hours">
-                            <small>Deixe em branco para não oferecer certificado. Vale para novas matrículas.</small>
-                            @error("rows.$plan->id.certificate_hours")<small>{{ $message }}</small>@enderror
-                        </label>
-                        <div class="sm:col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center" x-data="{ link: $wire.entangle('rows.{{ $plan->id }}.url') }">
-                            <label class="col-span-2 mb-1.5" for="payment-url-{{ $plan->id }}">Link de pagamento</label>
-                            <input id="payment-url-{{ $plan->id }}" type="url" placeholder="https://" x-model="link">
-                            <a class="secondary ml-2" x-cloak x-show="/^https:\/\/[^@\s\\/?#]+(\/[^\s\\]*)?$/i.test(link)" :href="/^https:\/\/[^@\s\\/?#]+(\/[^\s\\]*)?$/i.test(link) ? link : null" target="_blank" rel="noopener noreferrer">Testar <x-heroicon-m-arrow-top-right-on-square class="size-4" /></a>
-                            @error("rows.$plan->id.url")<small class="col-span-2 mt-1 text-red-700 dark:text-red-300">{{ $message }}</small>@enderror
+                        <div class="flex flex-wrap items-baseline justify-between gap-2 sm:col-span-2">
+                            <h3 id="plan-name-{{ $plan->id }}" class="text-base font-semibold">{{ $plan->name }}</h3>
+                            @unless($canManageIntegrations)
+                                <span class="text-sm text-(--admin-muted)">
+                                    <strong>{{ $plan->formattedPrice() }}</strong> · {{ $plan->certificate_hours ? 'Certificado de '.$plan->certificate_hours.' h' : 'Sem certificado' }}
+                                </span>
+                            @endunless
                         </div>
+                        @if($canManageIntegrations)
+                            <label>Preço no site (R$)
+                                <input inputmode="decimal" wire:model.blur="rows.{{ $plan->id }}.price">
+                                @error("rows.$plan->id.price")<small>{{ $message }}</small>@enderror
+                            </label>
+                            <label>Horas do certificado
+                                <input type="number" min="1" max="100000" step="1" placeholder="Sem certificado" wire:model.blur="rows.{{ $plan->id }}.certificate_hours">
+                                <small>Deixe em branco para não oferecer certificado. Vale para novas matrículas.</small>
+                                @error("rows.$plan->id.certificate_hours")<small>{{ $message }}</small>@enderror
+                            </label>
+                        @endif
+                        <fieldset class="min-w-0 sm:col-span-2">
+                            <legend class="sr-only">Forma de pagamento de {{ $plan->name }}</legend>
+                            <div class="flex flex-wrap gap-2">
+                                @foreach(['external' => 'Link externo', 'pix' => 'Pix Copia e Cola'] as $mode => $label)
+                                    <label class="flex! min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-(--admin-border) px-3 has-checked:border-(--admin-primary) has-checked:bg-(--admin-primary-soft)">
+                                        <input type="radio" name="payment-mode-{{ $plan->id }}" wire:model.live="rows.{{ $plan->id }}.checkout_mode" value="{{ $mode }}" class="size-4 accent-blue-700">
+                                        {{ $label }}
+                                    </label>
+                                @endforeach
+                            </div>
+                        </fieldset>
+                        @if($isPix)
+                            <div wire:key="pix-{{ $plan->id }}" class="min-w-0 space-y-3 sm:col-span-2">
+                                <div class="space-y-1.5">
+                                    <label for="pix-code-{{ $plan->id }}">Código Pix Copia e Cola<span class="sr-only"> de {{ $plan->name }}</span></label>
+                                    <p id="pix-help-{{ $plan->id }}" class="text-sm text-(--admin-muted)">
+                                        No app do banco da escola, gere um Pix estático reutilizável {{ $canManageIntegrations ? 'com o preço indicado acima' : 'de '.$plan->formattedPrice() }}.
+                                        Se gerar sem valor, o aluno precisará digitá-lo no banco. Cole o código completo aqui. Uma chave Pix ou um link não funcionam.
+                                    </p>
+                                    <textarea id="pix-code-{{ $plan->id }}" wire:model="rows.{{ $plan->id }}.pix_code" rows="3" placeholder="000201…"
+                                        autocomplete="off" autocapitalize="off" spellcheck="false"
+                                        class="block w-full rounded-lg border border-(--admin-input-border) bg-(--admin-surface) px-3 py-2 font-mono text-sm wrap-anywhere"
+                                        aria-describedby="pix-help-{{ $plan->id }}{{ $errors->has('rows.'.$plan->id.'.pix_code') ? ' pix-error-'.$plan->id : '' }}"
+                                        @error("rows.$plan->id.pix_code") aria-invalid="true" @enderror></textarea>
+                                    @error("rows.$plan->id.pix_code")<small role="alert" id="pix-error-{{ $plan->id }}" class="text-red-700 dark:text-red-300">{{ $message }}</small>@enderror
+                                    <small>Quem comprar verá o código. Prefira uma chave aleatória no banco para evitar expor seu CPF.</small>
+                                </div>
+                                @if(filled($school->supportWhatsapp()))
+                                    <p class="notice">O aluno envia o comprovante ao WhatsApp da escola <strong>+{{ $school->supportWhatsapp() }}</strong>. Confira o valor recebido no banco antes de usar “Matricular aluno” no painel.</p>
+                                @else
+                                    <div class="attention">
+                                        <strong>Cadastre o WhatsApp de atendimento para receber comprovantes.</strong>
+                                        <p>Confirme o número com o código enviado pelo WhatsApp. O código Pix continuará preenchido.</p>
+                                        <button type="button" wire:click="mountAction('supportWhatsapp')" class="secondary">Cadastrar WhatsApp</button>
+                                    </div>
+                                @endif
+                            </div>
+                        @else
+                            <div wire:key="external-{{ $plan->id }}" class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center sm:col-span-2"
+                                x-data="{
+                                    link: $wire.entangle('rows.{{ $plan->id }}.url'),
+                                    get destination() {
+                                        try {
+                                            const url = new URL(this.link)
+                                            return /^https:\/\//i.test(this.link) && !url.username && !url.password && !/[\s\\]/.test(this.link) ? url.href : null
+                                        } catch { return null }
+                                    }
+                                }">
+                                <label class="col-span-2 mb-1.5" for="payment-url-{{ $plan->id }}">Link do checkout<span class="sr-only"> de {{ $plan->name }}</span></label>
+                                <input id="payment-url-{{ $plan->id }}" type="url" placeholder="https://" x-model.trim="link" autocomplete="off" spellcheck="false" maxlength="2048"
+                                    @error("rows.$plan->id.url") aria-invalid="true" aria-describedby="url-error-{{ $plan->id }}" @enderror>
+                                <a class="secondary ml-2" x-cloak x-show="destination" :href="destination" target="_blank" rel="noopener noreferrer"
+                                    x-tooltip="{ content: 'Abrir o checkout em outra aba para conferir o valor', theme: $store.theme }">
+                                    Testar<span class="sr-only"> checkout de {{ $plan->name }} em outra aba</span> <x-heroicon-m-arrow-top-right-on-square class="size-4" />
+                                </a>
+                                @error("rows.$plan->id.url")<small role="alert" id="url-error-{{ $plan->id }}" class="col-span-2 mt-1 text-red-700 dark:text-red-300">{{ $message }}</small>@enderror
+                            </div>
+                        @endif
                     </div>
-                    <div class="flex flex-wrap items-center justify-between gap-x-4 border-t border-(--admin-border) bg-(--admin-row-hover) px-4 py-2 sm:px-5">
-                        <p class="max-w-2xl text-(--admin-muted)">{{ $automatic[$plan->id] && $plan->status==='active' && $course->status==='published'?'Matrícula automática configurada.':($connections->isEmpty()?'Matrícula automática não configurada. Após receber o pagamento, matricule o aluno manualmente.':($plan->paymentOfferMappings->isEmpty()?'Falta vincular uma oferta.':'Publicação ou ativação pendente.')) }}</p>
-                        <a class="shrink-0" href="{{ \App\Filament\Pages\PartnerPayments::getUrl(['plan'=>$plan->id]) }}">{{ $connections->isEmpty()?'Conectar plataforma':($plan->paymentOfferMappings->isEmpty()?'Vincular oferta':'Gerenciar integração') }} <x-heroicon-m-arrow-right class="size-4" /></a>
-                    </div>
+                    @if($canManageIntegrations && !$isPix && $plan->checkout_mode === 'external')
+                        <div class="flex flex-wrap items-center justify-between gap-x-4 border-t border-(--admin-border) bg-(--admin-row-hover) px-4 py-2 sm:px-5">
+                            <p class="max-w-2xl text-(--admin-muted)">{{ $automatic[$plan->id] && $plan->status==='active' && $course->status==='published'?'Matrícula automática configurada.':($connections->isEmpty()?'Matrícula automática não configurada. Após receber o pagamento, matricule o aluno manualmente.':($plan->paymentOfferMappings->isEmpty()?'Falta vincular uma oferta.':'Publicação ou ativação pendente.')) }}</p>
+                            <a class="shrink-0" href="{{ \App\Filament\Pages\PartnerPayments::getUrl(['plan'=>$plan->id]) }}">{{ $connections->isEmpty()?'Conectar plataforma':($plan->paymentOfferMappings->isEmpty()?'Vincular oferta':'Gerenciar integração') }} <x-heroicon-m-arrow-right class="size-4" /></a>
+                        </div>
+                    @endif
                 </section>
             @endforeach
-            @unless(app(\App\Services\CertificateTemplateResolver::class)->configured($course->school))
-                <p class="attention">{{ \App\Services\CoursePublishing::TEMPLATE_WARNING }}
-                    <a class="underline" href="{{ \App\Filament\Resources\Schools\SchoolResource::getUrl('certificate-template', ['record' => $course->school]) }}">Configurar modelo</a>
-                </p>
-            @endunless
-            <a @class(['max-sm:w-full', 'primary' => $course->plans->isEmpty(), 'secondary' => $course->plans->isNotEmpty()]) href="{{ \App\Filament\Resources\Courses\CourseResource::plansUrl($course) }}"><x-heroicon-o-pencil-square class="size-5" />{{ $course->plans->isEmpty()?'Criar primeiro plano':'Editar planos' }}</a>
+            <a @class(['max-sm:w-full', 'primary' => $course->plans->isEmpty(), 'secondary' => $course->plans->isNotEmpty()]) x-tooltip="{ content: 'Ajustar preços, certificados e conteúdos de cada plano', theme: $store.theme }" href="{{ \App\Filament\Resources\Courses\CourseResource::plansUrl($course) }}"><x-heroicon-o-pencil-square class="size-5" />{{ $course->plans->isEmpty()?'Criar primeiro plano':'Editar planos' }}</a>
             @if($versions->isNotEmpty())
                 <details class="group"><summary>Versões anteriores <x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" /></summary>
                 @foreach($versions as $version)
@@ -78,22 +147,49 @@
                 @endforeach
                 </details>
             @endif
-            @if($plans->isNotEmpty())
-                <p class="notice flex gap-2"><x-heroicon-o-information-circle class="mt-0.5 size-5 shrink-0" />Confira se o preço é o mesmo na página de pagamento. Editar aqui não altera o valor externo.</p>
+            @if($errors->any())
+                <p role="alert" class="attention">{{ $errors->first() }}</p>
             @endif
             @if($errors->has('duplicates') || $duplicates)<label class="flex items-center gap-2"><input type="checkbox" wire:model="duplicates"> Conferi os links repetidos.</label>@endif
             @if($reviewed)
                 <h2>Confira antes de publicar</h2>
                 @foreach($course->plans as $plan)
-                    @if($plan->checkout_url || $plan->status==='active')<p>{{ $plan->name }} · {{ $plan->formattedPrice() }} · {{ $plan->delivery_info }}</p>@endif
+                    @if($plan->checkout_url || $plan->pix_code || $plan->status === 'active')
+                        <p>{{ $plan->name }} · {{ $plan->formattedPrice() }} · {{ match ($plan->checkout_mode) { 'pix' => 'Pix com matrícula manual', 'manual' => 'Matrícula manual', default => 'Link de checkout' } }} · {{ $plan->checkout_mode === 'pix' ? 'Comprovante pelo WhatsApp' : (app(\App\Services\PartnerPlatform::class)->usesSupport($school) ? 'Acesso pelo WhatsApp de suporte' : $plan->delivery_info) }}</p>
+                    @else
+                        <p class="text-(--admin-muted)">{{ $plan->name }} · Fora da venda</p>
+                    @endif
                 @endforeach
-                <p>{{ $delivery ? 'Envio de acesso configurado.' : 'Configure o envio de acesso antes de matricular alunos.' }} Cada nova matrícula usa {{ $course->course_licenses_count }} {{ $course->course_licenses_count === 1 ? 'crédito' : 'créditos' }}.</p>
-                @if($balance<$course->course_licenses_count)<p class="attention">Vendas indisponíveis. A página poderá ser publicada, mas faltam créditos para novas matrículas.</p>@endif
+                @if($canManageIntegrations && $course->plans->where('checkout_mode', 'external')->whereNotNull('checkout_url')->isNotEmpty())
+                    <p>{{ $delivery ? 'Envio de acesso configurado.' : 'O suporte da escola entrega o acesso pelo WhatsApp.' }}</p>
+                @endif
             @endif
-            <div class="flex flex-col gap-3 border-t border-(--admin-border) pt-5 sm:flex-row sm:justify-end">
-                <button class="secondary" wire:click="save(true)">Salvar e sair</button>
-                @if($reviewed)
-                    <button class="primary" wire:click="publish" wire:loading.attr="disabled">{{ $course->status==='published'?'Ativar planos com link':'Publicar curso' }}</button>
+            @if($course->course_licenses_count)
+                <div @class(['space-y-1 text-sm', 'attention' => $balance < $course->course_licenses_count, 'notice' => $balance >= $course->course_licenses_count])>
+                    <p class="flex flex-wrap items-center gap-x-2">
+                        <strong>{{ $course->course_licenses_count }} {{ $course->course_licenses_count === 1 ? 'crédito' : 'créditos' }} por matrícula</strong>
+                        <span>Saldo da escola · {{ $balance }}</span>
+                    </p>
+                    <p>{{ $balance < $course->course_licenses_count ? 'Para receber novas matrículas, obtenha créditos no painel antes de divulgar.' : 'Publicar é grátis. O crédito só é usado quando você matricula o aluno.' }}</p>
+                </div>
+            @endif
+            <div class="flex flex-col gap-3 border-t border-(--admin-border) pt-5 sm:flex-row sm:flex-wrap sm:justify-end">
+                @if($hasSample)
+                    <details class="group sm:mr-auto">
+                        <summary>Quer publicar só a amostra? <x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" /></summary>
+                        <p>Deixe os links e códigos em branco e revise a publicação.</p>
+                        <button wire:click="save" wire:loading.attr="disabled">Revisar antes de publicar</button>
+                    </details>
+                @endif
+                @if($direct && $plans->count() > 1)
+                    <button class="secondary" wire:click="save" wire:loading.attr="disabled">Revisar planos</button>
+                @endif
+                <button class="secondary" wire:click="save(true)" wire:loading.attr="disabled">{{ $course->status === 'draft' ? 'Salvar rascunho' : 'Salvar e sair' }}</button>
+                @if($reviewed || $direct)
+                    <button class="primary" wire:click="publish" wire:loading.attr="disabled">
+                        <span wire:loading.remove wire:target="publish">{{ $direct ? 'Salvar e publicar' : ($course->status === 'published' ? 'Ativar planos configurados' : 'Publicar curso') }}</span>
+                        <span wire:loading wire:target="publish" role="status">Publicando…</span>
+                    </button>
                 @else
                     <button class="{{ $course->plans->isEmpty() ? 'secondary' : 'primary' }}" wire:click="save" wire:loading.attr="disabled">{{ $plans->isEmpty() ? 'Revisar publicação' : 'Salvar e continuar' }} <x-heroicon-m-arrow-right class="size-4" /></button>
                 @endif

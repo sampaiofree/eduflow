@@ -64,10 +64,10 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
         $loginUrl = rtrim(config('app.url'), '/').route('student.login', $school->slug, absolute: false);
         if ($this->channel === 'email') {
             if (! app(PartnerPlatform::class)->emailReady($school) || ! $lead->email) {
-                return $school->partner_since && $lead->email ? 'failed' : 'skipped';
+                return 'skipped';
             }
             app(SchoolTransactionalEmail::class)->enrollment($connections, $school, $enrollment, $this->password);
-        } elseif ($this->channel === 'chait' && $school->chait_enabled) {
+        } elseif ($this->channel === 'chait' && app(PartnerPlatform::class)->chaitReady($school)) {
             $payload = [
                 'event' => $this->password === null ? 'student.enrollment_added' : 'student.enrolled',
                 'event_id' => $this->eventId, 'school' => $school->name, 'student_id' => $lead->id,
@@ -107,7 +107,7 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
             $delivery[$channel]['status'] = $to;
             if ($channel === 'email' && $to === 'sending') {
                 $school = School::findOrFail($enrollment->school_id);
-                $delivery[$channel]['transport'] = $school->smtp_enabled ? 'school' : ($school->partner_since ? 'global' : null);
+                $delivery[$channel]['transport'] = app(PartnerPlatform::class)->emailReady($school) ? 'school' : null;
             }
             $delivery[$channel]['updated_at'] = now()->toIso8601String();
             if ($reason !== null) {

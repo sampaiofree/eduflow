@@ -7,6 +7,7 @@ use App\Models\School;
 use App\Services\PartnerPlatform;
 use App\Services\SchoolIntegrationConnections;
 use App\Services\SchoolTransactionalEmail;
+use App\Services\StudentRecovery;
 use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -34,7 +35,7 @@ class SendStudentRecoveryCode implements ShouldBeEncrypted, ShouldQueue
         $lead = Lead::whereKey($this->leadId)->where('school_id', $this->schoolId)->first();
         $challenge = $lead?->password_reset_challenge;
         if (! $school || ! $challenge || $challenge['id'] !== $this->challengeId || $challenge['expires'] <= now()->timestamp || $challenge['attempts'] >= 5
-            || ! hash_equals($challenge['digest'], hash_hmac('sha256', "student-recovery:{$this->schoolId}:{$this->leadId}:{$this->challengeId}:{$this->code}", config('app.key')))) {
+            || ! hash_equals($challenge['digest'], app(StudentRecovery::class)->digest($lead, $this->challengeId, $this->code))) {
             return;
         }
 
@@ -42,7 +43,7 @@ class SendStudentRecoveryCode implements ShouldBeEncrypted, ShouldQueue
             if ($this->channel === 'email' && app(PartnerPlatform::class)->emailReady($school) && $lead->email) {
                 app(SchoolTransactionalEmail::class)->recovery($connections, $school, $lead->email, $this->code);
             }
-            if ($this->channel === 'chait' && $school->chait_enabled) {
+            if ($this->channel === 'chait' && app(PartnerPlatform::class)->chaitReady($school)) {
                 $connections->sendChait($school, [
                     'event' => 'student.password_reset',
                     'event_id' => $this->challengeId,

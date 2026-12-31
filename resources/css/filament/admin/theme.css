@@ -5,6 +5,7 @@
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
 @source '../../../views/public/content-list.blade.php';
+@source '../../../views/public/global-credit-package.blade.php';
 
 @font-face {
     font-family: 'Inter';
@@ -618,6 +619,15 @@
         :is(a, button, summary) { @apply transition-colors; }
         :is(a, button, summary):not(.primary, .secondary):hover { @apply underline underline-offset-4; }
         .fi-link > .fi-link-label { @apply self-center; }
+        .credit-package {
+            .text-brand-ink { @apply text-(--admin-primary) dark:text-blue-300; }
+            .text-slate-600 { @apply text-(--admin-muted); }
+            .border-slate-200 { @apply border-(--admin-border); }
+            .bg-blue-50 { @apply dark:bg-blue-400/10; }
+            .bg-emerald-50 { @apply dark:bg-emerald-400/10; }
+            .text-emerald-800 { @apply dark:text-emerald-300; }
+            .bg-orange-100 { @apply dark:bg-orange-400/15 dark:text-orange-200; }
+        }
         article :is(button, a, input) { @apply scroll-mb-24; }
         .primary, .secondary {
             @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 py-2 text-center font-semibold shadow-xs transition-colors;

@@ -8,6 +8,7 @@ use App\Models\CourseRecord;
 use App\Models\Module;
 use App\Models\Plan;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -87,21 +88,36 @@ class CourseRecordWriter
             }
         }
         if ($record instanceof Plan) {
-            if ($record->checkout_mode === 'manual') {
-                if (! $course->isLicensed()) {
-                    throw ValidationException::withMessages(['checkout_mode' => 'A matrícula manual sem checkout é exclusiva de cursos licenciados.']);
+            if ($record->checkout_mode === 'manual' && ! $course->isLicensed()) {
+                throw ValidationException::withMessages(['checkout_mode' => 'A matrícula manual sem checkout é exclusiva de cursos licenciados.']);
+            }
+            if ($record->checkout_mode === 'pix') {
+                if (! Plan::supportsPix($course->school)) {
+                    throw ValidationException::withMessages(['checkout_mode' => 'O Pix manual é exclusivo de escolas parceiras ou licenciadas.']);
                 }
+                if (is_string($record->pix_code)) {
+                    $record->pix_code = filled($record->pix_code) ? trim($record->pix_code) : null;
+                }
+                if (blank($record->delivery_info)) {
+                    $record->delivery_info = 'Após a confirmação do pagamento, a escola enviará as instruções de acesso.';
+                }
+                $rules['pix_code'] = 'nullable|string|max:512';
+            } else {
+                $record->pix_code = null;
+            }
+            if ($record->checkout_mode !== 'external') {
                 $record->checkout_url = null;
                 $record->upsell_enabled = false;
                 $record->upsell_plan_id = null;
+                $record->suggested_upsell_id = null;
             }
             if (is_string($record->getAttributes()['certificate_hours'] ?? null) && blank($record->getAttributes()['certificate_hours'])) {
                 $record->certificate_hours = null;
             }
             $rules['certificate_hours'] = 'nullable|integer|min:1|max:100000';
-            $rules['checkout_mode'] = 'required|in:external,manual';
+            $rules['checkout_mode'] = 'required|in:external,manual,pix';
             if ($record->upsell_enabled && ($record->isDirty(['upsell_enabled', 'upsell_plan_id']) || ! $record->exists)) {
-                $target = Plan::where('school_id', $record->school_id)->where('course_id', $record->course_id)->find($record->upsell_plan_id);
+                $target = Plan::where('school_id', $record->school_id)->where('course_id', $record->course_id)->where('checkout_mode', 'external')->find($record->upsell_plan_id);
                 if (! $target || $target->id === $record->id || $target->status !== 'active' || $target->price_cents <= $record->price_cents || ! filter_var($target->checkout_url, FILTER_VALIDATE_URL) || parse_url($target->checkout_url, PHP_URL_SCHEME) !== 'https') {
                     throw ValidationException::withMessages(['upsell_plan_id' => 'Selecione outro plano ativo deste curso, com preço superior e checkout HTTPS válido.']);
                 }
@@ -123,6 +139,9 @@ class CourseRecordWriter
             $attributes['benefits'] = $record->benefits;
         }
         Validator::make($attributes, $rules)->validate();
+        if ($record instanceof Plan && $record->checkout_mode === 'pix') {
+            app(PixCheckout::class)->validatePlan((clone $record)->setRelation('school', $course->school));
+        }
     }
 
     /** @param class-string<CourseRecord> $class */
@@ -164,6 +183,8 @@ class CourseRecordWriter
             }
             if ($record instanceof Content) {
                 $this->saveContent($locked, $record, $data, $material);
+            } elseif ($record instanceof Plan) {
+                $this->savePlan($locked, $record, $data);
             } else {
                 $record->fill($data);
                 $record->save();
@@ -172,21 +193,16 @@ class CourseRecordWriter
                 Validator::make(['plan_ids' => $planIds ?? []], ['plan_ids' => 'array|list', 'plan_ids.*' => 'integer'])->validate();
                 $this->sync($locked, $record, 'plans', Plan::class, $record->access_level === 'paid' ? ($planIds ?? []) : []);
             }
-            if ($record instanceof Plan && $record->status !== 'active') {
-                if ((int) $locked->bar_plan_id === (int) $record->id) {
-                    $locked->bar_plan_id = null;
-                }
-                if ((int) $locked->recommended_plan_id === (int) $record->id) {
-                    $locked->recommended_plan_id = null;
-                }
-                $locked->save();
+            if ($record instanceof Plan && $record->wasChanged('checkout_mode') && $record->checkout_mode !== 'external') {
+                $locked->plans()->where('upsell_plan_id', $record->id)->update(['upsell_enabled' => false, 'upsell_plan_id' => null]);
+                $locked->plans()->where('suggested_upsell_id', $record->id)->update(['suggested_upsell_id' => null]);
             }
             if ($locked->status === 'published') {
                 app(CoursePublishing::class)->assertPublishable($locked);
             }
             $composition->assertAcquiredContent($locked, $acquired);
             if ($record instanceof Content && $record->status === 'published' && ($record->wasRecentlyCreated || $record->wasChanged(['video_url', 'file_version', 'status', 'title', 'description']))) {
-                app(PartnerRevisions::class)->schedule($record);
+                app(CatalogMaterials::class)->refreshItem($record);
             }
             Log::info('Registro do curso salvo', ['school_id' => $locked->school_id, 'course_id' => $locked->id, 'record_type' => $class, 'record_id' => $record->id, 'changed_fields' => array_keys($record->getChanges()), 'user_id' => auth()->id()]);
 
@@ -269,7 +285,7 @@ class CourseRecordWriter
         return app(SchoolStorage::class)->serialized($course->school_id, function () use ($course, $source, $name): Plan {
             $locked = Course::lockForUpdate()->findOrFail($course->id);
             $source = $locked->plans()->where('school_id', $locked->school_id)->lockForUpdate()->findOrFail($source->id);
-            $copy = $source->replicate(['sort_order'])->unsetRelations();
+            $copy = $source->replicate(['sort_order', 'pix_code'])->unsetRelations();
             $copy->name = $name;
             $copy->status = 'inactive';
             $copy->upsell_enabled = false;
@@ -282,6 +298,30 @@ class CourseRecordWriter
 
             return $copy;
         });
+    }
+
+    private function savePlan(Course $course, Plan $plan, array $data): void
+    {
+        $selections = [
+            'recommended_plan_id' => Arr::pull($data, 'is_recommended'),
+            'bar_plan_id' => Arr::pull($data, 'use_in_bar'),
+        ];
+        $plan->fill($data);
+        $plan->save();
+
+        foreach ($selections as $field => $selected) {
+            if ($plan->status === 'active' && $selected === null) {
+                continue;
+            }
+            if ($plan->status === 'active' && $selected) {
+                $course->$field = $plan->id;
+            } elseif ((int) $course->$field === (int) $plan->id) {
+                $course->$field = null;
+            }
+        }
+        if ($course->isDirty()) {
+            $course->save();
+        }
     }
 
     private function saveContent(Course $course, Content $content, array $data, array $material): void

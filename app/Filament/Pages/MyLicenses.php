@@ -11,6 +11,7 @@ use App\Models\SchoolLicense;
 use App\Services\LicenseImport;
 use App\Services\LicensingOfferWriter;
 use App\Services\LicensingSettings;
+use App\Services\PartnerPlatform;
 use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
 use App\Services\SchoolStorage;
@@ -55,7 +56,7 @@ class MyLicenses extends Page
     {
         $school = app(SchoolContext::class)->current();
 
-        return $school?->status === 'active' && (app(SchoolCapabilities::class)->exclusive()
+        return $school?->status === 'active' && ! $school->partner_since && (app(SchoolCapabilities::class)->exclusive()
             ? (app(SchoolCapabilities::class)->isLicensed($school) || SchoolLicense::where('licensee_school_id', $school->id)->exists())
             : (app(LicensingSettings::class)->enabled() && SchoolLicense::where('licensee_school_id', $school->id)->exists()));
     }
@@ -105,7 +106,7 @@ class MyLicenses extends Page
 
         $deadlines = $detail ? DB::table('license_credit_units')->where('license_id', $detail->id)->where('state', 'available')->selectRaw('lot_id, expires_at, frozen_seconds, COUNT(*) AS quantity')->groupBy('lot_id', 'expires_at', 'frozen_seconds')->orderBy('expires_at')->limit(100)->get() : collect();
         $storageReady = app(SchoolStorage::class)->settings($school->id) !== null;
-        $deliveryReady = ($school->smtp_enabled && $school->smtp_verified_at) || ($school->chait_enabled && $school->chait_verified_at);
+        $deliveryReady = app(PartnerPlatform::class)->enrollmentDeliveryReady($school);
 
         $catalog = null;
         if (app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->isLicensed($school)) {

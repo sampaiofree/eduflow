@@ -15,6 +15,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\IconColumn;
@@ -51,8 +52,12 @@ class UserResource extends Resource
             TextInput::make('name')->label('Nome')->required()->maxLength(255),
             TextInput::make('email')->label('E-mail')->email()->required()->maxLength(255)->unique(ignoreRecord: true),
             TextInput::make('password')->label('Senha')->password()->revealable()->rule(Password::min(12)->letters()->numbers())->dehydrated(fn ($state): bool => filled($state))->required(fn (string $operation): bool => $operation === 'create'),
-            Toggle::make('is_superadmin')->label('Superadministrador')->default(false),
-            Select::make('schools')->label('Escolas autorizadas')->relationship('schools', 'name', modifyQueryUsing: fn ($query) => $query->when(app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->officialSchoolId() !== null, fn ($schools) => $schools->where('schools.id', '!=', app(SchoolCapabilities::class)->officialSchoolId())))->multiple()->preload()->searchable(),
+            Toggle::make('is_superadmin')->label('Superadministrador')->default(false)->live(),
+            Select::make('schools')->label('Escola autorizada')
+                ->relationship('schools', 'name', modifyQueryUsing: fn ($query) => $query->when(app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->officialSchoolId() !== null, fn ($schools) => $schools->where('schools.id', '!=', app(SchoolCapabilities::class)->officialSchoolId())))
+                ->multiple()->maxItems(1)->preload()->searchable()
+                ->hidden(fn (Get $get): bool => (bool) $get('is_superadmin'))
+                ->validationMessages(['max' => 'Cada administrador pode gerenciar apenas uma escola.']),
             Select::make('status')->options(['active' => 'Ativo', 'inactive' => 'Inativo'])->default('active')->required(),
         ]);
     }

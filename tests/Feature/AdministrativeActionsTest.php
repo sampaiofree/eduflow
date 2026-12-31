@@ -5,6 +5,7 @@ use App\Filament\Resources\Courses\RelationManagers\PdfsRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\VideosRelationManager;
 use App\Filament\Resources\Schools\Pages\CreateSchool;
+use App\Filament\Resources\Users\Pages\CreateUser;
 use App\Filament\Resources\Users\Pages\EditUser;
 use App\Models\Content;
 use App\Models\Module;
@@ -103,6 +104,35 @@ test('a school admin cannot elevate its own role with the user editor', function
     setAdminPanel();
     Livewire::test(EditUser::class, ['record' => $user->id])->assertForbidden();
     expect($user->fresh()->is_superadmin)->toBeFalse();
+});
+
+test('creating a regular administrator rejects multiple school assignments', function (): void {
+    setAdminPanel();
+    $this->actingAs(User::factory()->create(['is_superadmin' => true]));
+    $schools = School::factory()->count(2)->create();
+
+    Livewire::test(CreateUser::class)->fillForm([
+        'name' => 'Ana', 'email' => 'ana@example.test', 'password' => 'SenhaSegura123',
+        'is_superadmin' => false, 'schools' => $schools->modelKeys(),
+    ])->call('create')->assertHasFormErrors(['schools' => 'max']);
+
+    $this->assertDatabaseMissing('users', ['email' => 'ana@example.test']);
+});
+
+test('reassigning an administrator replaces the previous school and superadmins keep global access', function (): void {
+    setAdminPanel();
+    $root = User::factory()->create(['is_superadmin' => true]);
+    $this->actingAs($root);
+    [$first, $second] = School::factory()->count(2)->create();
+    $admin = User::factory()->hasAttached($first)->create();
+    $page = Livewire::test(EditUser::class, ['record' => $admin->id]);
+    $page->fillForm(['schools' => [$first->id, $second->id]])->call('save')->assertHasFormErrors(['schools' => 'max']);
+    expect($admin->schools()->sole()->is($first))->toBeTrue();
+
+    $page->fillForm(['schools' => [$second->id]])->call('save')->assertHasNoFormErrors();
+    expect($admin->schools()->sole()->is($second))->toBeTrue();
+    expect($root->canManageSchool($first->id))->toBeTrue();
+    expect($root->canManageSchool($second->id))->toBeTrue();
 });
 test('reserved school slugs cannot be created through the form', function (): void {
     $this->actingAs(User::factory()->create(['is_superadmin' => true]));

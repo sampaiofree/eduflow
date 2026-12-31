@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Services\SchoolCapabilities;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['certificate_hours', 'upsell_enabled', 'upsell_plan_id', 'school_id', 'course_id', 'name', 'subtitle', 'price_cents', 'benefits', 'checkout_url', 'checkout_mode', 'button_text', 'delivery_info', 'highlight_text', 'status', 'sort_order'])]
+#[Fillable(['certificate_hours', 'upsell_enabled', 'upsell_plan_id', 'school_id', 'course_id', 'name', 'subtitle', 'price_cents', 'benefits', 'checkout_url', 'checkout_mode', 'pix_code', 'button_text', 'delivery_info', 'highlight_text', 'status', 'sort_order'])]
+#[Hidden(['pix_code'])]
 class Plan extends CourseRecord
 {
     use HasFactory;
@@ -19,6 +22,11 @@ class Plan extends CourseRecord
     protected function casts(): array
     {
         return ['certificate_hours' => 'integer', 'upsell_enabled' => 'boolean', 'price_cents' => 'integer', 'benefits' => 'array'];
+    }
+
+    public static function supportsPix(School $school): bool
+    {
+        return $school->partner_since || app(SchoolCapabilities::class)->isLicensed($school);
     }
 
     public function paymentOfferMappings(): HasMany

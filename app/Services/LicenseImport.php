@@ -154,10 +154,16 @@ class LicenseImport
                 return;
             }
             $manifest = $this->manifest($import);
+            if (isset($manifest['previous'])) {
+                DB::table('licensing_imports')->where('id', $id)->whereIn('state', ['pending', 'copying'])
+                    ->update(['state' => 'failed', 'failure_code' => 'propagation_paused', 'updated_at' => now()]);
+
+                return;
+            }
             $license = SchoolLicense::with(['producer', 'licensee', 'offer.sourceCourse'])->findOrFail($import->school_license_id);
             $target = Course::where('school_id', $license->licensee_school_id)->findOrFail($import->course_id);
             $actor = User::findOrFail($import->actor_id);
-            abort_unless($actor->canManageSchool($target->school_id) && (! isset($manifest['previous']) || $actor->is_superadmin), 403);
+            abort_unless($actor->canManageSchool($target->school_id), 403);
             $this->assertAvailable($license);
             $source = $license->offer->sourceCourse;
             $contents = $source->contents()->whereIn('id', array_column($manifest['items'], 'content_id'))->with(['pages', 'module'])->get()->keyBy('id');
@@ -195,13 +201,13 @@ class LicenseImport
                     foreach ($content->pages as $page) {
                         $row = $page->only(['width', 'height', 'sort_order']);
                         $row['original_filename'] = 'pagina-'.$page->sort_order.'.webp';
+                        if ($shared) {
+                            $pages[] = $row + $this->media->sharedPaths($source, $target, $sourceStorage, $page, $selection);
+
+                            continue;
+                        }
                         foreach (['image_path', 'thumbnail_path', 'reading_path'] as $field) {
                             $path = $page->$field;
-                            if ($shared && $path) {
-                                $row[$field] = $this->media->share($source, $target, $sourceStorage, $path, $selection);
-
-                                continue;
-                            }
                             if ($path && ! isset($paths[$path])) {
                                 $paths[$path] = $this->media->destination($target, $path, $id);
                                 $this->media->copy($source, $target, $sourceStorage, $destinationStorage, $path, $id);
@@ -218,7 +224,7 @@ class LicenseImport
                 $this->lockSchools($license);
                 $target = Course::lockForUpdate()->findOrFail($target->id);
                 $license = SchoolLicense::lockForUpdate()->findOrFail($license->id);
-                abort_unless($actor->fresh()->canManageSchool($target->school_id) && (! isset($manifest['previous']) || $actor->fresh()->is_superadmin), 403);
+                abort_unless($actor->fresh()->canManageSchool($target->school_id), 403);
                 $this->assertAvailable($license);
                 if ($this->assertDestination($target, $license, true) !== $manifest['links'] || ($sourceStorage && ($this->storage->settings($source->school_id)?->version !== $sourceStorage->version || (! $shared && $this->storage->settings($target->school_id)?->version !== $destinationStorage->version)))) {
                     throw ValidationException::withMessages(['import' => 'A configuração ou o custo mudou. Revise e tente novamente.']);
@@ -235,12 +241,6 @@ class LicenseImport
                     $current = $currentItems->get($selection['id']);
                     if (! $current || $current->revision !== $selection['revision']) {
                         throw ValidationException::withMessages(['items' => 'A origem foi alterada. Revise a seleção.']);
-                    }
-                }
-                if (isset($manifest['previous'])) {
-                    $prior = DB::table('licensed_contents')->where('course_id', $target->id)->where('content_id', $manifest['content'])->lockForUpdate()->first();
-                    if (! $prior || $prior->source_revision !== $manifest['previous'] || $prior->source_key !== $manifest['items'][0]['source_key'] || $prior->free_ceiling !== $manifest['items'][0]['free_ceiling']) {
-                        throw ValidationException::withMessages(['items' => 'Confira as permissões e a versão antes de atualizar.']);
                     }
                 }
                 if ($copied !== []) {
@@ -318,8 +318,9 @@ class LicenseImport
             }
             $content = Content::create(['school_id' => $target->school_id, 'course_id' => $target->id, 'module_id' => $module?->id, 'type' => $source->type, 'title' => $source->title, 'description' => $source->description, 'access_level' => $selection['free_ceiling'], 'status' => 'draft', 'sort_order' => (int) $target->contents()->where('module_id', $module?->id)->max('sort_order') + 1, 'video_url' => $source->video_url, 'material_format' => $source->type === 'pdf' ? 'images' : null]);
         }
-        foreach ($copy['pages'] as $page) {
-            $content->pages()->create(['school_id' => $target->school_id] + $page);
+        foreach (array_chunk($copy['pages'], 80) as $pages) {
+            $attributes = ['school_id' => $target->school_id, 'content_id' => $content->id, 'created_at' => now(), 'updated_at' => now()];
+            DB::table('content_pages')->insert(array_map(static fn (array $page): array => $attributes + $page, $pages));
         }
         DB::table('licensed_contents')->updateOrInsert(['content_id' => $content->id], ['course_license_id' => $link->id, 'course_id' => $target->id, 'source_key' => $selection['source_key'], 'source_revision' => $selection['revision'], 'free_ceiling' => $selection['free_ceiling'], 'imported_at' => now()]);
         if ($target->school->partner_since) {

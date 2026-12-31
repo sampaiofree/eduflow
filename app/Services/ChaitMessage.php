@@ -37,6 +37,12 @@ class ChaitMessage
             'required' => ['{codigo}', '{validade}'],
             'official' => true,
         ],
+        'school.profile_code' => [
+            'label' => 'Confirmação de perfil',
+            'default' => 'Seu código para confirmar uma alteração no perfil do EduFlow é {codigo}. Ele vale por {validade} minutos. Não compartilhe este código. Se não foi você, ignore a mensagem.',
+            'required' => ['{codigo}', '{validade}'],
+            'official' => true,
+        ],
         'school.credits_approved' => [
             'label' => 'Créditos aprovados',
             'default' => 'Pagamento aprovado. Você receberá {creditos} {unidade_credito}{detalhe_bonus}. Abra o link enviado ao e-mail da compra em até {validade} minutos e confirme a escola que receberá os créditos.',
@@ -89,7 +95,7 @@ class ChaitMessage
 
         $enrollment = ['school', 'student_id', 'name', 'email', 'course', 'plan', 'login_url'];
         $fields = match ($event) {
-            'school.registration_code', 'student.password_reset' => ['code', 'expires_in_minutes'],
+            'school.registration_code', 'school.profile_code', 'student.password_reset' => ['code', 'expires_in_minutes'],
             'lead.registered' => ['lead_id', 'school', 'name', 'course', 'course_url'],
             'student.enrolled' => [...$enrollment, 'temporary_password'],
             'student.enrollment_added' => [...$enrollment, 'recovery_url', 'access_instructions'],
@@ -142,7 +148,7 @@ class ChaitMessage
         $recipient = ['{nome}' => $payload['name'] ?? '', '{escola}' => $payload['school'] ?? ''];
 
         return match ($payload['event']) {
-            'student.password_reset', 'school.registration_code' => [
+            'student.password_reset', 'school.registration_code', 'school.profile_code' => [
                 '{codigo}' => $payload['code'], '{validade}' => (string) $payload['expires_in_minutes'],
             ],
             'lead.registered' => $recipient + [

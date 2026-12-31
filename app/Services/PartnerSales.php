@@ -9,9 +9,14 @@ use Illuminate\Validation\ValidationException;
 
 class PartnerSales
 {
+    public const array CHECKOUT_MODES = ['external', 'pix'];
+
     public function revision(Course $course): string
     {
-        $plans = $course->plans->where('checkout_mode', 'external')->sortBy('id')->map(fn ($plan) => $plan->only(['id', 'name', 'certificate_hours', 'price_cents', 'checkout_url', 'status', 'upsell_plan_id', 'suggested_upsell_id']))->values();
+        $plans = $course->plans->whereIn('checkout_mode', self::CHECKOUT_MODES)->sortBy('id')->map(fn ($plan) => $plan->only([
+            'id', 'name', 'certificate_hours', 'price_cents', 'checkout_mode', 'checkout_url', 'pix_code',
+            'status', 'upsell_enabled', 'upsell_plan_id', 'suggested_upsell_id',
+        ]))->values();
 
         return hash('sha256', json_encode([$course->id, $course->status, $plans], JSON_THROW_ON_ERROR));
     }
@@ -19,18 +24,28 @@ class PartnerSales
     public function save(Course $course, array $rows, string $revision, bool $confirmed = false, bool $publish = false): string
     {
         Gate::authorize('update', $course);
-        validator(['rows' => $rows], [
-            'rows' => 'array', 'rows.*' => 'array:price,url,certificate_hours', 'rows.*.certificate_hours' => 'nullable|integer|min:1|max:100000', 'rows.*.price' => ['nullable', 'regex:/^\d{1,7}([,.]\d{1,2})?$/'],
-            'rows.*.url' => ['nullable', 'string', 'url:https', 'max:2048', 'not_regex:/^https:\/\/[^\/?#]*@|[\x00-\x20\\\\]/i'],
-        ], ['rows.*.url.*' => 'Cole um link HTTPS válido, sem usuário ou senha.', 'rows.*.price.*' => 'Informe o preço em reais, como 49,90.'])->validate();
+        $rows = validator(['rows' => $rows], [
+            'rows' => 'array',
+            'rows.*' => 'array:price,url,certificate_hours,checkout_mode,pix_code',
+            'rows.*.certificate_hours' => 'nullable|integer|min:1|max:100000',
+            'rows.*.price' => ['nullable', 'regex:/^\d{1,7}([,.]\d{1,2})?$/'],
+            'rows.*.checkout_mode' => ['required', 'string', 'in:'.implode(',', self::CHECKOUT_MODES)],
+            'rows.*.url' => ['exclude_unless:rows.*.checkout_mode,external', 'nullable', 'string', 'url:https', 'max:2048', 'not_regex:/^https:\/\/[^\/?#]*@|[\x00-\x20\\\\]/i'],
+            'rows.*.pix_code' => ['exclude_unless:rows.*.checkout_mode,pix', 'nullable', 'string'],
+        ], [
+            'rows.*.url.*' => 'Cole um link HTTPS válido, sem usuário ou senha.',
+            'rows.*.price.*' => 'Informe o preço em reais, como 49,90.',
+            'rows.*.checkout_mode.*' => 'Escolha link do checkout ou Pix.',
+            'rows.*.pix_code.*' => 'Cole o código Pix Copia e Cola do banco.',
+        ])->validate()['rows'];
 
         return DB::transaction(function () use ($course, $rows, $revision, $confirmed, $publish): string {
             $school = app(SchoolContext::class)->requireCurrent();
             abort_unless($school->partner_since && $course->school_id === $school->id, 403);
-            $school->newQuery()->where('status', 'active')->lockForUpdate()->findOrFail($school->id);
+            $school = $school->newQuery()->where('status', 'active')->lockForUpdate()->findOrFail($school->id);
             $locked = $school->courses()->where('licensing_import_pending', false)->lockForUpdate()->findOrFail($course->id);
             Gate::authorize('update', $locked);
-            $plans = $locked->plans()->where('checkout_mode', 'external')->lockForUpdate()->get()->keyBy('id');
+            $plans = $locked->plans()->whereIn('checkout_mode', self::CHECKOUT_MODES)->lockForUpdate()->get()->keyBy('id');
             if ($this->revision($locked->setRelation('plans', $plans)) !== $revision) {
                 throw ValidationException::withMessages(['rows' => 'A configuração mudou em outra tela. Reabra o curso para conferir os planos.']);
             }
@@ -44,7 +59,6 @@ class PartnerSales
             }
             foreach ($plans as $id => $plan) {
                 $row = $rows[$id];
-                $url = ($row['url'] ?? null) ?: null;
                 if (filled($row['price'] ?? null)) {
                     $price = (int) round((float) str_replace(',', '.', $row['price']) * 100);
                     if ($price < 1) {
@@ -55,13 +69,29 @@ class PartnerSales
                 if (array_key_exists('certificate_hours', $row)) {
                     $plan->certificate_hours = filled($row['certificate_hours']) ? (int) $row['certificate_hours'] : null;
                 }
-                $plan->checkout_url = $url;
-                $plan->status = $url && ($publish || $plan->status === 'active') ? 'active' : 'inactive';
-                $plan->forceFill(['suggested_upsell_id' => $plan->suggested_upsell_id ?? $plan->upsell_plan_id, 'upsell_enabled' => false, 'upsell_plan_id' => null])->save();
+                $plan->setRelation('school', $school);
+                $plan->checkout_mode = $row['checkout_mode'];
+                $plan->checkout_url = filled($row['url'] ?? null) ? $row['url'] : null;
+                $plan->pix_code = filled($row['pix_code'] ?? null) ? trim($row['pix_code']) : null;
+                $configured = $plan->checkout_mode === 'pix' ? filled($plan->pix_code) : filled($plan->checkout_url);
+                $plan->status = $configured && ($publish || $plan->status === 'active') ? 'active' : 'inactive';
+                $plan->forceFill(['suggested_upsell_id' => $plan->suggested_upsell_id ?? $plan->upsell_plan_id, 'upsell_enabled' => false, 'upsell_plan_id' => null]);
+                try {
+                    $plan->save();
+                } catch (ValidationException $exception) {
+                    $errors = $exception->errors();
+                    if (! isset($errors['pix_code'])) {
+                        throw $exception;
+                    }
+                    $errors["rows.$id.pix_code"] = $errors['pix_code'];
+                    unset($errors['pix_code']);
+                    throw ValidationException::withMessages($errors);
+                }
             }
             foreach ($plans as $plan) {
                 $upgrade = $plans->get($plan->suggested_upsell_id);
-                if ($plan->status === 'active' && $upgrade?->status === 'active' && $upgrade->price_cents > $plan->price_cents) {
+                if ($plan->checkout_mode === 'external' && $upgrade?->checkout_mode === 'external'
+                    && $plan->status === 'active' && $upgrade->status === 'active' && $upgrade->price_cents > $plan->price_cents) {
                     $plan->update(['upsell_enabled' => true, 'upsell_plan_id' => $upgrade->id]);
                 }
             }

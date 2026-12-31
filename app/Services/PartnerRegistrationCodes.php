@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\School;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
@@ -58,36 +59,52 @@ class PartnerRegistrationCodes
             throw ValidationException::withMessages(['code' => 'O envio está indisponível. Tente novamente mais tarde.']);
         }
         $viaWhatsApp = $row->email_verified_at !== null;
-        $destination = $viaWhatsApp ? $row->whatsapp : $row->email;
+        do {
+            $code = sprintf('%06d', random_int(0, 999999));
+        } while ($code === $previousCode || hash_equals($row->token_hash ?? '', $this->digest($row, $code)));
+
+        if ($viaWhatsApp) {
+            $this->sendWhatsappCode($row->whatsapp, $code, $sender);
+        } else {
+            $this->limit($row->email);
+            try {
+                $this->email->partnerRegistration($this->connections, $sender, $row->email, $code);
+            } catch (Throwable) {
+                throw ValidationException::withMessages(['code' => 'Não conseguimos enviar o código por e-mail. Tente novamente.']);
+            }
+        }
+
+        return $this->digest($row, $code);
+    }
+
+    public function sendWhatsappCode(string $phone, #[SensitiveParameter] string $code, ?School $sender = null): void
+    {
+        $sender ??= $this->platform->whatsappSender();
+        if (! $sender) {
+            throw ValidationException::withMessages(['code' => 'O envio está indisponível. Tente novamente mais tarde.']);
+        }
+
+        $this->limit($phone);
+        try {
+            $result = $this->connections->sendChait($sender, [
+                'event' => 'school.registration_code', 'event_id' => (string) Str::ulid(),
+                'whatsapp' => $phone, 'code' => $code, 'expires_in_minutes' => 10,
+            ]);
+        } catch (Throwable) {
+            $result = [];
+        }
+        if (($result['status'] ?? null) !== 'accepted') {
+            throw ValidationException::withMessages(['code' => 'Não conseguimos enviar o código por WhatsApp. Tente novamente.']);
+        }
+    }
+
+    private function limit(string $destination): void
+    {
         $key = 'partner-code:'.hash('sha256', $destination);
         if (RateLimiter::tooManyAttempts($key, 3)) {
             throw ValidationException::withMessages(['code' => 'Limite de envios atingido. Aguarde 15 minutos para pedir outro código.']);
         }
         RateLimiter::hit($key, 900);
-        do {
-            $code = sprintf('%06d', random_int(0, 999999));
-        } while ($code === $previousCode || hash_equals($row->token_hash ?? '', $this->digest($row, $code)));
-
-        try {
-            if ($viaWhatsApp) {
-                $result = $this->connections->sendChait($sender, [
-                    'event' => 'school.registration_code', 'event_id' => (string) Str::ulid(),
-                    'whatsapp' => $row->whatsapp, 'code' => $code, 'expires_in_minutes' => 10,
-                ]);
-                $sent = ($result['status'] ?? null) === 'accepted';
-            } else {
-                $this->email->partnerRegistration($this->connections, $sender, $row->email, $code);
-                $sent = true;
-            }
-        } catch (Throwable) {
-            $sent = false;
-        }
-        if (! $sent) {
-            $channel = $viaWhatsApp ? 'WhatsApp' : 'e-mail';
-            throw ValidationException::withMessages(['code' => "Não conseguimos enviar o código por {$channel}. Tente novamente."]);
-        }
-
-        return $this->digest($row, $code);
     }
 
     public function expired(stdClass $row): bool

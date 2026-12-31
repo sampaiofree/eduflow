@@ -3,9 +3,7 @@
 namespace App\Filament\Resources\Courses\Pages;
 
 use App\Filament\Pages\MyLicenses;
-use App\Filament\Pages\PartnerCatalogPage;
 use App\Filament\Resources\Courses\CourseResource;
-use App\Models\SchoolLicense;
 use App\Services\LicensingSettings;
 use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
@@ -31,8 +29,11 @@ class ListCourses extends ListRecords
     protected function getHeaderActions(): array
     {
         $school = app(SchoolContext::class)->current();
+        if ($school?->partner_since) {
+            return [];
+        }
         if ($school && app(SchoolCapabilities::class)->exclusive() && app(SchoolCapabilities::class)->isLicensed($school)) {
-            return [Action::make('licensedCourse')->label(SchoolLicense::where('licensee_school_id', $school->id)->exists() ? 'Criar curso licenciado' : 'Ver cursos disponíveis')->url($school->partner_since ? PartnerCatalogPage::getUrl() : MyLicenses::getUrl())];
+            return [Action::make('licensedCourse')->label('Ver cursos disponíveis')->url(MyLicenses::getUrl())];
         }
 
         return [app(SchoolContext::class)->isPlatform() ? CreateAction::make()->label('Criar curso modelo') : CreateAction::make()];

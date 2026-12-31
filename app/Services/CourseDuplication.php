@@ -80,6 +80,8 @@ class CourseDuplication
                 };
                 $moduleIds = [];
                 $planIds = [];
+                $activePlanIds = [];
+                $externalPlanIds = [];
                 $contentCopies = [];
                 foreach ($source->modules as $module) {
                     $item = $module->replicate();
@@ -98,7 +100,7 @@ class CourseDuplication
                     $item->save();
                     $contentCopies[$content->id] = $item;
                     foreach ($content->pages as $page) {
-                        $pageCopy = $page->replicate();
+                        $pageCopy = $page->replicate(['shared_material']);
                         $pageCopy->image_path = $copyFile($page->image_path, ownMaterial: true);
                         $pageCopy->thumbnail_path = $page->thumbnail_path === $page->image_path ? $pageCopy->image_path : $copyFile($page->thumbnail_path, ownMaterial: true);
                         $pageCopy->reading_path = $copyFile($page->reading_path, optional: true, ownMaterial: true);
@@ -112,14 +114,32 @@ class CourseDuplication
                     }
                 }
                 foreach ($source->plans as $plan) {
-                    $item = $plan->replicate(['upsell_enabled', 'upsell_plan_id']);
+                    $item = $plan->replicate(['upsell_enabled', 'upsell_plan_id', 'suggested_upsell_id', 'pix_code']);
                     $item->course_id = $copy->id;
+                    if ($item->checkout_mode === 'pix') {
+                        $item->status = 'inactive';
+                    }
                     $item->save();
                     $planIds[$plan->id] = $item->id;
+                    if ($item->status === 'active') {
+                        $activePlanIds[$plan->id] = $item->id;
+                    }
+                    if ($item->checkout_mode === 'external') {
+                        $externalPlanIds[$plan->id] = $item->id;
+                    }
                 }
                 foreach ($source->plans as $plan) {
-                    if (isset($planIds[$plan->upsell_plan_id])) {
-                        Plan::findOrFail($planIds[$plan->id])->update(['upsell_plan_id' => $planIds[$plan->upsell_plan_id], 'upsell_enabled' => $plan->upsell_enabled]);
+                    if (! isset($externalPlanIds[$plan->id])) {
+                        continue;
+                    }
+                    $target = $externalPlanIds[$plan->upsell_plan_id] ?? null;
+                    $suggestion = $externalPlanIds[$plan->suggested_upsell_id] ?? null;
+                    if ($target || $suggestion) {
+                        Plan::findOrFail($planIds[$plan->id])->forceFill([
+                            'upsell_plan_id' => $target,
+                            'upsell_enabled' => $target && $plan->upsell_enabled,
+                            'suggested_upsell_id' => $suggestion,
+                        ])->save();
                     }
                 }
                 foreach ($source->contents as $content) {
@@ -146,8 +166,8 @@ class CourseDuplication
                         $copy->cover_variants = ['source' => $files->imageSourceVersion($copy->cover_path, $settings), 'files' => $variants];
                     }
                 }
-                $copy->bar_plan_id = $planIds[$source->bar_plan_id] ?? null;
-                $copy->recommended_plan_id = $planIds[$source->recommended_plan_id] ?? null;
+                $copy->bar_plan_id = $activePlanIds[$source->bar_plan_id] ?? null;
+                $copy->recommended_plan_id = $activePlanIds[$source->recommended_plan_id] ?? null;
                 $copy->save();
                 Log::info('Curso duplicado', ['source_course_id' => $source->id, 'course_id' => $copy->id, 'school_id' => $copy->school_id, 'user_id' => auth()->id()]);
 

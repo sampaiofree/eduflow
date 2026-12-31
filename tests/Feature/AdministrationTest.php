@@ -208,6 +208,58 @@ test('the plans table shows certificate hours and distinguishes plans without a 
         ->assertSee('80h')->assertSee('Sem certificado');
 });
 
+test('the plan editor replaces the recommendation and CTA controls in the table', function (): void {
+    [$course] = managedCourse();
+    $plan = Plan::factory()->for($course)->active()->create();
+    $other = Plan::factory()->for($course)->active()->create();
+    $course->update(['recommended_plan_id' => $other->id, 'bar_plan_id' => $plan->id]);
+    setAdminPanel();
+
+    Livewire::test(PlansRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
+        ->assertTableActionDoesNotExist('recommend', record: $plan)
+        ->assertTableActionDoesNotExist('bar', record: $plan)
+        ->assertTableColumnDoesNotExist('recommended')
+        ->assertTableColumnDoesNotExist('bar')
+        ->mountTableAction(EditAction::class, $plan)
+        ->assertSchemaComponentVisible('is_recommended', 'mountedActionSchema0')
+        ->assertSchemaComponentVisible('use_in_bar', 'mountedActionSchema0')
+        ->assertTableActionDataSet(['is_recommended' => false, 'use_in_bar' => true])
+        ->setTableActionData(['is_recommended' => true, 'use_in_bar' => false])
+        ->callMountedTableAction()->assertHasNoTableActionErrors();
+
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'recommended_plan_id' => $plan->id, 'bar_plan_id' => null]);
+});
+
+test('choosing a CTA in the plan editor preserves the recommendation for another plan', function (): void {
+    [$course] = managedCourse();
+    $plan = Plan::factory()->for($course)->active()->create();
+    $other = Plan::factory()->for($course)->active()->create();
+    $course->update(['recommended_plan_id' => $other->id, 'bar_plan_id' => $other->id]);
+    setAdminPanel();
+
+    Livewire::test(PlansRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
+        ->callTableAction(EditAction::class, $plan, data: ['use_in_bar' => true])
+        ->assertHasNoTableActionErrors();
+
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'recommended_plan_id' => $other->id, 'bar_plan_id' => $plan->id]);
+});
+
+test('deactivating a plan in the editor clears its recommendation and CTA', function (): void {
+    [$course] = managedCourse();
+    $plan = Plan::factory()->for($course)->active()->create();
+    $course->update(['recommended_plan_id' => $plan->id, 'bar_plan_id' => $plan->id]);
+    setAdminPanel();
+
+    Livewire::test(PlansRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
+        ->mountTableAction(EditAction::class, $plan)
+        ->setTableActionData(['status' => 'inactive'])
+        ->assertSchemaComponentHidden('is_recommended', 'mountedActionSchema0')
+        ->assertSchemaComponentHidden('use_in_bar', 'mountedActionSchema0')
+        ->callMountedTableAction()->assertHasNoTableActionErrors();
+
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'recommended_plan_id' => null, 'bar_plan_id' => null]);
+});
+
 test('the plans form saves the hours without requesting certificate files', function (): void {
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create();

@@ -295,7 +295,7 @@ class PublicCourseController extends Controller
                 }
             }
             if ($course->plan_page_description === null && $course->school->plan_purchase_notice === null
-                && $data['plans']->contains('checkout_mode', 'manual')) {
+                && $data['plans']->whereIn('checkout_mode', ['manual', 'pix'])->isNotEmpty()) {
                 $data['planPageIntroduction']['description'] = 'Confira o que cada plano inclui e como fazer sua matrícula.';
             }
         }

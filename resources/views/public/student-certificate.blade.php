@@ -25,7 +25,7 @@
             <div role="status" class="student-panel grid gap-3">
                 <h2 class="text-lg font-bold">Emissão indisponível</h2>
                 <p>{{ $unavailable }}</p>
-                @if($school->whatsapp)
+                @if($school->supportWhatsapp())
                     <p class="text-sm text-slate-600">Para orientação, entre em contato com a escola pelo botão Ajuda.</p>
                 @endif
             </div>

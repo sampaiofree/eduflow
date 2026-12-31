@@ -6,6 +6,7 @@ use App\Models\Enrollment;
 use App\Models\SchoolLicense;
 use App\Services\CreditLedger;
 use App\Services\EnrollmentWriter;
+use App\Services\PartnerPlatform;
 use App\Services\SchoolContext;
 use Closure;
 use Filament\Actions\Action;
@@ -109,7 +110,8 @@ class EnrollmentsRelationManager extends RelationManager
                     ->disableOptionWhen(fn (string $value, Enrollment $record): bool => ! in_array($value,
                         EnrollmentWriter::availableChannels(app(SchoolContext::class)->requireCurrent(), $record->lead), true)),
             ] : [])
-            ->visible(fn (Enrollment $record): bool => app(SchoolContext::class)->current()?->status === 'active' && $visible($record))
+            ->visible(fn (Enrollment $record): bool => app(SchoolContext::class)->current()?->status === 'active' && $visible($record)
+                && (! in_array($name, ['resend', 'reissue'], true) || ! app(PartnerPlatform::class)->usesSupport(app(SchoolContext::class)->requireCurrent())))
             ->action(function (Enrollment $record, array $data, Action $action) use ($run): void {
                 try {
                     $run($record, $data);

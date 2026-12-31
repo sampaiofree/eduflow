@@ -6,7 +6,6 @@ use App\Filament\Pages\MyLicenses;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\School;
 use App\Services\ChaitMessage;
-use App\Services\SchoolContext;
 use App\Services\SchoolIntegrationConnections;
 use App\Services\SchoolIntegrationSettings;
 use Filament\Actions\Action;
@@ -51,8 +50,7 @@ class ManageIntegrations extends Page
     {
         $school = $parameters['record'] ?? null;
 
-        return $school instanceof School && Gate::allows('update', $school)
-            && app(SchoolContext::class)->current()?->id === $school->id;
+        return $school instanceof School && Gate::allows('manageIntegrations', $school);
     }
 
     public function mount(int|string $record): void

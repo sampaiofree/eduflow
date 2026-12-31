@@ -6,6 +6,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class AdministratorWriter
 {
@@ -17,6 +18,9 @@ class AdministratorWriter
             User::where('is_superadmin', true)->where('status', 'active')->orderBy('id')->lockForUpdate()->get(['id']);
             $user = User::lockForUpdate()->findOrFail($user->id);
             $user->update($data);
+            if (! $user->is_superadmin && $user->schools()->lockForUpdate()->limit(2)->get(['schools.id'])->count() > 1) {
+                throw ValidationException::withMessages(['data.schools' => 'Cada administrador pode gerenciar apenas uma escola.']);
+            }
             Log::info('Conta administrativa atualizada', ['user_id' => $user->id, 'actor_id' => auth()->id(), 'status' => $user->status, 'is_superadmin' => $user->is_superadmin]);
 
             return $user;

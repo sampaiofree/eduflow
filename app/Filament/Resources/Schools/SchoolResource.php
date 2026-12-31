@@ -19,6 +19,7 @@ use App\Services\SchoolStorage;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
+use Filament\Forms\Components\CheckboxList;
 use Filament\Forms\Components\ColorPicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Repeater;
@@ -30,6 +31,8 @@ use Filament\Navigation\NavigationItem;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -97,16 +100,19 @@ class SchoolResource extends Resource
                 ->isActiveWhen(fn (): bool => $recordPageIsActive('edit'))
                 ->url(static::getUrl('edit', ['record' => $school])),
             NavigationItem::make('Modelo de certificado')
+                ->visible(! $school->partner_since)
                 ->icon(Heroicon::OutlinedDocumentText)->group(self::SETTINGS_NAVIGATION_GROUP)->sort(4)
                 ->isActiveWhen(fn (): bool => $recordPageIsActive('certificate-template'))
                 ->url(static::getUrl('certificate-template', ['record' => $school])),
             NavigationItem::make('Armazenamento')
+                ->visible(! $school->partner_since)
                 ->icon(Heroicon::OutlinedCircleStack)
                 ->group(self::SETTINGS_NAVIGATION_GROUP)
                 ->sort(2)
                 ->isActiveWhen(fn (): bool => $recordPageIsActive('storage'))
                 ->url(static::getUrl('storage', ['record' => $school])),
             NavigationItem::make('Integrações')
+                ->visible(auth()->user()->can('manageIntegrations', $school))
                 ->icon(Heroicon::OutlinedPuzzlePiece)
                 ->group(self::SETTINGS_NAVIGATION_GROUP)
                 ->sort(3)
@@ -125,6 +131,8 @@ class SchoolResource extends Resource
 
     public static function form(Schema $schema): Schema
     {
+        $whatsAppButtonEnabled = fn (Get $get): bool => (bool) $get('whatsapp_button_enabled');
+
         return $schema->components([
             TextInput::make('name')->label('Nome')->required()->maxLength(255)->live(onBlur: true)->afterStateUpdated(fn ($state, $set, $operation) => $operation === 'create' ? $set('slug', app(PartnerRegistration::class)->address((string) $state)) : null),
             TextInput::make('slug')->label('Endereço da escola')->helperText(fn (?School $record): string => $record ? 'Use este endereço para seus alunos entrarem na escola. '.route('student.login', $record->slug) : 'Geramos uma sugestão disponível a partir do nome.')->required()->maxLength(100)->unique(ignoreRecord: true)->rules(['regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::notIn(config('eduflow.reserved_slugs'))]),
@@ -134,7 +142,7 @@ class SchoolResource extends Resource
                     ? app(CourseFiles::class)->previewFile($file, route('preview.school-logo', $record))
                     : null)
                 ->helperText(fn (?School $record): string => 'Recomendado: 600 × 200 px, em formato horizontal. Prefira PNG com fundo transparente. Aceita JPG, PNG ou WebP de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
-                    .($record && ! app(SchoolStorage::class)->brand($record->id) ? ' '.SchoolStorage::SETUP_REQUIRED : ''))
+                    .($record && ! $record->partner_since && ! app(SchoolStorage::class)->brand($record->id) ? ' '.SchoolStorage::SETUP_REQUIRED : ''))
                 ->disabled(fn (?School $record): bool => $record && ! app(SchoolStorage::class)->brand($record->id))
                 ->visibleOn('edit'),
             Section::make('Visual das páginas de venda')
@@ -149,7 +157,35 @@ class SchoolResource extends Resource
                             Notification::make()->title('Paleta preenchida')->body('Confira as cores e salve a escola para aplicar.')->success()->send();
                         }),
                 ])->columns(2)->columnSpanFull(),
-            TextInput::make('whatsapp')->label('WhatsApp')->helperText('Código do país e número, somente dígitos. Ex.: 5511999999999')->rules(['nullable', 'regex:/^[1-9][0-9]{9,14}$/']),
+            Section::make('WhatsApp de atendimento')
+                ->description('Este número é público e aparece nos links de suporte da escola mesmo com o botão flutuante desligado. O WhatsApp pessoal do seu cadastro permanece separado.')
+                ->schema([
+                    View::make('filament.support-whatsapp-settings')
+                        ->visible(fn (?School $record): bool => (bool) $record?->requiresIntegrationAccess()),
+                    TextInput::make('whatsapp')->label('Número de atendimento')
+                        ->visible(fn (?School $record): bool => ! $record?->requiresIntegrationAccess())
+                        ->prefix('+')->placeholder('5511999999999')->inputMode('numeric')->autocomplete('off')
+                        ->helperText('Informe o código do país, o DDD e o número, apenas com dígitos. Os alunos enviarão os comprovantes de Pix para este WhatsApp.')
+                        ->required($whatsAppButtonEnabled)
+                        ->trim()->regex('/^[1-9][0-9]{9,14}$/')
+                        ->validationMessages(['regex' => 'Informe de 10 a 15 dígitos, incluindo o código do país.']),
+                    Toggle::make('whatsapp_button_enabled')->label('Exibir botão flutuante')
+                        ->disabled(fn (?School $record): bool => $record?->requiresIntegrationAccess() && ! $record->supportWhatsapp())
+                        ->helperText('O botão aparece nas páginas públicas selecionadas de todos os cursos da escola.')
+                        ->default(false)->live(),
+                    CheckboxList::make('whatsapp_button_pages')->label('Onde exibir o botão')
+                        ->options(School::WHATSAPP_BUTTON_PAGES)->columns(3)->bulkToggleable()
+                        ->helperText('Aulas e Apostilas incluem as páginas individuais de cada conteúdo.')
+                        ->visible($whatsAppButtonEnabled)->required()->columnSpanFull(),
+                    TextInput::make('whatsapp_button_delay')->label('Tempo até exibir o botão')
+                        ->integer()->minValue(0)->maxValue(School::WHATSAPP_BUTTON_MAX_DELAY)->default(0)->suffix('segundos')
+                        ->helperText('Defina uma espera de até '.School::WHATSAPP_BUTTON_MAX_DELAY.' segundos. Use 0 para exibir imediatamente.')
+                        ->visible($whatsAppButtonEnabled)->required(),
+                    Textarea::make('whatsapp_button_message')->label('Mensagem inicial')
+                        ->placeholder('Olá! Tenho uma dúvida sobre o curso.')->rows(3)
+                        ->helperText('O WhatsApp abre com esse texto de até '.School::WHATSAPP_BUTTON_MAX_MESSAGE_LENGTH.' caracteres. O aluno pode editá-lo antes de enviar.')
+                        ->visible($whatsAppButtonEnabled)->trim()->maxLength(School::WHATSAPP_BUTTON_MAX_MESSAGE_LENGTH),
+                ])->columns(2)->columnSpanFull(),
             Textarea::make('legal_info')->label('Dados legais do vendedor')->columnSpanFull(),
             Textarea::make('footer_notice')->label('Aviso sobre acesso, compra e certificação')->maxLength(10000)->columnSpanFull(),
             Textarea::make('plan_purchase_notice')

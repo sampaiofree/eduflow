@@ -158,7 +158,7 @@ class ManageEnrollmentWebhooks extends Page implements HasTable
             Select::make('course_id')->label('Curso')->options(fn (): array => Course::where('school_id', $this->school()->id)->publiclyVisible()->orderBy('title')->pluck('title', 'id')->all())
                 ->searchable()->required(fn (Get $get): bool => $get('purpose') !== 'licensing')->visible(fn (Get $get): bool => $get('purpose') !== 'licensing')->live()->afterStateUpdated(fn ($set) => $set('plan_id', null)),
             Select::make('plan_id')->label('Plano que será liberado')->options(fn (Get $get): array => Plan::where('school_id', $this->school()->id)
-                ->where('course_id', $get('course_id'))->where('status', 'active')->orderBy('name')->pluck('name', 'id')->all())->searchable()->required(fn (Get $get): bool => $get('purpose') !== 'licensing')->visible(fn (Get $get): bool => $get('purpose') !== 'licensing'),
+                ->where('course_id', $get('course_id'))->where('status', 'active')->where('checkout_mode', '!=', 'pix')->orderBy('name')->pluck('name', 'id')->all())->searchable()->required(fn (Get $get): bool => $get('purpose') !== 'licensing')->visible(fn (Get $get): bool => $get('purpose') !== 'licensing'),
         ];
     }
 

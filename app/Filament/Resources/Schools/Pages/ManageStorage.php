@@ -55,7 +55,7 @@ class ManageStorage extends Page
 
     private function loadConfiguration(): void
     {
-        Gate::authorize('update', $this->getRecord());
+        Gate::authorize('manageSchoolAssets', $this->getRecord());
         $settings = app(SchoolStorage::class)->settings($this->getRecord()->getKey());
         $this->configurationVersion = $settings?->version ?? 0;
         $this->lastVerified = $settings?->verified_at?->format('d/m/Y H:i');
@@ -116,7 +116,7 @@ class ManageStorage extends Page
     private function submit(bool $save): void
     {
         $school = $this->getRecord();
-        Gate::authorize('update', $school);
+        Gate::authorize('manageSchoolAssets', $school);
         $this->resetValidation();
         $fieldsWithKeys = array_keys(array_filter(Arr::only($this->data ?? [], self::CREDENTIAL_FIELDS), fn (mixed $value): bool => filled($value)));
         $saved = false;

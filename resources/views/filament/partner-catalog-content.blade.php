@@ -1,5 +1,10 @@
 <div class="catalog-content space-y-6 wrap-anywhere" x-data="{ previewUrl: '', previewTitle: '' }">
-    <h3 class="text-lg font-semibold text-gray-950 dark:text-white">{{ $title }}</h3>
+    <div class="space-y-1">
+        <h3 class="text-lg font-semibold text-gray-950 dark:text-white">{{ $title }}</h3>
+        @if($contents->isNotEmpty())
+            <p class="text-sm text-gray-600 dark:text-gray-300">Abra uma aula ou apostila para conferir o conteúdo. A prévia não usa créditos.</p>
+        @endif
+    </div>
     @foreach(['video' => 'Aulas', 'pdf' => 'Apostilas'] as $listType => $label)
         @php($total = $contents->where('type', $listType)->count())
         @if($total)

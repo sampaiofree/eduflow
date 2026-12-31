@@ -84,6 +84,19 @@ class SchoolWallet
         return $school;
     }
 
+    public function welcomeOffer(int $schoolId): ?array
+    {
+        $user = auth()->user();
+        $options = $this->platform->options();
+        if ($options['welcome'] === 'off' || ! $user?->email_verified_at
+            || ! $user->schools()->whereKey($schoolId)->exists()
+            || DB::table('school_credit_lots')->where('school_id', $schoolId)->whereNotNull('document_key')->exists()) {
+            return null;
+        }
+
+        return $options;
+    }
+
     public function welcome(School $school, #[\SensitiveParameter] string $document, bool $manual): void
     {
         $user = auth()->user();

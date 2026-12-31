@@ -57,11 +57,26 @@ class User extends Authenticatable implements FilamentUser
         }
         $capabilities = app(SchoolCapabilities::class);
 
-        return (! $capabilities->exclusive() || $capabilities->officialSchoolId() !== $schoolId) && $this->schools()->whereKey($schoolId)->exists();
+        if ($capabilities->exclusive()) {
+            return $capabilities->officialSchoolId() !== $schoolId && $this->schools()->limit(2)->pluck('schools.id')->all() === [$schoolId];
+        }
+
+        return $this->schools()->whereKey($schoolId)->exists();
     }
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $this->status === 'active' && ($this->is_superadmin || $this->schools()->exists() || app(PartnerPlatform::class)->open() || DB::table('partner_registrations')->where('email', $this->email)->where('invitation', true)->whereNull('revoked_at')->whereNull('used_at')->where('expires_at', '>', now())->exists());
+        if ($this->status !== 'active') {
+            return false;
+        }
+        if ($this->is_superadmin) {
+            return true;
+        }
+        $schoolCount = $this->schools()->count();
+        if ($schoolCount > 0) {
+            return $schoolCount === 1 || ! app(SchoolCapabilities::class)->exclusive();
+        }
+
+        return app(PartnerPlatform::class)->open() || DB::table('partner_registrations')->where('email', $this->email)->where('invitation', true)->whereNull('revoked_at')->whereNull('used_at')->where('expires_at', '>', now())->exists();
     }
 }

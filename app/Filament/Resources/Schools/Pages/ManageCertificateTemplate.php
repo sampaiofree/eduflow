@@ -49,7 +49,7 @@ class ManageCertificateTemplate extends Page
 
     private function loadConfiguration(): void
     {
-        Gate::authorize('update', $this->getRecord());
+        Gate::authorize('manageSchoolAssets', $this->getRecord());
         $this->record = $this->getRecord()->fresh();
         $template = app(CertificateTemplateResolver::class)->school($this->getRecord());
         $this->revision = $template->revision();
@@ -91,7 +91,7 @@ class ManageCertificateTemplate extends Page
 
     public function save(): void
     {
-        Gate::authorize('update', $this->getRecord());
+        Gate::authorize('manageSchoolAssets', $this->getRecord());
         try {
             app(SchoolCertificateTemplateSettings::class)->save($this->getRecord(), $this->form->getState(), $this->revision);
             $this->loadConfiguration();

@@ -16,6 +16,22 @@ class PartnerCatalog
 {
     public function __construct(private LicensingOfferWriter $writer, private PartnerPlatform $platform) {}
 
+    public function needsFirstCourses(School $school): bool
+    {
+        if (auth()->user()->is_superadmin) {
+            return false;
+        }
+
+        if ($school->courses()->where('licensing_import_pending', false)->doesntExist()) {
+            return true;
+        }
+
+        $imports = session("first_course_imports.{$school->id}", []);
+
+        return $imports && DB::table('licensing_imports')->where('licensee_school_id', $school->id)
+            ->whereIn('id', $imports)->whereIn('state', ['pending', 'copying'])->exists();
+    }
+
     public function offers(School $school): Builder
     {
         return $this->catalog()->whereDoesntHave('licenses', fn ($query) => $query->where('licensee_school_id', $school->id)->where(fn ($q) => $q->whereNotNull('restriction')->orWhere('state', '!=', 'active')));
@@ -88,6 +104,9 @@ class PartnerCatalog
                 }
             }
             $offer->forceFill(['catalog_status' => $status, 'commercial_template' => $snapshot, 'revision' => $offer->revision + 1])->save();
+            if ($status === 'available') {
+                app(CatalogMaterials::class)->schedule($offer, $items);
+            }
             $this->platform->audit($official->id, 'catalog_'.$status, ['offer' => $offer->id, 'reason' => $reason, 'template' => $template]);
         }, 3);
     }

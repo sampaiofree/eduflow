@@ -2,15 +2,19 @@
 
 namespace App\Services;
 
+use App\Models\ContentPage;
 use App\Models\Course;
 use App\Models\SchoolStorageSetting;
 use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 class LicensedMaterialMedia
 {
     private const int MAX_BYTES = 16 * 1024 * 1024;
+
+    private const array VARIANTS = ['image_path', 'thumbnail_path', 'reading_path'];
 
     public function __construct(private SchoolStorage $storage, private CourseFiles $files) {}
 
@@ -19,11 +23,69 @@ class LicensedMaterialMedia
         return $path && str_contains($path, '/shared-material/');
     }
 
-    public function share(Course $source, Course $target, SchoolStorageSetting $settings, string $path, array $item): string
+    /**
+     * @param  array{content_id: int, source_key: string, revision: string}  $item
+     * @return array{image_path: string, thumbnail_path: string, reading_path: ?string}
+     */
+    public function sharedPaths(Course $source, Course $target, SchoolStorageSetting $settings, ContentPage $page, array $item): array
+    {
+        $hashes = $this->preparePage($source, $settings, $page, $item);
+        $paths = [];
+        foreach (self::VARIANTS as $field) {
+            $paths[$field] = $page->$field ? $this->files->prefix($target).$this->sharedSuffix($item, $hashes[$field]) : null;
+        }
+
+        return $paths;
+    }
+
+    /**
+     * @param  array{content_id: int, source_key: string, revision: string}  $item
+     * @return array<string, string>
+     */
+    public function preparePage(Course $source, SchoolStorageSetting $settings, ContentPage $page, array $item): array
+    {
+        if ($source->school_id !== $settings->school_id || $page->school_id !== $source->school_id || $page->content_id !== $item['content_id']) {
+            throw new MediaUnavailable;
+        }
+        $paths = $page->only(self::VARIANTS);
+        $fingerprint = hash('sha256', json_encode([
+            $settings->id, $settings->version, $source->id, $item['source_key'], $item['revision'], $paths,
+        ], JSON_THROW_ON_ERROR));
+        $prepared = $page->shared_material;
+        if (($prepared['fingerprint'] ?? null) === $fingerprint) {
+            return $prepared['hashes'];
+        }
+
+        return Cache::lock('catalog-page:'.$page->id, 210)->block(30, function () use ($source, $settings, $page, $item, $paths, $fingerprint): array {
+            $current = $page->fresh();
+            if (! $current || $current->content_id !== $page->content_id || $current->only(self::VARIANTS) !== $paths) {
+                throw new MediaUnavailable;
+            }
+            if (($current->shared_material['fingerprint'] ?? null) === $fingerprint) {
+                return $current->shared_material['hashes'];
+            }
+            $hashes = [];
+            $files = [];
+            foreach (array_filter($paths) as $field => $path) {
+                $hashes[$field] = $files[$path] ??= $this->protect($source, $settings, $path, $item);
+            }
+            DB::table('content_pages')->where('id', $page->id)->where('content_id', $page->content_id)
+                ->where($paths)->update(['shared_material' => json_encode(compact('fingerprint', 'hashes'), JSON_THROW_ON_ERROR)]);
+
+            return $hashes;
+        });
+    }
+
+    private function sharedSuffix(array $item, string $hash): string
+    {
+        return 'shared-material/'.$item['source_key'].'/'.$item['revision'].'/'.$hash.'.enc';
+    }
+
+    private function protect(Course $source, SchoolStorageSetting $settings, string $path, array $item): string
     {
         $bytes = $this->read($source, $path, $settings, false);
-        $suffix = 'shared-material/'.$item['source_key'].'/'.$item['revision'].'/'.hash('sha256', $bytes).'.enc';
-        $object = 'official/'.$suffix;
+        $hash = hash('sha256', $bytes);
+        $object = 'official/'.$this->sharedSuffix($item, $hash);
         $disk = $this->storage->diskForPath($settings, $path);
         if (! $this->storage->perform(fn (): bool => $disk->fileExists($object))) {
             $payload = Crypt::encryptString($bytes);
@@ -35,7 +97,7 @@ class LicensedMaterialMedia
             throw new MediaUnavailable;
         }
 
-        return $this->files->prefix($target).$suffix;
+        return $hash;
     }
 
     public function authorized(Course $course, string $path): bool

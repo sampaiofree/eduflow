@@ -51,9 +51,10 @@ class LicensedCourseComposition
         if ($pages->isEmpty() || ! (app(LicensedMaterialMedia::class)->shared($pages->first()?->image_path) ? $storage->brand($content->school_id) : $storage->settings($content->school_id))) {
             return false;
         }
+        $licensed = $content->isLicensed();
         foreach ($pages as $page) {
             if ($page->school_id !== $content->school_id || ! $storage->authorizedPath($page->image_path, $prefix)
-                || ($content->isLicensed() && ! app(LicensedMaterialMedia::class)->protectedPath($page->image_path))) {
+                || ($licensed && ! app(LicensedMaterialMedia::class)->protectedPath($page->image_path))) {
                 return false;
             }
             if (app(LicensedMaterialMedia::class)->shared($page->image_path) && ! app(LicensedMaterialMedia::class)->authorized($content->course, $page->image_path)) {

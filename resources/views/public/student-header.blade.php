@@ -21,8 +21,8 @@
             @endif
         </div>
         <nav class="flex flex-wrap items-center gap-2" aria-label="{{ $authenticated ? 'Conta do aluno' : 'Ajuda' }}">
-            @if($school->whatsapp)
-                <a href="https://wa.me/{{ $school->whatsapp }}" @class(['student-header-action', 'max-sm:hidden' => $authenticated]) aria-label="Ajuda pelo WhatsApp da {{ $school->name }}" rel="noopener noreferrer">Ajuda</a>
+            @if($school->supportWhatsapp())
+                <a href="https://wa.me/{{ $school->supportWhatsapp() }}" @class(['student-header-action', 'max-sm:hidden' => $authenticated]) aria-label="Ajuda pelo WhatsApp da {{ $school->name }}" rel="noopener noreferrer">Ajuda</a>
             @endif
             @if($authenticated)
                 <a class="student-header-home max-sm:hidden" href="{{ route('student.courses', $school->slug) }}"><i data-lucide="book-open" aria-hidden="true"></i><span>Meus Cursos</span></a>
@@ -31,8 +31,8 @@
                     <div class="absolute right-0 z-40 mt-2 grid w-48 gap-1 rounded-xl border border-slate-200 bg-white p-2 text-slate-900 shadow-lg">
                         <a class="student-secondary justify-start sm:hidden" href="{{ route('student.courses', $school->slug) }}"><i data-lucide="book-open" class="size-4" aria-hidden="true"></i> Meus Cursos</a>
                         <a class="student-secondary justify-start" href="{{ route('student.change', $school->slug) }}">Alterar senha</a>
-                        @if($school->whatsapp)
-                            <a class="student-secondary justify-start sm:hidden" href="https://wa.me/{{ $school->whatsapp }}" rel="noopener noreferrer">Ajuda pelo WhatsApp</a>
+                        @if($school->supportWhatsapp())
+                            <a class="student-secondary justify-start sm:hidden" href="https://wa.me/{{ $school->supportWhatsapp() }}" rel="noopener noreferrer">Ajuda pelo WhatsApp</a>
                         @endif
                         <form method="POST" action="{{ route('student.logout', $school->slug) }}" class="sm:hidden">
                             @csrf

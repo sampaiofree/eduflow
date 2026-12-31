@@ -96,6 +96,9 @@ class PartnerRegistration
         if (! $school && $recipient?->schools()->exists()) {
             throw ValidationException::withMessages(['invite.email' => 'Essa conta já tem uma escola. Selecione a escola de destino antes de convidar.']);
         }
+        if ($school && $recipient?->schools()->whereKeyNot($school)->exists()) {
+            throw ValidationException::withMessages(['invite.email' => 'Este administrador já está vinculado a outra escola.']);
+        }
     }
 
     private function confirmationSender(string $email): School
@@ -182,6 +185,7 @@ class PartnerRegistration
         if ($user) {
             abort_unless($actor?->is($user) && $user->status === 'active' && ! $user->is_superadmin && ($row->invitation || (int) $row->user_id === $user->id), 403);
             abort_if(! $row->school_id && $user->schools()->exists(), 409);
+            abort_if($row->school_id && $user->schools()->whereKeyNot($row->school_id)->lockForUpdate()->exists(), 409, 'Este administrador já está vinculado a outra escola.');
         } else {
             abort_if($actor || $row->user_id, 403);
             if ($row->invitation) {

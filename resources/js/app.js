@@ -1,8 +1,9 @@
 import { plansCarousel } from './plans-carousel';
+import { initializePixCheckout } from './pix-checkout';
 import { initializePlanUpsell } from './plan-upsell';
 import { initializeCourseNavigation } from './course-navigation';
 import Alpine from 'alpinejs';
-import { createIcons, BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, CircleX, Maximize, Check, ExternalLink, X, Star, ShieldCheck, Mail, Tag, UserRound, LogOut, Eye, EyeOff, KeyRound, GraduationCap } from 'lucide';
+import { createIcons, BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, CircleX, Maximize, Check, ExternalLink, X, Star, ShieldCheck, Mail, Tag, UserRound, LogOut, Eye, EyeOff, KeyRound, GraduationCap, QrCode, Copy, MessageCircle } from 'lucide';
 import { registerMaterialReader } from './material-reader-bootstrap';
 import { courseDescription } from './course-description';
 import { certificateGallery } from './certificate-gallery';
@@ -23,7 +24,7 @@ Alpine.data('courseImage', courseImage);
 window.Alpine = Alpine;
 registerMaterialReader(Alpine, document.querySelector('[data-material-reader]')?.dataset.materialReader)
     .then(() => Alpine.start());
-const icons = { BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, CircleX, Maximize, Check, ExternalLink, X, Star, ShieldCheck, Mail, Tag, UserRound, LogOut, Eye, EyeOff, KeyRound, GraduationCap };
+const icons = { BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, CircleX, Maximize, Check, ExternalLink, X, Star, ShieldCheck, Mail, Tag, UserRound, LogOut, Eye, EyeOff, KeyRound, GraduationCap, QrCode, Copy, MessageCircle };
 createIcons({ icons });
 document.addEventListener('course:bar-updated', () => createIcons({ icons }));
 const youtubeLessonPlayer = document.querySelector('[data-youtube-lesson-player]');
@@ -49,6 +50,7 @@ if (requestedPlan || matchingPlan) requestAnimationFrame(() => (requestedPlan ||
 
 const tracking = initializeCourseTracking();
 initializePlanUpsell(tracking);
+initializePixCheckout(tracking);
 initializeCourseRegistration(tracking);
 initializeMetaPixel();
 initializeCourseNavigation();

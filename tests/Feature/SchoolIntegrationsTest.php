@@ -585,7 +585,19 @@ test('a school cannot configure or test official WhatsApp events', function (str
 
     Http::assertNothingSent();
     expect($school->fresh()->chait_messages)->toBeNull();
-})->with(['school.registration_code', 'school.credits_approved']);
+})->with(['school.registration_code', 'school.profile_code', 'school.credits_approved']);
+
+test('the profile code is sent ready for WhatsApp and accepts a plain Chait confirmation', function (): void {
+    $school = School::factory()->create(['chait_webhook_url' => chaitIntegrationUrl()]);
+    resolveIntegrationDestination('chait.example.test');
+    Http::preventStrayRequests()->fake([$school->chait_webhook_url => Http::response('OK')]);
+    $payload = ChaitMessage::sample($school, 'school.profile_code');
+    $payload['code'] = '001234';
+    $result = app(SchoolIntegrationConnections::class)->sendChait($school, $payload);
+
+    expect($result['status'])->toBe('accepted')
+        ->and(Http::recorded()->sole()[0]['mensagem'])->toContain('perfil', '001234', '10 minutos');
+});
 
 test('live deliveries apply each school’s template once and restoring a default preserves the other events', function (): void {
     $url = chaitIntegrationUrl();

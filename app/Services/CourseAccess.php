@@ -22,6 +22,8 @@ class CourseAccess
     {
         $owner = School::where('slug', $school)->where('status', 'active')->firstOrFail();
 
+        abort_if(app(PartnerPlatform::class)->missingSupport($owner), 404);
+
         return $owner->courses()->where('slug', $course)->publiclyVisible()->firstOrFail()->setRelation('school', $owner);
     }
 
@@ -145,7 +147,7 @@ class CourseAccess
             $firstRegistration = DB::table('lead_course_interests')->where('lead_id', $lead->id)
                 ->where('course_id', $course->id)->whereNull('registered_at')
                 ->update(['registered_at' => now(), 'attribution' => json_encode($attribution, JSON_THROW_ON_ERROR)]);
-            if ($firstRegistration === 1 && $course->school->chait_enabled && $lead->commercial_contact_allowed && ! empty($data['commercial_contact_allowed'])) {
+            if ($firstRegistration === 1 && app(PartnerPlatform::class)->chaitReady($course->school) && $lead->commercial_contact_allowed && ! empty($data['commercial_contact_allowed'])) {
                 $interest = LeadCourseInterest::where('school_id', $course->school_id)->where('lead_id', $lead->id)->where('course_id', $course->id)->firstOrFail();
                 app(LeadRegistrationChaitDelivery::class)->prepare($interest, $course->school);
             }

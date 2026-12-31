@@ -122,7 +122,7 @@ test('a licensed course needs a paid official item per active plan and rejects r
     Queue::fake([CopyLicensedCourse::class, SendEnrollmentNotice::class]);
     $official = School::factory()->create(['licensing_producer_enabled' => true]);
     app(SchoolCapabilities::class)->registerOfficial($official, true);
-    $partner = School::factory()->create(['smtp_enabled' => true, 'smtp_verified_at' => now()]);
+    $partner = School::factory()->create(['integrations_access' => true, 'smtp_enabled' => true, 'smtp_verified_at' => now()]);
     $actor = User::factory()->hasAttached($partner)->create();
     $this->actingAs($actor);
     $source = Course::factory()->for($official)->create();
@@ -190,7 +190,7 @@ test('a public licensed sample permits a storefront and staging a first paid pla
     config(['eduflow.licensing.imports_enabled' => true]);
     $official = School::factory()->create(['licensing_producer_enabled' => true]);
     app(SchoolCapabilities::class)->registerOfficial($official, true);
-    $partner = School::factory()->create();
+    $partner = School::factory()->create(['whatsapp' => '5511999991234', 'whatsapp_verified_at' => now()]);
     $this->actingAs(User::factory()->hasAttached($partner)->create());
     $source = Course::factory()->for($official)->create();
     Content::factory()->for($source)->freeVideo()->create();
@@ -226,7 +226,7 @@ test('two official origins share credits and every enrollment debits all license
     config(['eduflow.licensing.imports_enabled' => true, 'eduflow.licensing.enrollments_enabled' => true]);
     $official = School::factory()->create(['licensing_producer_enabled' => true]);
     app(SchoolCapabilities::class)->registerOfficial($official, true);
-    $partner = School::factory()->create(['smtp_enabled' => true, 'smtp_verified_at' => now()]);
+    $partner = School::factory()->create(['integrations_access' => true, 'smtp_enabled' => true, 'smtp_verified_at' => now()]);
     $actor = User::factory()->hasAttached($partner)->create();
     $this->actingAs($actor);
     $licenses = collect(['Administrativo' => 20, 'Excel' => 5])->map(function (int $credits, string $title) use ($official, $partner): SchoolLicense {

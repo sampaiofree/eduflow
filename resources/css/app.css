@@ -51,7 +51,16 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .support-link svg { @apply size-4 text-brand-ink; }
     .support-link-on-cover { @apply border-white/40 text-white; }
     .support-link-on-cover svg { @apply text-white; }
-    .image-loader { animation: show-image-loader 0s 150ms both; }
+    .whatsapp-button {
+        @apply fixed right-4 z-41 grid size-13 place-items-center rounded-full bg-[#128c4e] text-white shadow-lg ring-2 ring-white transition-colors hover:bg-[#08743e] md:right-6 md:size-14;
+        bottom: max(var(--footer-height, 160px), calc(env(safe-area-inset-bottom, 0px) + 1rem));
+        animation: delayed-visibility 0s both;
+    }
+    @media (width < 48rem) {
+        body:has([data-tracking-notice]) .whatsapp-button { display: none; }
+        body:has(.material-reader) .whatsapp-button { bottom: calc(var(--footer-height, 160px) + 3rem); }
+    }
+    .image-loader { animation: delayed-visibility 0s 150ms both; }
     .content-row { @apply flex min-h-21 items-center gap-3 border-b border-slate-100 px-4 py-4 transition last:border-b-0 hover:bg-slate-50; }
     .content-icon { @apply flex size-11 shrink-0 items-center justify-center rounded-xl bg-brand/7 text-brand-ink; }
     .content-icon svg { @apply size-5; }
@@ -128,7 +137,7 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .page-number { @apply h-11 w-14 rounded-md border border-slate-200 bg-white px-1 text-center text-base text-slate-900; }
     .skip-link { @apply fixed top-2 left-2 z-100 -translate-y-20 rounded-lg bg-white p-3 text-brand-ink shadow focus:translate-y-0; }
 }
-@keyframes show-image-loader {
+@keyframes delayed-visibility {
     from { visibility: hidden; }
     to { visibility: visible; }
 }
@@ -217,7 +226,7 @@ body[data-catalog-preview] { padding-bottom: 0; }
 [data-catalog-preview] .material-reader { height: 100dvh; min-height: 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
 [data-catalog-preview] .material-stage { flex: 1; height: auto; min-height: 0; }
 .reader-fullscreen { padding-bottom: 0; overflow: hidden; }
-.reader-fullscreen .site-footer { display: none; }
+.reader-fullscreen :is(.site-footer, .whatsapp-button) { display: none; }
 .reader-fullscreen .material-reader {
     position: fixed;
     inset: 0;

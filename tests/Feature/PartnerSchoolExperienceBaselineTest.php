@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
-test('the current two-course partner journey requires acquired rights, private storage and verified delivery', function (): void {
+test('the current two-course partner journey requires acquired rights, private storage and a support or delivery channel', function (): void {
     config([
         'eduflow.licensing.legacy_test_mode' => false,
         'eduflow.licensing.enabled' => true,
@@ -42,7 +42,7 @@ test('the current two-course partner journey requires acquired rights, private s
     $official = School::factory()->create(['licensing_producer_enabled' => true, 'smtp_enabled' => true, 'smtp_verified_at' => now()]);
     SchoolStorageSetting::factory()->for($official)->create();
     app(SchoolCapabilities::class)->registerOfficial($official, true);
-    $partner = School::factory()->create(['name' => 'Escola Piloto Fictícia']);
+    $partner = School::factory()->create(['name' => 'Escola Piloto Fictícia', 'integrations_access' => true]);
     $admin = User::factory()->hasAttached($partner)->create();
     $this->actingAs(User::factory()->create(['is_superadmin' => true]))->withSession(['school_context_id' => $official->id]);
 
@@ -126,13 +126,20 @@ test('the current two-course partner journey requires acquired rights, private s
 
     SchoolStorageSetting::factory()->for($partner)->create();
     configureSchoolCertificate($videoDraft->school);
+    expect(fn () => $publishing->publish($videoDraft))->toThrow(ValidationException::class, 'Cadastre o WhatsApp de suporte');
+    $partner->update(['whatsapp' => '5511999991234']);
+    $partner->forceFill(['whatsapp_verified_at' => now()])->save();
     $publishing->publish($videoDraft);
     $this->get(route('public.course', [$partner->slug, $videoDraft->slug]))->assertOk();
     expect($materialDraft->fresh()->status)->toBe('draft');
     grantTestCredits($computingLicense, 10);
     $enrollments = app(EnrollmentWriter::class);
     $student = ['name' => 'Aluno Manual Fictício', 'email' => 'manual@example.test', 'whatsapp' => '+5527999999001', 'course_id' => $videoDraft->id, 'plan_id' => $plan->id, 'command_id' => 'partner-manual'];
-    expect(fn () => $enrollments->create($admin, $student))->toThrow(ValidationException::class, 'Configure o e-mail ou o Chait da sua escola antes de matricular.');
+    $partner->update(['whatsapp' => null]);
+    $this->get(route('public.course', [$partner->slug, $videoDraft->slug]))->assertNotFound();
+    expect(fn () => $enrollments->create($admin, $student))->toThrow(ValidationException::class, 'Cadastre o WhatsApp de suporte da escola antes de matricular.');
+    $partner->update(['whatsapp' => '5511999991234']);
+    $partner->forceFill(['whatsapp_verified_at' => now()])->save();
     expect(app(LicenseBalance::class)->balance($computingLicense))->toBe(10);
     expect(app(LicenseBalance::class)->balance($administrationLicense))->toBe(0);
     $this->assertDatabaseCount('enrollments', 0);
@@ -151,6 +158,6 @@ test('the current two-course partner journey requires acquired rights, private s
     $this->assertDatabaseCount('enrollments', 1);
     $this->assertDatabaseCount('license_credit_uses', 1);
     expect(app(LicenseBalance::class)->balance($computingLicense))->toBe(9);
-    Queue::assertPushed(SendEnrollmentNotice::class, 2);
+    Queue::assertNotPushed(SendEnrollmentNotice::class);
     Http::assertNothingSent();
 });

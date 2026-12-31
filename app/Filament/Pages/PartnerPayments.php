@@ -11,6 +11,7 @@ use App\Services\EnrollmentWebhookSettings;
 use App\Services\EnrollmentWriter;
 use App\Services\KavooEnrollment;
 use App\Services\PaymentOfferWriter;
+use App\Services\SchoolContext;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Support\Facades\Cache;
@@ -35,6 +36,13 @@ class PartnerPayments extends PartnerPage
     public string $product = '';
 
     public string $offer = '';
+
+    public static function canAccess(): bool
+    {
+        $school = app(SchoolContext::class)->currentPartner();
+
+        return $school && auth()->user()->can('manageIntegrations', $school);
+    }
 
     public function mount(): void
     {
@@ -84,7 +92,7 @@ class PartnerPayments extends PartnerPage
         $hook = $school->enrollmentWebhooks()->where('provider', 'kavoo')->first();
         $settings = app(EnrollmentWebhookSettings::class);
         $samples = $hook ? Cache::get($settings->sampleKey($hook, 'kavoo')) : null;
-        $plans = Plan::where('school_id', $school->id)->whereHas('course', fn ($q) => $q->where('school_id', $school->id)->where('status', '!=', 'archived'))->with('course')->orderBy('name')->get();
+        $plans = Plan::where('school_id', $school->id)->where('checkout_mode', '!=', 'pix')->whereHas('course', fn ($q) => $q->where('school_id', $school->id)->where('status', '!=', 'archived'))->with('course')->orderBy('name')->get();
         $purchases = EnrollmentWebhookPurchase::where('school_id', $school->id)->whereIn('status', ['partial', 'pending'])->latest('id')->paginate(15);
 
         return compact('school', 'hook', 'samples', 'plans', 'purchases') + [
