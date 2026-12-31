@@ -44,14 +44,14 @@ class PartnerSalesPage extends PartnerPage
             $course = $this->course();
             $this->revision = app(PartnerSales::class)->revision($course);
             foreach ($course->plans->where('checkout_mode', 'external') as $plan) {
-                $this->rows[$plan->id] = ['price' => number_format($plan->price_cents / 100, 2, ',', ''), 'url' => $plan->checkout_url];
+                $this->rows[$plan->id] = ['certificate_hours' => $plan->certificate_hours, 'price' => number_format($plan->price_cents / 100, 2, ',', ''), 'url' => $plan->checkout_url];
             }
         }
     }
 
     private function course(): Course
     {
-        return $this->school()->courses()->where('licensing_import_pending', false)->with(['plans.paymentOfferMappings', 'certificates'])->withCount('courseLicenses')->findOrFail($this->courseId);
+        return $this->school()->courses()->where('licensing_import_pending', false)->with(['plans.paymentOfferMappings'])->withCount('courseLicenses')->findOrFail($this->courseId);
     }
 
     public function restore(int $revision): void

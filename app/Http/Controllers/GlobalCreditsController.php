@@ -24,7 +24,11 @@ class GlobalCreditsController extends Controller
         $user = $request->user();
         $partner = $user ? app(SchoolContext::class)->currentPartner() : null;
         $offers = ($partner ? $catalog->offers($partner) : $catalog->catalog())->orderBy('id')->get();
-        $canBuy = $plans->canBuy($user);
+        $canRegister = (! $user || ($user->status === 'active' && ! $user->is_superadmin && ! $user->schools()->exists()))
+            && $platform->registrationAvailable();
+        $directCheckout = $canRegister && config('eduflow.licensing.pilot_emails') === null;
+        $registrationOpen = $canRegister && ($platform->autoConfirmRegistration() || $platform->registrationSender() !== null);
+        $canBuy = $directCheckout || $plans->canBuy($user);
         $packages = $plans->storefront($canBuy);
         $hasDemo = $packages->contains('demo', true);
         $preview = $request->boolean('previa');
@@ -40,7 +44,7 @@ class GlobalCreditsController extends Controller
             }
         }
 
-        return view('public.global-credits', compact('school', 'offers', 'packages', 'canBuy', 'preview', 'hasDemo') + [
+        return view('public.global-credits', compact('school', 'offers', 'packages', 'canBuy', 'preview', 'hasDemo', 'registrationOpen', 'directCheckout') + [
             'brand' => 'Eduflow',
             'counts' => $catalog->counts($offers->modelKeys()),
             'covers' => $offers->mapWithKeys(fn (LicensingOffer $offer): array => [
@@ -48,7 +52,6 @@ class GlobalCreditsController extends Controller
             ])->all(),
             'policy' => $platform->options()['policy'],
             'loggedIn' => $user !== null,
-            'registrationOpen' => (! $user || (! $user->is_superadmin && ! $user->schools()->exists())) && $platform->registrationAvailable(),
             'salesOpen' => $packages->contains('available', true),
         ]);
     }

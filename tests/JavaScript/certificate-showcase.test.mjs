@@ -8,7 +8,7 @@ test('initial selection follows administrative order without recording a click',
     assert.equal(state.expanded, false);
 });
 
-test('selecting another certificate closes its curriculum and records only the explicit choice', () => {
+test('selecting another plan closes its curriculum and records only the explicit choice', () => {
     const state = certificateShowcase([12, 4, 8]);
     const events = [];
     state.track = (...args) => events.push(args);
@@ -45,7 +45,7 @@ test('separate showcase instances keep independent selections', () => {
     assert.equal(second.expanded, false);
 });
 
-test('invalid and repeated hour choices preserve the last valid certificate', () => {
+test('invalid and repeated plan choices preserve the last valid preview', () => {
     const state = certificateShowcase([12, 4]);
     const selections = [];
     state.track = (...args) => selections.push(args);

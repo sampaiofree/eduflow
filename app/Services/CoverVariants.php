@@ -53,9 +53,9 @@ class CoverVariants
             });
     }
 
-    public function optimizeExisting(Course $course, bool $includeCertificates): int
+    public function optimizeExisting(Course $course): int
     {
-        return $this->files->withUploads($course, function (callable $store, callable $optimize) use ($course, $includeCertificates): int {
+        return $this->files->withUploads($course, function (callable $store, callable $optimize) use ($course): int {
             $record = Course::lockForUpdate()->findOrFail($course->id);
             $count = 0;
             if ($record->cover_path && ! in_array($record->cover_path, array_column($record->cover_variants['files'] ?? [], 'path'), true)) {
@@ -92,23 +92,6 @@ class CoverVariants
                     $record->cover_variants = $variants;
                     $record->save();
                     $count++;
-                }
-            }
-
-            if ($includeCertificates) {
-                foreach ($record->certificates as $certificate) {
-                    $images = $certificate->modelImages();
-                    foreach ($images as $index => $image) {
-                        if (! isset($image['thumbnail'])) {
-                            $optimized = $optimize($image['path'], 'certificates');
-                            $images[$index]['path'] = $optimized['path'];
-                            $images[$index]['thumbnail'] = $optimized['thumbnail'];
-                            $count++;
-                        }
-                    }
-                    if ($images !== $certificate->modelImages()) {
-                        $certificate->update(['model_images' => $images]);
-                    }
                 }
             }
 

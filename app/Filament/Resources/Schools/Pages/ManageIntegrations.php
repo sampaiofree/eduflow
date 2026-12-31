@@ -176,9 +176,10 @@ class ManageIntegrations extends Page
             ->modalHeading('Referência do webhook Chait')
             ->modalWidth('5xl')
             ->modalContent(function (): View {
-                $this->authorizedSchool();
+                $school = $this->authorizedSchool();
 
                 return view('filament.resources.schools.pages.chait-webhook-reference', [
+                    'creditPayload' => app(SchoolIntegrationConnections::class)->creditNotice($school, 'simulacao', 'Responsável de exemplo', 'telefone-ficticio', 10, 2),
                     'testPayload' => SchoolIntegrationConnections::CHAIT_TEST_PAYLOAD,
                 ]);
             })

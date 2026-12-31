@@ -1,23 +1,22 @@
 <?php
 
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Module;
 use App\Models\Plan;
 use App\Services\CourseData;
 use App\Services\CourseDuplication;
-use App\Services\CourseFiles;
 use App\Services\CourseOrdering;
 use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
 use App\Services\VideoUrl;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 test('a course needs content or an active plan before publishing', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
+    configureSchoolCertificate($course->school);
     expect(fn () => app(CoursePublishing::class)->publish($course))->toThrow(ValidationException::class);
     expect($course->fresh()->status)->toBe('draft');
 });
@@ -25,6 +24,7 @@ test('free content without offers can be published', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     Content::factory()->for($course)->freeVisual()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     expect($course->fresh()->status)->toBe('published');
     expect(app(CourseData::class)->get($course)['barPlan'])->toBeNull();
@@ -33,6 +33,7 @@ test('premium content requires an active plan', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     Content::factory()->for($course)->create(['status' => 'published']);
+    configureSchoolCertificate($course->school);
     expect(fn () => app(CoursePublishing::class)->publish($course))->toThrow(ValidationException::class);
 });
 test('deactivating the last plan rolls back when premium content is published', function (): void {
@@ -40,6 +41,7 @@ test('deactivating the last plan rolls back when premium content is published', 
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create();
     Content::factory()->for($course)->create(['status' => 'published']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     expect(fn () => app(CourseRecordWriter::class)->save($course, Plan::class, ['status' => 'inactive'], $plan))->toThrow(ValidationException::class);
     expect($plan->fresh()->status)->toBe('active');
@@ -54,10 +56,12 @@ test('contents cannot use a module from another course or content type', functio
     $module = Module::factory()->for($otherCourse ? Course::factory()->create() : $course)->create(['type' => $otherCourse ? 'pdf' : 'video']);
     expect(fn () => app(CourseRecordWriter::class)->save($course, Content::class, ['type' => 'pdf', 'title' => 'Material', 'module_id' => $module->id]))->toThrow(ValidationException::class);
 })->with([true, false]);
-test('plan certificate associations cannot cross courses', function (): void {
+test('certificate hours cannot be changed through a different course', function (): void {
     [$course] = managedCourse();
-    $certificate = Certificate::factory()->create();
-    expect(fn () => app(CourseRecordWriter::class)->save($course, Plan::class, ['name' => 'Oferta', 'price_cents' => 990, 'certificate_ids' => [$certificate->id]]))->toThrow(ValidationException::class);
+    $plan = Plan::factory()->active()->create(['certificate_hours' => 80]);
+
+    expect(fn () => app(CourseRecordWriter::class)->save($course, Plan::class, ['certificate_hours' => 40], $plan))->toThrow(NotFoundHttpException::class);
+    expect($plan->refresh()->certificate_hours)->toBe(80);
     expect($course->plans()->count())->toBe(0);
 });
 test('recommendation and commercial bar are independent and fall back by order', function (): void {
@@ -97,14 +101,8 @@ test('duplicating copies files and remaps associations without changing the sour
     [$course] = managedCourse();
     $module = Module::factory()->for($course)->create();
     $pdf = Content::factory()->for($course)->freeVisual()->create(['module_id' => $module->id]);
-    $files = app(CourseFiles::class);
-    $images = [
-        ['path' => $files->store(UploadedFile::fake()->image('frente.png'), $course, 'certificates'), 'label' => 'Frente'],
-        ['path' => $files->store(UploadedFile::fake()->image('verso.png'), $course, 'certificates'), 'label' => 'Verso'],
-    ];
-    $certificate = Certificate::factory()->for($course)->create(['model_images' => $images]);
-    $plan = Plan::factory()->for($course)->active()->create();
-    $plan->certificates()->attach($certificate->id, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    configureSchoolCertificate($course->school, true);
+    $plan = Plan::factory()->for($course)->active()->create(['certificate_hours' => 80]);
     $course->update(['bar_plan_id' => $plan->id, 'recommended_plan_id' => $plan->id]);
     $copy = app(CourseDuplication::class)->duplicate($course);
     expect($copy->status)->toBe('draft');
@@ -113,13 +111,9 @@ test('duplicating copies files and remaps associations without changing the sour
     expect($copy->contents()->first()->module_id)->toBe($copy->modules()->first()->id);
     expect($copy->contents()->first()->pages()->sole()->image_path)->not->toBe($pdf->pages()->sole()->image_path);
     schoolMediaDisk($course)->assertExists($copy->contents()->first()->pages()->sole()->image_path);
-    expect($copy->plans()->first()->certificates()->first()->id)->toBe($copy->certificates()->first()->id);
-    $copiedImages = $copy->certificates()->first()->modelImages();
-    expect(array_column($copiedImages, 'label'))->toBe(['Frente', 'Verso']);
-    foreach ($copiedImages as $index => $image) {
-        expect($image['path'])->toStartWith($files->prefix($copy));
-        expect(schoolMediaDisk($course)->get($image['path']))->toBe(schoolMediaDisk($course)->get($images[$index]['path']));
-    }
+    expect($copy->plans()->sole()->certificate_hours)->toBe(80);
+    expect($copy->school->certificate_template_front_path)->toBe($course->school->certificate_template_front_path);
+    expect($copy->school->certificate_template_back_path)->toBe($course->school->certificate_template_back_path);
     expect($copy->recommended_plan_id)->toBe($copy->plans()->first()->id);
     expect(fn () => app(CoursePublishing::class)->publish($copy))->toThrow(ValidationException::class);
     expect($course->fresh()->contents()->count())->toBe(1);

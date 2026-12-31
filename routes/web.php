@@ -1,6 +1,5 @@
 <?php
 
-use App\Http\Controllers\CertificateTemplateController;
 use App\Http\Controllers\CertificateVerificationController;
 use App\Http\Controllers\GlobalCreditsController;
 use App\Http\Controllers\LicensingClaimController;
@@ -30,7 +29,8 @@ Route::prefix('admin/escola')->name('partner.')->controller(PartnerRegistrationC
     Route::get('cadastro', 'create')->name('create');
     Route::post('cadastro', 'store')->middleware('throttle:5,1')->name('store');
     Route::get('verificar', 'check')->name('check');
-    Route::post('reenviar', 'resend')->middleware('throttle:3,1')->name('resend');
+    Route::post('verificar', 'verify')->middleware('throttle:12,1,partner-verify:')->name('verify');
+    Route::post('reenviar', 'resend')->middleware('throttle:3,1,partner-resend:')->name('resend');
     Route::get('confirmar/{token}', 'show')->name('confirm');
     Route::post('confirmar/{token}', 'confirm')->middleware('throttle:5,1')->name('activate');
 });
@@ -44,8 +44,6 @@ Route::middleware(['auth', EnsureAdministratorIsActive::class])->group(function 
     Route::get('/admin/catalogo/{offer}/conteudos/{content}', PartnerCatalogPreviewController::class)->whereNumber(['offer', 'content'])->name('partner.preview');
     Route::get('/admin/catalogo/{offer}/conteudos/{content}/paginas/{page}', [PublicAssetController::class, 'partnerMaterialPage'])->whereNumber(['offer', 'content', 'page'])->name('partner.preview.page');
     Route::post('/admin/context', SchoolContextController::class)->name('admin.context');
-    Route::get('/admin/preview/{course}/certificado/{certificate}/arte/{side}', CertificateTemplateController::class)->whereNumber('certificate')->whereIn('side', ['front', 'back'])->name('preview.certificate.template');
-    Route::get('/admin/preview/{course}/certificado/{certificate}/teste/{side}', CertificateTemplateController::class)->whereNumber('certificate')->whereIn('side', ['front', 'back'])->middleware('throttle:20,1')->name('preview.certificate.test');
     Route::post('/admin/preview/{course}/apostilas/{content}/falha', [MaterialFailureController::class, 'previewFailure'])->whereNumber('content')->middleware('throttle:30,1')->name('preview.material.failure');
     Route::get('/admin/preview/schools/{school}/certificate/arte/{side}', SchoolCertificateTemplateController::class)->whereIn('side', ['front', 'back'])->name('preview.school-certificate.template');
     Route::get('/admin/preview/schools/{school}/certificate/teste/{side}', SchoolCertificateTemplateController::class)->whereIn('side', ['front', 'back'])->middleware('throttle:20,1')->name('preview.school-certificate.test');
@@ -77,7 +75,7 @@ Route::get('/{school}/{course}/rastreamento/validacao', [PublicTrackingControlle
 Route::prefix('{studentSchool}/meus-cursos/{course}')->name('student.study.')->middleware(EnsureStudentPasswordChanged::class)->group(function (): void {
     Route::get('apostilas/{content}/paginas/{page}', [PublicAssetController::class, 'memberMaterialPage'])->whereNumber(['content', 'page'])->name('page');
     Route::post('apostilas/{content}/falha', [MaterialFailureController::class, 'memberFailure'])->whereNumber('content')->middleware('throttle:30,1')->name('failure');
-    Route::prefix('certificados/{certificate}')->where(['certificate' => '[0-9]+'])->name('certificates.')
+    Route::prefix('certificados')->name('certificates.')
         ->controller(StudentCertificateController::class)->group(function (): void {
             Route::get('conferir', 'conference')->name('conference');
             Route::post('conferencia', 'save')->name('save');
@@ -85,7 +83,6 @@ Route::prefix('{studentSchool}/meus-cursos/{course}')->name('student.study.')->m
             Route::get('previa/{side}', 'preview')->whereIn('side', ['front', 'back'])->middleware('throttle:student-certificate-preview')->name('preview');
             Route::post('emitir', 'issue')->middleware('throttle:student-certificate-issue')->name('issue');
         });
-    Route::get('certificados/{certificate}/modelo', [PublicAssetController::class, 'memberCertificateModel'])->whereNumber('certificate')->name('certificate-model');
     Route::get('{tab?}/{content?}', [PublicCourseController::class, 'memberStudy'])->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos'])->whereNumber('content')->name('course');
 });
 

@@ -87,13 +87,6 @@ class CourseAccess
             ->whereIn('plan_id', $plans)->distinct()->pluck('content_id')->map(fn ($id): int => (int) $id)->all();
     }
 
-    /** @return list<int> */
-    public function memberCertificateIds(Course $course, array $plans): array
-    {
-        return DB::table('certificate_plan')->where('school_id', $course->school_id)->where('course_id', $course->id)
-            ->whereIn('plan_id', $plans)->distinct()->pluck('certificate_id')->map(fn ($id): int => (int) $id)->all();
-    }
-
     public function material(Content $content, Course $course, bool $registered, array $paidContentIds = []): bool
     {
         if ($content->access_level === 'registered' && $content->isLicensed()) {

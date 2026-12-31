@@ -157,6 +157,7 @@ test('registration accepts internal privacy and preserves the notice version rec
     [$course] = managedCourse();
     $course->update(['capture_enabled' => true]);
     Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $url = route('public.registration.store', ['school' => $course->school->slug, 'course' => $course->slug]);
 
@@ -183,6 +184,7 @@ test('clearing an external privacy link on a published capture course uses inter
     $school->update(['privacy_url' => 'https://example.test/privacidade']);
     $course->update(['capture_enabled' => true]);
     Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $url = route('public.registration.store', ['school' => $school->slug, 'course' => $course->slug]);
 

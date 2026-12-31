@@ -184,17 +184,21 @@
             <div class="divide-y divide-slate-200 border-y border-slate-200">
                 <details>
                     <summary>Preciso de uma escola cadastrada?</summary>
-                    <p>Sim. A compra é para quem administra uma escola parceira habilitada na {{ $brand }}.
-                        @if($registrationOpen && !$canBuy)
-                            <a class="font-semibold text-brand-ink underline" href="{{ route('partner.create', ['origem' => 'creditos']) }}">Crie sua escola grátis</a>. Após a confirmação, você volta aos pacotes para escolher o seu.
-                        @elseif(!$registrationOpen)
-                            Se ainda não tiver acesso, solicite o cadastro à equipe da {{ $brand }}.
-                        @endif
-                    </p>
+                    @if($directCheckout)
+                        <p>Você pode comprar antes de cadastrar sua escola. Após a aprovação, abra o link enviado ao e-mail da compra, informe o nome da escola e crie uma senha. Se já tiver conta, entre com ela para confirmar o destino dos créditos.</p>
+                    @else
+                        <p>Sim. A compra é para quem administra uma escola parceira habilitada na {{ $brand }}.
+                            @if($registrationOpen)
+                                <a class="font-semibold text-brand-ink underline" href="{{ route('partner.create', ['origem' => 'creditos']) }}">Crie sua escola grátis</a>. Após a confirmação, você volta aos pacotes para escolher o seu.
+                            @else
+                                Se ainda não tiver acesso, solicite o cadastro à equipe da {{ $brand }}.
+                            @endif
+                        </p>
+                    @endif
                 </details>
                 <details>
                     <summary>Como recebo os créditos?</summary>
-                    <p>Use o e-mail da sua conta {{ $brand }} ao pagar na Kavoo. Após a aprovação, abra o link de ativação recebido por e-mail e entre na mesma conta. Se administrar várias escolas, escolha a que receberá o saldo. Confirme a ativação e consulte a seção Créditos no painel da escola.</p>
+                    <p>Após a aprovação do pagamento, abra o link de ativação enviado ao e-mail da compra. Se administrar várias escolas, escolha a que receberá o saldo. Confirme a ativação e consulte a seção Créditos no painel da escola.</p>
                     <p>O link vale por 30 minutos. Se vencer, abra o convite e solicite o reenvio. Você também pode receber um aviso pelo WhatsApp, mas a ativação é feita pelo link do e-mail.</p>
                 </details>
                 <details>

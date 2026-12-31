@@ -257,6 +257,26 @@ test('SMTP blocks unresolved and nonpublic destinations before building a mailer
     'multicast' => [['224.0.0.1']],
 ]);
 
+test('the common Chait flow receives a ready message for leads and returning students', function (array $event, array $contents): void {
+    resolveIntegrationDestination('chait.example.test');
+    $url = chaitIntegrationUrl();
+    $school = School::factory()->create(['chait_enabled' => true, 'chait_webhook_url' => $url]);
+    Http::preventStrayRequests()->fake([$url => Http::response(['status' => 'processed', 'flow_result' => ['status' => 'started']])]);
+    $payload = $event + ['event_id' => 'event-1', 'school' => 'Horizonte', 'whatsapp' => '5511999991234', 'course' => 'Inglês'];
+
+    app(SchoolIntegrationConnections::class)->sendChait($school, $payload);
+
+    $sent = Http::recorded()->sole()[0]->data();
+    expect($sent)->toMatchArray($payload);
+    expect($sent['mensagem'])->toContain('Horizonte', ...$contents);
+})->with([
+    'free signup' => [['event' => 'lead.registered', 'course_url' => 'https://example.test/curso'], ['Inglês', 'https://example.test/curso']],
+    'grouped enrollment' => [[
+        'event' => 'student.enrollment_added', 'courses' => [['course' => 'Inglês'], ['course' => 'Espanhol']],
+        'login_url' => 'https://example.test/login', 'recovery_url' => 'https://example.test/senha',
+    ], ['Inglês', 'Espanhol', 'https://example.test/login', 'https://example.test/senha', 'senha atual']],
+]);
+
 test('the Chait reference opens without a saved webhook and explains all fields without sending requests', function (): void {
     $school = School::factory()->create();
     integrationAdministrator($school);
@@ -268,9 +288,9 @@ test('the Chait reference opens without a saved webhook and explains all fields 
         ->assertActionMounted('chaitReference')
         ->assertMountedActionModalSee([
             'Como mapear os campos',
-            'Legenda dos 18 campos',
+            'Legenda dos campos',
             'Eventos reais',
-            'student.password_reset',
+            'student.password_reset', 'school.registration_code', 'school.credits_approved', 'mensagem',
             'student.enrolled',
             'student.enrollment_added',
             'lead.registered', 'lead_id', 'course_url', 'courses', 'Ver campos disponíveis',
@@ -291,7 +311,7 @@ test('the Chait reference opens without a saved webhook and explains all fields 
     expect($school->fresh()->chait_webhook_url)->toBeNull();
 });
 
-test('the Chait test posts all eighteen mapping fields to the saved webhook without environment authorization while disabled', function (): void {
+test('the Chait test posts the ready message and mapping fields to the saved webhook without environment authorization while disabled', function (): void {
     resolveIntegrationDestination('chait.example.test');
     $url = chaitIntegrationUrl();
     $school = School::factory()->create();
@@ -335,6 +355,7 @@ test('the Chait test posts all eighteen mapping fields to the saved webhook with
             'temporary_password' => '012345',
             'recovery_url' => 'https://example.com/aluno/esqueci-minha-senha',
             'access_instructions' => 'Use sua senha atual. Se precisar, recupere seu acesso pelo link de recuperação.',
+            'mensagem' => 'Seu código para redefinir a senha é 000000. Ele vale por 10 minutos. Não compartilhe este código. Se você não pediu a troca, ignore esta mensagem.',
         ] && ! $request->hasHeader('Authorization'));
     expect($school->fresh()->chait_enabled)->toBeFalse();
 });

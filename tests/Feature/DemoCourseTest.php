@@ -2,7 +2,6 @@
 
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Plan;
@@ -38,16 +37,12 @@ test('a converted course remains public with its cover and all four sections', f
     $course = legacyDemoCourse();
     $assets = 'schools/'.$course->school_id.'/courses/'.$course->id.'/demo/';
     $cover = $assets.'cover.png';
-    $certificateImage = $assets.'certificado-auxiliar-administrativo.png';
-    foreach ([$cover, $certificateImage] as $asset) {
-        schoolMediaDisk($course)->put($asset, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/'.basename($asset))));
-    }
+    schoolMediaDisk($course)->put($cover, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
     $course->update(['cover_path' => $cover]);
     $pdf = Content::factory()->for($course)->freeVisual()->create();
     $video = Content::factory()->for($course)->freeVideo()->create();
     $plan = Plan::factory()->for($course)->active()->create(['checkout_url' => 'https://example.com/eduflow-demo/profissional']);
-    $certificate = Certificate::factory()->for($course)->create(['status' => 'published', 'model_image_path' => $certificateImage, 'requirements' => 'Concluir a formação.']);
-    $plan->certificates()->attach($certificate->id, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    $plan->update(['certificate_hours' => 40]);
     $course->update(['bar_plan_id' => $plan->id, 'recommended_plan_id' => $plan->id]);
 
     removeDemoModeMigration()->up();
@@ -59,7 +54,7 @@ test('a converted course remains public with its cover and all four sections', f
         ->assertDontSee('Demonstração · dados fictícios e compras simuladas')->assertDontSee('noindex,nofollow');
     $this->get($coverUrl)->assertRedirect();
     $this->get(convertedCourseUrl($course, 'aulas'))->assertOk()->assertSee($video->title);
-    $this->get(convertedCourseUrl($course, 'certificados'))->assertOk()->assertSee($certificate->title);
+    $this->get(convertedCourseUrl($course, 'certificados'))->assertOk()->assertSeeText('40 horas');
     $this->get(convertedCourseUrl($course, 'planos'))->assertOk()->assertSee($plan->name)->assertSee('Compra indisponível');
     $this->assertDatabaseHas('courses', ['id' => $course->id, 'status' => 'published', 'cover_path' => $cover, 'bar_plan_id' => $plan->id, 'recommended_plan_id' => $plan->id]);
 });
@@ -119,7 +114,7 @@ test('reapplying the standard pilot seeder does not duplicate its records or add
     $this->seed(PilotSchoolSeeder::class);
 
     expect($course->plans()->count())->toBe(3);
-    expect($course->certificates()->count())->toBe(2);
+    expect($course->plans()->orderBy('sort_order')->pluck('certificate_hours')->all())->toBe([null, 40, 200]);
     expect($course->plans()->whereNotNull('checkout_url')->count())->toBe(0);
     expect($course->fresh()->status)->toBe('draft');
 });

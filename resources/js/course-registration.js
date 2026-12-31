@@ -167,7 +167,7 @@ export function initializeWhatsAppMask(input) {
 
 export function registrationDestination({ start_url: startUrl, unlocked }, trigger = {}) {
     if (trigger.certificatePlans) {
-        return { href: trigger.certificatePlans, label: 'Ver planos com este certificado' };
+        return { href: trigger.certificatePlans, label: 'Ver plano selecionado' };
     }
     if (!startUrl) return null;
     const selected = trigger.return && unlocked[trigger.media] > 0;

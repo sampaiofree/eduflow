@@ -28,6 +28,7 @@ test('a plan only course opens the first eligible section without a visitor logi
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plan = Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $this->get(courseUrl($course))->assertRedirect(courseUrl($course, 'planos'));
     $this->get(courseUrl($course, 'planos'))->assertOk()->assertSee($plan->name)->assertSee(route('public.checkout', [$course->school->slug, $course->slug, $plan->id]))->assertDontSee('site-login')->assertDontSee('commercial-bar', false)->assertDontSee('data-course-tab="apresentacao"', false);
@@ -38,6 +39,7 @@ test('school branding is rendered from the course owner and user text is escaped
     [$course] = managedCourse();
     $course->school->update(['name' => 'Escola <script>alert(1)</script>', 'primary_color' => '#123456']);
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $this->get(courseUrl($course, 'planos'))->assertOk()->assertSee('Escola <script>alert(1)</script>')->assertDontSee('<script>alert(1)</script>', false)->assertSee('--school-primary: #123456', false);
 });
@@ -45,6 +47,7 @@ test('a free visual booklet opens in the reader without file actions', function 
     fakeSchoolStorage();
     [$course] = managedCourse();
     $pdf = Content::factory()->for($course)->freeVisual()->create(['title' => 'Apostila de teste']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $publicReader = courseUrl($course, 'apostilas', $pdf->id);
@@ -67,6 +70,7 @@ test('unpublishing immediately withdraws the booklet and the public page', funct
     fakeSchoolStorage();
     [$course] = managedCourse();
     $pdf = Content::factory()->for($course)->freeVisual()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $pageUrl = visualPageUrl($course, $pdf, $pdf->pages()->sole());
     app(CoursePublishing::class)->changeStatus($course->fresh(), 'draft');
@@ -78,6 +82,7 @@ test('premium items lead to plans and cannot expose media', function (): void {
     [$course] = managedCourse();
     Plan::factory()->for($course)->active()->create();
     $item = Content::factory()->for($course)->create(['status' => 'published']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $this->get(courseUrl($course, 'apostilas'))->assertOk()->assertSee('Disponível nos planos')->assertSee(courseUrl($course, 'planos'));
     $this->get(courseUrl($course, 'apostilas', $item->id))->assertRedirect(courseUrl($course, 'planos'));
@@ -88,6 +93,7 @@ test('converting a free booklet to premium keeps pages and blocks the public Edu
     [$course] = managedCourse();
     Plan::factory()->for($course)->active()->create();
     $pdf = Content::factory()->for($course)->freeVisual()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $pageUrl = visualPageUrl($course, $pdf, $pdf->pages()->sole());
     app(CourseRecordWriter::class)->save($course, Content::class, ['access_level' => 'paid'], $pdf);
@@ -98,6 +104,7 @@ test('the free video player includes other lessons and hides bottom navigation',
     fakeSchoolStorage();
     [$course] = managedCourse();
     $video = Content::factory()->for($course)->freeVideo()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $this->get(courseUrl($course, 'aulas', $video->id))
@@ -111,6 +118,7 @@ test('the free Vimeo lesson uses the native embed', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $video = Content::factory()->for($course)->freeVideo()->create(['video_url' => 'https://vimeo.com/123456/abc123']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $this->get(courseUrl($course, 'aulas', $video->id))
@@ -131,6 +139,7 @@ test('an asset from another course cannot be accessed through the current course
     fakeSchoolStorage();
     [$course] = managedCourse();
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $other = Content::factory()->freeVisual()->create();
     $this->get(visualPageUrl($course, $other, $other->pages()->sole()))->assertNotFound();
@@ -150,6 +159,7 @@ test('a course Pixel ID activates the Meta Pixel even when its school has no ID'
     [$course] = managedCourse();
     $course->update(['meta_pixel_id' => '123456789']);
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $this->get(courseUrl($course, 'planos'))->assertOk()->assertSee('name="meta-pixel-id" content="123456789"', false)->assertSee('data-meta-pixel-plan-id', false);
 });
@@ -161,11 +171,13 @@ test('public course pages use the course Pixel override or fall back to their sc
     $course->update(['meta_pixel_id' => '333333333']);
     $plan = Plan::factory()->for($course)->active()->create(['checkout_url' => 'https://checkout.example.test/plan?offer=1#buy']);
     $unavailable = Plan::factory()->for($course)->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $otherSchool = School::factory()->create(['meta_pixel_id' => '987654321']);
     $otherCourse = Course::factory()->for($otherSchool)->create();
     Plan::factory()->for($otherCourse)->active()->create();
+    configureSchoolCertificate($otherCourse->school);
     app(CoursePublishing::class)->publish($otherCourse);
 
     $this->get(courseUrl($course))->assertRedirect(courseUrl($course, 'planos'))->assertDontSee('name="meta-pixel-id"', false);
@@ -188,6 +200,7 @@ test('the PDF and lesson readers include the school Pixel without a course view'
     $course->school->update(['meta_pixel_id' => '123456789']);
     $pdf = Content::factory()->for($course)->freeVisual()->create();
     $video = Content::factory()->for($course)->freeVideo()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     foreach ([courseUrl($course, 'apostilas', $pdf->id), courseUrl($course, 'aulas', $video->id)] as $url) {
@@ -200,6 +213,7 @@ test('light brand colors retain readable text and accessible derived ink', funct
     [$course] = managedCourse();
     $course->school->update(['primary_color' => '#FFFFFF', 'cta_color' => '#FFFFFF']);
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $this->get(courseUrl($course, 'planos'))->assertOk()
         ->assertSee('--school-primary: #FFFFFF', false)

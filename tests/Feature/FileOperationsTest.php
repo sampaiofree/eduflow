@@ -2,12 +2,13 @@
 
 use App\Filament\Resources\Courses\Pages\EditMaterial;
 use App\Filament\Resources\Courses\Pages\ImportContents;
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
+use App\Services\CertificateMedia;
 use App\Services\CourseFiles;
 use App\Services\CourseRecordWriter;
 use App\Services\MaterialPages;
+use App\Services\SchoolStorage;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -78,11 +79,12 @@ test('orphan cleanup preserves referenced and recent files', function (): void {
 test('orphan cleanup preserves every referenced certificate image', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
-    $files = app(CourseFiles::class);
-    $front = $files->store(UploadedFile::fake()->image('frente.png'), $course, 'certificates');
-    $back = $files->store(UploadedFile::fake()->image('verso.png'), $course, 'certificates');
-    $removed = $files->store(UploadedFile::fake()->image('removido.png'), $course, 'certificates');
-    Certificate::factory()->for($course)->create(['model_images' => [['path' => $front], ['path' => $back]]]);
+    $school = configureSchoolCertificate($course->school, true);
+    $front = $school->certificate_template_front_path;
+    $back = $school->certificate_template_back_path;
+    $media = app(CertificateMedia::class);
+    $removed = $media->path($school, 'templates');
+    $media->write(app(SchoolStorage::class)->requireBrand($school->id), $removed, UploadedFile::fake()->image('removido.png')->get());
     $disk = schoolMediaDisk($course);
     foreach ([$front, $back, $removed] as $path) {
         touch($disk->path($path), now()->subDays(2)->timestamp);

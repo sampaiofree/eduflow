@@ -16,7 +16,7 @@ class IssuedCertificate extends Model
 
     protected $hidden = ['cpf', 'front_image_path', 'back_image_path'];
 
-    protected $attributes = ['status' => 'draft', 'name_changed_once' => false, 'show_cpf' => false];
+    protected $attributes = ['primary_record' => true, 'status' => 'draft', 'name_changed_once' => false, 'show_cpf' => false];
 
     protected function casts(): array
     {
@@ -43,11 +43,6 @@ class IssuedCertificate extends Model
     protected function issued(Builder $query): void
     {
         $query->where('status', 'issued');
-    }
-
-    public function certificate(): BelongsTo
-    {
-        return $this->belongsTo(Certificate::class);
     }
 
     /** @param Builder<IssuedCertificate> $query */

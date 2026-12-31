@@ -2,15 +2,15 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\ContentPage;
 use App\Models\Course;
 use App\Models\Lead;
 use App\Models\Plan;
 use App\Models\School;
+use App\Services\CertificateCurriculum;
 use App\Services\CertificateIssuer;
-use App\Services\CertificateShowcase;
+use App\Services\CertificateTemplateResolver;
 use App\Services\CourseAccess;
 use App\Services\CourseData;
 use App\Services\CourseFiles;
@@ -99,18 +99,29 @@ class PublicCourseController extends Controller
 
             return route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => $section, 'content' => $id] + $query);
         };
-        $acquiredCertificateIds = $member ? $access->memberCertificateIds($course, $memberPlanIds) : [];
-        $issuedCertificateIds = $member ? $member->issuedCertificates()->finalized()->where('school_id', $course->school_id)
-            ->where('course_id', $course->id)->pluck('id', 'certificate_id')->all() : [];
-        $disabledCertificateIds = $member ? $member->issuedCertificates()->where('status', 'disabled')
-            ->where('school_id', $course->school_id)->where('course_id', $course->id)->pluck('certificate_id')->all() : [];
-        $data = app(CourseData::class)->get($course, $preview, $offers, $acquiredCertificateIds, array_keys($issuedCertificateIds));
+        $data = app(CourseData::class)->get($course, $preview, $offers);
+        $eligiblePlanIds = app(LicensedCourseComposition::class)->eligiblePlanIds($course);
+        $commercialPlans = $course->plans->whereIn('id', $eligiblePlanIds);
+        $certificatePlans = $commercialPlans->where('certificate_hours', '>', 0)->values();
+        $selectedCertificate = $certificatePlans->firstWhere('id', $request->integer('certificado'));
+        $issuedCertificates = $member ? $member->issuedCertificates()->finalized()->where('school_id', $course->school_id)
+            ->where('course_id', $course->id)->latest('issued_at')->get() : collect();
+        $certificateEnrollment = $member ? app(CertificateIssuer::class)->reference($member, $course) : null;
+        if ($certificatePlans->isNotEmpty() || $certificateEnrollment || $issuedCertificates->isNotEmpty()) {
+            $data['tabs']['certificados'] = CourseData::TABS['certificados'];
+            $data['tabs'] = array_intersect_key(CourseData::TABS, $data['tabs']);
+        }
         if ($tab === 'planos') {
             $data['plans'] = $course->plans;
         }
         if ($memberStudy) {
             $data['barPlan'] = null;
-            $acquiredPlans = $course->plans()->whereIn('id', $memberPlanIds)->with(['certificates' => fn ($query) => $query->where('status', 'published')->orderBy('sort_order')->orderBy('id')])->get();
+            $acquiredPlans = $course->plans()->whereIn('id', $memberPlanIds)->get();
+            $hours = $member->enrollments()->where('school_id', $course->school_id)->where('course_id', $course->id)
+                ->where('status', 'active')->selectRaw('plan_id, max(certificate_hours) as hours')->groupBy('plan_id')->pluck('hours', 'plan_id');
+            foreach ($acquiredPlans as $plan) {
+                $plan->certificate_hours = $hours->get($plan->id);
+            }
             $highestAcquiredPrice = $acquiredPlans->max('price_cents');
             $data['plans'] = $data['plans']->merge($acquiredPlans)
                 ->filter(fn (Plan $plan): bool => in_array((int) $plan->id, $memberPlanIds, true) || $plan->price_cents > $highestAcquiredPrice)
@@ -172,15 +183,11 @@ class PublicCourseController extends Controller
                 $embed = app(VideoUrl::class)->embed($item->video_url);
             }
         }
-        $selectedCertificate = $data['certificates']->firstWhere('id', $request->integer('certificado'));
         $storage = app(SchoolStorage::class);
         $files = app(CourseFiles::class);
         $imageSettings = fn () => once(fn () => $storage->brand($course->school_id));
         $coursePrefix = $files->prefix($course);
-        $asset = function (string $kind, ?int $id = null, array $query = [], ?string $imagePath = null) use ($course, $preview, $imageSettings, $storage, $files, $coursePrefix, $member): string {
-            if ($member && $kind === 'certificate') {
-                return route('student.study.certificate-model', ['studentSchool' => $course->school->slug, 'course' => $course->slug, 'certificate' => $id] + $query);
-            }
+        $asset = function (string $kind, ?int $id = null, array $query = [], ?string $imagePath = null) use ($course, $preview, $imageSettings, $storage, $files, $coursePrefix): string {
             $parameters = ['kind' => $kind, 'id' => $id ?? 0] + $query;
             if (! $preview && $imagePath !== null && ($settings = $imageSettings())) {
                 if ($settings->public_url) {
@@ -249,21 +256,17 @@ class PublicCourseController extends Controller
             }
         }
 
-        $certificateUrls = function (Certificate $certificate, int $index, array $image) use ($asset): array {
-            $query = $index === 0 ? [] : ['imagem' => $index + 1];
-            $full = $asset('certificate', $certificate->id, $query, $image['path']);
-            $small = isset($image['thumbnail']) && $image['thumbnail'] !== $image['path']
-                ? $asset('certificate', $certificate->id, $query + ['tamanho' => 'miniatura'], $image['thumbnail'])
-                : $full;
-
-            return ['url' => $small, 'full' => $full];
-        };
         $schoolPixelId = $course->meta_pixel_id ?? $data['school']->meta_pixel_id;
         $metaPixelId = $trackingAllowed && is_string($schoolPixelId) && preg_match(School::META_PIXEL_ID_PATTERN, $schoolPixelId) ? $schoolPixelId : null;
-        $mediaOrigin = ! $preview && ($usesCoverImage || $materialReader || filled($course->school->logo_path) || $data['certificates']->isNotEmpty())
+        $mediaOrigin = ! $preview && ($usesCoverImage || $materialReader || filled($course->school->logo_path))
             ? $imageSettings()?->public_url
             : null;
-        $canIssueCertificate = fn (Certificate $certificate): bool => (bool) $imageSettings() && app(CertificateIssuer::class)->configured($certificate);
+
+        $canIssueCertificate = ($tab === 'certificados' || $presentation)
+            && ($certificatePlans->isNotEmpty() || $certificateEnrollment !== null)
+            && app(CertificateTemplateResolver::class)->configured($course->school) && (bool) $imageSettings();
+        $certificateCurricula = ! $memberStudy && $tab === 'certificados'
+            ? app(CertificateCurriculum::class)->forPlans($course, $certificatePlans->modelKeys()) : [];
 
         $previewUpsells = [];
         if ($preview) {
@@ -280,12 +283,6 @@ class PublicCourseController extends Controller
             $data['contents'] = $data['contents']->filter(fn (Content $content): bool => $access->material($content, $course, $registered, $paidContentIds))->values();
         }
 
-        $eligiblePlanIds = app(LicensedCourseComposition::class)->eligiblePlanIds($course);
-        $commercialPlans = $course->plans->whereIn('id', $eligiblePlanIds);
-        if ($presentation) {
-            $certificateIds = $commercialPlans->flatMap(fn (Plan $plan): array => $plan->certificates->modelKeys());
-            $data['certificates'] = $data['certificates']->whereIn('id', $certificateIds);
-        }
         $selectedContent = null;
         $matchingPlanIds = [];
         if (! $memberStudy && $tab === 'planos') {
@@ -302,8 +299,6 @@ class PublicCourseController extends Controller
                 $data['planPageIntroduction']['description'] = 'Confira o que cada plano inclui e como fazer sua matrícula.';
             }
         }
-        $data['certificateOptions'] = ! $memberStudy && $tab === 'certificados'
-            ? app(CertificateShowcase::class)->options($course, $data['certificates'], $commercialPlans) : collect();
 
         $newEnrollmentsAvailable = app(LicenseBalance::class)->admitsNewEnrollments($course);
         $data += compact('selectedContent', 'matchingPlanIds', 'registrationSummary');
@@ -312,6 +307,6 @@ class PublicCourseController extends Controller
             $data['barPlan'] = null;
         }
 
-        return view('public.course', $data + compact('eligiblePlanIds', 'newEnrollmentsAvailable', 'previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificateUrls', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'acquiredCertificateIds', 'issuedCertificateIds', 'disabledCertificateIds', 'canIssueCertificate'));
+        return view('public.course', $data + compact('eligiblePlanIds', 'newEnrollmentsAvailable', 'previewUpsells', 'presentation', 'tab', 'item', 'embed', 'selectedCertificate', 'homeVariant', 'planVariant', 'emptyPreviewSection', 'url', 'asset', 'metaPixelId', 'hasCourseCover', 'coverSources', 'coverDimensions', 'certificatePlans', 'certificateCurricula', 'offers', 'showRegistration', 'registrationBar', 'materialAvailable', 'registrationTarget', 'registered', 'trackingAllowed', 'trackingNotice', 'attribution', 'materialReader', 'mediaOrigin', 'memberStudy', 'memberPlanIds', 'materialUnavailable', 'unavailableItem', 'certificateEnrollment', 'issuedCertificates', 'canIssueCertificate'));
     }
 }

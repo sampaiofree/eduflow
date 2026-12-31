@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Certificate;
 use App\Models\Course;
 use App\Models\IssuedCertificate;
 use App\Models\School;
@@ -48,10 +47,10 @@ class CertificateRenderer
 
     public function __construct(private CertificateMedia $media, private CourseImageEncoder $images) {}
 
-    public function validateMap(?array $map, bool $hasBack, bool $complete, bool $schoolDefault = false): void
+    public function validateMap(?array $map, bool $hasBack, bool $complete): void
     {
         $rules = ['layout_map' => 'nullable|array:'.implode(',', array_keys(self::FIELDS))];
-        $required = $schoolDefault ? ['student_name', 'qr_code', 'hours'] : ['student_name', 'qr_code'];
+        $required = ['student_name', 'qr_code', 'hours'];
         foreach (self::FIELDS as $field => $label) {
             $key = 'layout_map.'.$field;
             $qr = $field === 'qr_code';
@@ -73,7 +72,7 @@ class CertificateRenderer
             }
         }
 
-        if ($complete && $schoolDefault && ! array_intersect(['course_title', 'course_certificate_title', 'certificate_title'], array_keys($map ?? []))) {
+        if ($complete && ! array_intersect(['course_title', 'course_certificate_title', 'certificate_title'], array_keys($map ?? []))) {
             throw $this->invalid('Mapeie pelo menos um nome do curso ou da certificação no modelo padrão.');
         }
         $validator = Validator::make(['layout_map' => $map], $rules);
@@ -82,9 +81,8 @@ class CertificateRenderer
         }
     }
 
-    public function validateConfiguration(Course|School $course, Certificate|CertificateTemplate $certificate): void
+    public function validateConfiguration(Course|School $course, CertificateTemplate $template): void
     {
-        $template = $this->configuration($certificate);
         app(CertificateTemplateResolver::class)->validate($template);
         foreach ($this->sides($template) as $side) {
             $this->render($course, $template, $side, self::EXAMPLE, preview: true);
@@ -92,33 +90,27 @@ class CertificateRenderer
     }
 
     /** @return list<string> */
-    public function sides(Certificate|CertificateTemplate $certificate): array
+    public function sides(CertificateTemplate $certificate): array
     {
-        return $this->configuration($certificate)->template_back_path ? ['front', 'back'] : ['front'];
+        return $certificate->template_back_path ? ['front', 'back'] : ['front'];
     }
 
-    public function template(Course|School $course, Certificate|CertificateTemplate $certificate, string $side): string
+    public function template(Course|School $course, CertificateTemplate $certificate, string $side): string
     {
-        return $this->png($this->load($this->configuration($certificate), $side));
+        return $this->png($this->load($certificate, $side));
     }
 
-    public function preview(Course|School $course, Certificate|CertificateTemplate $certificate, string $side): string
+    public function preview(Course|School $course, CertificateTemplate $template, string $side): string
     {
-        $template = $this->configuration($certificate);
         app(CertificateTemplateResolver::class)->validate($template);
 
         return $this->render($course, $template, $side, self::EXAMPLE, preview: true);
     }
 
-    private function configuration(Certificate|CertificateTemplate $certificate): CertificateTemplate
-    {
-        return $certificate instanceof CertificateTemplate ? $certificate : app(CertificateTemplateResolver::class)->resolve($certificate);
-    }
-
     /** @param array<string, ?string> $text */
-    public function render(Course|School $course, Certificate|CertificateTemplate $certificate, string $side, #[SensitiveParameter] array $text, ?string $url = null, bool $preview = false, ?SchoolStorageSetting $settings = null): string
+    public function render(Course|School $course, CertificateTemplate $certificate, string $side, #[SensitiveParameter] array $text, ?string $url = null, bool $preview = false, ?SchoolStorageSetting $settings = null, bool $showcase = false): string
     {
-        $certificate = $this->configuration($certificate);
+
         $image = $this->load($certificate, $side, $settings);
         imagepalettetotruecolor($image);
         imagealphablending($image, true);
@@ -151,7 +143,7 @@ class CertificateRenderer
                 $boxWidth = (int) round($box['width'] * $width);
                 $value = $text[$field] ?? '';
                 if ($field === 'curriculum' && blank($value)) {
-                    throw $this->invalid('Conteúdo programático vazio. Vincule videoaulas ao plano ou informe o texto no modelo personalizado.');
+                    throw $this->invalid('Conteúdo programático vazio. Vincule videoaulas ao plano.');
                 }
                 $boxHeight = $this->drawText($image, $x, $y, $boxWidth, $box['font_ratio'] * $width, $box['align'], $box['color'], $value, self::FIELDS[$field], $field !== 'cpf' || isset($text['cpf']), $box);
             }
@@ -164,6 +156,16 @@ class CertificateRenderer
             $regions[] = [$x, $y, $boxWidth, $boxHeight];
         }
 
+        if ($showcase) {
+            $size = max(12, (int) ($width * 0.055));
+            $ink = imagecolorallocatealpha($image, 79, 87, 99, 64);
+            imagettftext($image, $size, 20, (int) ($width * 0.18), (int) ($height * 0.68), $ink, $this->font(true), 'SEM VALIDADE');
+            if ($width > 1200) {
+                $image = imagescale($image, 1200);
+                $width = imagesx($image);
+                $height = imagesy($image);
+            }
+        }
         if ($preview) {
             $label = 'PRÉVIA — SEM VALIDADE';
             $size = max(12, round($width * 0.022));
@@ -288,7 +290,7 @@ class CertificateRenderer
             return $height;
         }
 
-        throw $this->invalid('O campo '.$label.' não cabe com tamanho legível. Amplie a área ou reduza o conteúdo no modelo personalizado.');
+        throw $this->invalid('O campo '.$label.' não cabe com tamanho legível. Amplie a área do campo no modelo da escola.');
     }
 
     /** @return list<string>|null */

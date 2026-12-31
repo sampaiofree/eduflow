@@ -2,16 +2,12 @@
 
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
-use App\Models\Certificate;
 use App\Models\Course;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
 use App\Services\CourseDuplication;
-use App\Services\CourseFiles;
 use App\Services\CoursePublishing;
-use App\Services\CourseRecordWriter;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 
@@ -31,6 +27,7 @@ test('the plans editor saves the layout for public and preview cards and duplica
     $second = Plan::factory()->for($course)->active()->create(['sort_order' => 2]);
     $inactive = Plan::factory()->for($course)->create(['status' => 'inactive']);
     $course->update(['recommended_plan_id' => $second->id]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $public = route('public.course', [$course->school->slug, $course->slug, 'planos']);
 
@@ -86,6 +83,7 @@ test('an unrecognized stored layout falls back to the vertical public list', fun
     fakeSchoolStorage();
     [$course] = managedCourse();
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     Course::whereKey($course->id)->update(['plans_layout' => 'legacy']);
 
@@ -93,25 +91,23 @@ test('an unrecognized stored layout falls back to the vertical public list', fun
         ->assertOk()->assertDontSee('x-data="plansCarousel"', false);
 });
 
-test('certificate navigation preserves all associated highlights and the recommended plan in either layout', function (string $layout): void {
+test('certificate navigation highlights only the selected plan and the recommended plan in either layout', function (string $layout): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $plans = Plan::factory()->for($course)->active()->count(3)->sequence(
         ['sort_order' => 1], ['sort_order' => 2], ['sort_order' => 3],
     )->create();
-    $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
-    $certificate = app(CourseRecordWriter::class)->save($course, Certificate::class, [
-        'title' => 'Certificado de formação', 'hours' => 40, 'model_image_path' => $path,
-        'requirements' => 'Concluir o curso.', 'status' => 'published', 'plan_ids' => [$plans[1]->id, $plans[2]->id],
-    ]);
+    $plans[1]->update(['certificate_hours' => 40]);
+    $plans[2]->update(['certificate_hours' => 40]);
     $course->update(['plans_layout' => $layout, 'recommended_plan_id' => $plans[2]->id]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $response = $this->get(route('public.course', [
-        'school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos', 'certificado' => $certificate->id,
+        'school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos', 'certificado' => $plans[2]->id,
     ]))->assertOk()->assertSeeInOrder($plans->map(fn (Plan $plan): string => 'id="plano-'.$plan->id.'"')->all(), false);
 
-    expect(substr_count($response->getContent(), ' data-matching-plan'))->toBe(2);
+    expect(substr_count($response->getContent(), ' data-matching-plan'))->toBe(1);
     $response->assertSee('recommended-plan matching-plan', false)
         ->assertSee(route('public.checkout', [$course->school->slug, $course->slug, $plans[1]->id]), false)
         ->assertDontSee('class="commercial-bar', false);

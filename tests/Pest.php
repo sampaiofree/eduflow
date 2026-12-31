@@ -9,11 +9,13 @@ use App\Models\School;
 use App\Models\SchoolLicense;
 use App\Models\SchoolStorageSetting;
 use App\Models\User;
+use App\Services\CertificateMedia;
 use App\Services\CreditLedger;
 use App\Services\SchoolStorage;
 use Filament\Facades\Filament;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\LazilyRefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Tests\Support\SchoolStorageFake;
@@ -111,4 +113,27 @@ function grantTestCredits(SchoolLicense $license, int $quantity, ?int $validity 
     app(CreditLedger::class)->grant($license, $item);
 
     return $item;
+}
+
+function configureSchoolCertificate(School $school, bool $withBack = false): School
+{
+    if ($school->refresh()->certificate_template_front_path && (! $withBack || $school->certificate_template_back_path)) {
+        return $school;
+    }
+    $media = app(CertificateMedia::class);
+    $settings = app(SchoolStorage::class)->requireBrand($school->id);
+    $art = UploadedFile::fake()->image('modelo.png', 1000, 700)->get();
+    $text = ['page' => 'front', 'x' => 0.08, 'width' => 0.65, 'font_ratio' => 0.025, 'align' => 'center', 'color' => '#172033'];
+    $school->certificate_layout_map = [
+        'student_name' => $text + ['y' => 0.2], 'course_certificate_title' => $text + ['y' => 0.4],
+        'hours' => $text + ['y' => 0.6], 'qr_code' => ['page' => 'front', 'x' => 0.76, 'y' => 0.3, 'size' => 0.23],
+    ];
+    foreach ($withBack ? ['front', 'back'] : ['front'] as $side) {
+        $path = $media->path($school, 'templates');
+        $media->write($settings, $path, $art);
+        $school->{'certificate_template_'.$side.'_path'} = $path;
+    }
+    $school->save();
+
+    return $school;
 }

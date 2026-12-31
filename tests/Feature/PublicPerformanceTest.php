@@ -15,6 +15,7 @@ test('new course covers reserve their actual dimensions before the image loads',
     [$course] = managedCourse();
     Content::factory()->for($course)->freeVideo()->create();
     app(CourseRecordWriter::class)->updateCourse($course, ['cover_path' => UploadedFile::fake()->image('capa.png', 1200, 800)]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $response = $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'aulas']))->assertOk();

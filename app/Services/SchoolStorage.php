@@ -10,6 +10,7 @@ use Aws\Exception\AwsException;
 use Aws\S3\Exception\S3Exception;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Filesystem\LocalFilesystemAdapter;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -68,7 +69,7 @@ class SchoolStorage
                 $q->where('path', 'like', "schools/$school/brand/%")->orWhere('path', 'like', "schools/$school/certificate-issuance/templates/%");
             });
         } else {
-            $references = [$owner->fresh()->only(['cover_path', 'cover_variants', 'presentation_testimonials']), $owner->certificates()->get()->map(fn ($certificate) => $certificate->only(['model_image_path', 'model_images', 'template_front_path', 'template_back_path']))->all()];
+            $references = [$owner->fresh()->only(['cover_path', 'cover_variants', 'presentation_testimonials'])];
             $media->where('path', 'like', "schools/$school/courses/$owner->id/%");
         }
         $paths = collect($references)->flatten()->filter(fn ($path) => is_string($path) && str_starts_with($path, "schools/$school/"))->unique();
@@ -122,6 +123,18 @@ class SchoolStorage
         return $disk;
     }
 
+    public function diskForPath(SchoolStorageSetting $settings, string $path): FilesystemAdapter
+    {
+        if (app()->isLocal() && $this->authorizedPath($path, '')) {
+            $root = Storage::disk('local')->path("catalog/{$settings->school_id}/{$settings->version}");
+            if (is_file($root.'/'.$path)) {
+                return Storage::build(['driver' => 'local', 'root' => $root, 'throw' => true]);
+            }
+        }
+
+        return $this->disk($settings);
+    }
+
     public function authorizedPath(?string $path, string $prefix): bool
     {
         return $path !== null && str_starts_with($path, $prefix)
@@ -139,7 +152,11 @@ class SchoolStorage
     {
         return $this->perform(function () use ($settings, $path): ?array {
             try {
-                $object = $this->disk($settings)->getClient()->headObject(['Bucket' => $settings->bucket, 'Key' => $path]);
+                $disk = $this->diskForPath($settings, $path);
+                if ($disk instanceof LocalFilesystemAdapter) {
+                    return ['mime' => $disk->mimeType($path), 'size' => $disk->size($path)];
+                }
+                $object = $disk->getClient()->headObject(['Bucket' => $settings->bucket, 'Key' => $path]);
             } catch (S3Exception $exception) {
                 if ($exception->getStatusCode() === 404) {
                     return null;
@@ -178,10 +195,9 @@ class SchoolStorage
                 return;
             }
 
-            $disk = $this->disk($settings);
             foreach ($paths as $path) {
                 try {
-                    $this->perform(fn () => $disk->delete($path));
+                    $this->perform(fn () => $this->diskForPath($settings, $path)->delete($path));
                 } catch (MediaUnavailable) {
                     Log::warning('Falha ao limpar objeto de mídia', ['school_id' => $schoolId]);
                 }

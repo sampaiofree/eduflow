@@ -66,7 +66,7 @@ class ManageCertificateTemplate extends Page
     {
         return $schema->statePath('data')->components([
             Section::make('Arte e campos compartilhados')
-                ->description('Usado nas próximas emissões dos certificados que escolherem o padrão da escola. Documentos emitidos e imagens comerciais permanecem preservados.')
+                ->description('Obrigatório para publicar cursos. Este modelo vale para todas as novas emissões da escola. Os certificados já emitidos permanecem inalterados.')
                 ->schema([
                     $this->upload('front', 'Arte da frente'),
                     $this->upload('back', 'Arte do verso (opcional)'),

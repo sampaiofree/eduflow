@@ -11,7 +11,7 @@ class PartnerSales
 {
     public function revision(Course $course): string
     {
-        $plans = $course->plans->where('checkout_mode', 'external')->sortBy('id')->map(fn ($plan) => $plan->only(['id', 'name', 'price_cents', 'checkout_url', 'status', 'upsell_plan_id', 'suggested_upsell_id']))->values();
+        $plans = $course->plans->where('checkout_mode', 'external')->sortBy('id')->map(fn ($plan) => $plan->only(['id', 'name', 'certificate_hours', 'price_cents', 'checkout_url', 'status', 'upsell_plan_id', 'suggested_upsell_id']))->values();
 
         return hash('sha256', json_encode([$course->id, $course->status, $plans], JSON_THROW_ON_ERROR));
     }
@@ -20,7 +20,7 @@ class PartnerSales
     {
         Gate::authorize('update', $course);
         validator(['rows' => $rows], [
-            'rows' => 'array', 'rows.*' => 'array:price,url', 'rows.*.price' => ['nullable', 'regex:/^\d{1,7}([,.]\d{1,2})?$/'],
+            'rows' => 'array', 'rows.*' => 'array:price,url,certificate_hours', 'rows.*.certificate_hours' => 'nullable|integer|min:1|max:100000', 'rows.*.price' => ['nullable', 'regex:/^\d{1,7}([,.]\d{1,2})?$/'],
             'rows.*.url' => ['nullable', 'string', 'url:https', 'max:2048', 'not_regex:/^https:\/\/[^\/?#]*@|[\x00-\x20\\\\]/i'],
         ], ['rows.*.url.*' => 'Cole um link HTTPS válido, sem usuário ou senha.', 'rows.*.price.*' => 'Informe o preço em reais, como 49,90.'])->validate();
 
@@ -51,6 +51,9 @@ class PartnerSales
                         throw ValidationException::withMessages(["rows.$id.price" => 'Informe um valor maior que zero.']);
                     }
                     $plan->price_cents = $price;
+                }
+                if (array_key_exists('certificate_hours', $row)) {
+                    $plan->certificate_hours = filled($row['certificate_hours']) ? (int) $row['certificate_hours'] : null;
                 }
                 $plan->checkout_url = $url;
                 $plan->status = $url && ($publish || $plan->status === 'active') ? 'active' : 'inactive';

@@ -47,7 +47,7 @@ test('the library counts unique published courses from active enrollments in the
     expect($links->item(0)->getAttribute('href'))->toBe(route('student.study.course', ['studentSchool' => $course->school->slug, 'course' => $course->slug]));
 });
 
-test('finalized certificates remain visible without active courses and disabled certificates offer details', function (): void {
+test('current and legacy certificates remain visible without active courses and disabled certificates offer details', function (): void {
     $enrollment = Enrollment::factory()->create(['status' => 'revoked']);
     $school = $enrollment->course->school;
     $issued = IssuedCertificate::factory()->create([
@@ -57,11 +57,11 @@ test('finalized certificates remain visible without active courses and disabled 
     ]);
     $disabled = IssuedCertificate::factory()->create([
         'enrollment_id' => $enrollment->id,
-        'status' => 'disabled', 'issued_at' => now()->subDay(),
+        'primary_record' => null, 'status' => 'disabled', 'issued_at' => now()->subDay(),
         'certificate_title_snapshot' => 'Certificado antigo', 'course_title_snapshot' => 'Curso antigo',
     ]);
     IssuedCertificate::factory()->create([
-        'enrollment_id' => $enrollment->id, 'certificate_title_snapshot' => 'Ainda em preparação']);
+        'enrollment_id' => $enrollment->id, 'primary_record' => null, 'certificate_title_snapshot' => 'Ainda em preparação']);
     signInToCourseLibrary($enrollment, '');
 
     $response = $this->get(route('student.courses', $school->slug));

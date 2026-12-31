@@ -147,6 +147,7 @@ class LicenseImport
         }
         $paths = [];
         $destinationStorage = null;
+        $applyingTemplate = false;
         try {
             $import = DB::table('licensing_imports')->find($id);
             if (! $import || $import->state === 'complete') {
@@ -212,7 +213,8 @@ class LicenseImport
                 }
                 $copied[] = ['selection' => $selection, 'content' => $content, 'pages' => $pages, 'existing' => $existing];
             }
-            DB::transaction(function () use ($id, $import, $manifest, $license, $target, $source, $actor, $sourceStorage, $destinationStorage, $copied, $shared, &$paths): void {
+            $applyingTemplate = $manifest['template'] ?? false;
+            DB::transaction(function () use ($id, $import, $manifest, $license, $target, $source, $actor, $sourceStorage, &$destinationStorage, $copied, $shared, &$paths): void {
                 $this->lockSchools($license);
                 $target = Course::lockForUpdate()->findOrFail($target->id);
                 $license = SchoolLicense::lockForUpdate()->findOrFail($license->id);
@@ -251,6 +253,10 @@ class LicenseImport
                         $this->materialize($target, $link, $copy, $manifest['new']);
                     }
                 }
+                if ($shared && $manifest['new']) {
+                    $destinationStorage ??= $this->storage->brand($target->school_id);
+                    app(SchoolCertificateTemplateSettings::class)->inherit($license->producer, $license->licensee, $paths);
+                }
                 if ($manifest['template'] ?? false) {
                     app(CommercialTemplate::class)->apply($license->offer, $target, $copied, $paths);
                 }
@@ -267,13 +273,20 @@ class LicenseImport
         } catch (Throwable $exception) {
             if ($paths !== [] && $destinationStorage) {
                 try {
-                    $this->storage->perform(fn () => $this->storage->disk($destinationStorage)->delete(array_values($paths)));
+                    $this->storage->deleteUncommitted($destinationStorage->school_id, $destinationStorage->version, array_values($paths));
                 } catch (Throwable) {
                     Log::warning('Falha na limpeza de cópia licenciada', ['import_id' => $id]);
                 }
             }
-            DB::table('licensing_imports')->where('id', $id)->where('state', '!=', 'complete')->update(['state' => 'failed', 'failure_code' => $exception instanceof ValidationException ? 'review_required' : 'copy_failed', 'updated_at' => now()]);
-            Log::warning('Importação licenciada interrompida', ['import_id' => $id, 'type' => $exception::class]);
+            $failure = match (true) {
+                $exception instanceof ValidationException && isset($exception->errors()['storage']) => 'storage_required',
+                $exception instanceof ValidationException && isset($exception->errors()['file']) => 'cover_unavailable',
+                $exception instanceof MediaUnavailable => $applyingTemplate ? 'cover_unavailable' : 'material_unavailable',
+                $exception instanceof ValidationException => 'review_required',
+                default => 'copy_failed',
+            };
+            DB::table('licensing_imports')->where('id', $id)->where('state', '!=', 'complete')->update(['state' => 'failed', 'failure_code' => $failure, 'updated_at' => now()]);
+            Log::warning('Importação licenciada interrompida', ['import_id' => $id, 'type' => $exception::class, 'failure_code' => $failure]);
         } finally {
             $lock->release();
         }

@@ -1,14 +1,11 @@
 <?php
 
 use App\Filament\Resources\Courses\Pages\EditCourse;
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Plan;
 use App\Models\User;
 use App\Services\CourseAccess;
-use App\Services\CourseFiles;
-use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 
 function conversionUrl(Course $course, ?string $tab = null): string
@@ -108,9 +105,7 @@ test('capture footer does not depend on the commercial toggle and public certifi
     $course->update(['status' => 'published', 'capture_enabled' => true, 'commercial_bar_enabled' => false]);
     Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
     $plan = Plan::factory()->for($course)->active()->create();
-    $image = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
-    $certificate = Certificate::factory()->for($course)->create(['status' => 'published', 'model_image_path' => $image, 'requirements' => 'Concluir o curso.']);
-    $plan->certificates()->attach($certificate, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    $plan->update(['certificate_hours' => 40]);
     $this->get(conversionUrl($course))->assertOk()->assertSee('aria-label="Cadastro para liberar materiais"', false);
     $course->update(['commercial_bar_enabled' => true]);
     $this->get(conversionUrl($course, 'certificados'))->assertOk()->assertDontSee('aria-label="Oferta do curso"', false);
@@ -167,9 +162,7 @@ test('footer plans link follows capture and registration without restricting pub
     Content::factory()->for($course)->freeVideo()->create();
     Content::factory()->for($course)->create(['type' => 'pdf', 'status' => 'published']);
     $plan = Plan::factory()->for($course)->active()->create();
-    $image = app(CourseFiles::class)->store(UploadedFile::fake()->image('certificado.png'), $course, 'certificates');
-    $certificate = Certificate::factory()->for($course)->create(['status' => 'published', 'model_image_path' => $image, 'requirements' => 'Concluir.']);
-    $plan->certificates()->attach($certificate, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    $plan->update(['certificate_hours' => 40]);
     if ($preview) {
         $this->actingAs(User::factory()->create(['is_superadmin' => true]));
     } elseif ($registered) {
@@ -183,7 +176,7 @@ test('footer plans link follows capture and registration without restricting pub
         $url = $preview ? route('preview.course', ['course' => $course, 'tab' => $tab, 'acesso' => $registered ? 'registrado' : 'visitante']) : conversionUrl($course, $tab);
         $response = $this->get($url)->assertOk()->assertSee('aria-label="Seções do curso"', false);
         if ($tab === 'certificados') {
-            $response->assertSeeText($certificate->requirements);
+            $response->assertSeeText('40 horas');
             if ($capture && ! $registered) {
                 $response->assertDontSeeText($plan->name)->assertDontSeeText($plan->formattedPrice())
                     ->assertSeeText('Cadastre-se para ver os planos com este certificado')->assertSee('data-register', false);

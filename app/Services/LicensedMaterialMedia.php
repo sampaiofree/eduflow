@@ -24,7 +24,7 @@ class LicensedMaterialMedia
         $bytes = $this->read($source, $path, $settings, false);
         $suffix = 'shared-material/'.$item['source_key'].'/'.$item['revision'].'/'.hash('sha256', $bytes).'.enc';
         $object = 'official/'.$suffix;
-        $disk = $this->storage->disk($settings);
+        $disk = $this->storage->diskForPath($settings, $path);
         if (! $this->storage->perform(fn (): bool => $disk->fileExists($object))) {
             $payload = Crypt::encryptString($bytes);
             if (! $this->storage->perform(fn (): bool => $disk->put($object, $payload, ['ContentType' => 'application/octet-stream', 'CacheControl' => 'private, no-store', 'visibility' => 'private']))) {
@@ -103,7 +103,7 @@ class LicensedMaterialMedia
 
     private function bytes(string $path, SchoolStorageSetting $settings): string
     {
-        $stream = $this->storage->perform(fn () => $this->storage->disk($settings)->readStream($path));
+        $stream = $this->storage->perform(fn () => $this->storage->diskForPath($settings, $path)->readStream($path));
         if (! is_resource($stream)) {
             throw new MediaUnavailable;
         }

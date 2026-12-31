@@ -76,8 +76,8 @@ class Course extends Model
         'learning_title' => 'O que você vai aprender',
         'plan_page_title' => 'Escolha o plano para você',
         'plan_page_description' => null,
-        'certificate_page_title' => 'Escolha o seu certificado',
-        'certificate_page_description' => 'Conheça as certificações incluídas nos planos.',
+        'certificate_page_title' => 'Conheça seu certificado',
+        'certificate_page_description' => 'Confira a carga horária e o modelo de conclusão do curso.',
     ];
 
     public function conversionText(string $key): string
@@ -253,11 +253,6 @@ class Course extends Model
     public function contents(): HasMany
     {
         return $this->hasMany(Content::class);
-    }
-
-    public function certificates(): HasMany
-    {
-        return $this->hasMany(Certificate::class);
     }
 
     public function plans(): HasMany

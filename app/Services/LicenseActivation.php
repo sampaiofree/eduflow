@@ -200,12 +200,17 @@ class LicenseActivation
         return DB::transaction(function () use ($token, $pending, $buyer, $authenticated, $input): array {
             $existingUser = User::where('email', $buyer['email'])->lockForUpdate()->first();
             $global = $this->globalCredits($pending->id) > 0;
-            abort_if($global && ! $existingUser, 403, 'Cadastre sua escola com o e-mail da compra antes de ativar os créditos.');
             if ($existingUser) {
                 abort_unless($authenticated?->id === $existingUser->id && $existingUser->status === 'active', 403, 'Entre com a conta correspondente ao convite.');
-                $user = $existingUser;
+                abort_if($global && $existingUser->is_superadmin, 403);
             } else {
                 abort_if($authenticated !== null, 403, 'Saia da conta atual antes de ativar o convite.');
+            }
+            if ($global && ! $existingUser?->schools()->exists()) {
+                $user = app(PartnerRegistration::class)->registerFromPurchase($pending, $buyer, $existingUser, $input);
+            } elseif ($existingUser) {
+                $user = $existingUser;
+            } else {
                 $data = Validator::make($input, ['password' => ['required', 'confirmed', Password::defaults()]])->validate();
                 $user = User::create(['name' => $buyer['name'], 'email' => $buyer['email'], 'password' => $data['password'], 'is_superadmin' => false, 'status' => 'active']);
                 $user->forceFill(['email_verified_at' => now()])->save();

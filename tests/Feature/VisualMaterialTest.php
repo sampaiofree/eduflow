@@ -272,6 +272,7 @@ test('replacing pages keeps the booklet address and switching to premium blocks 
     [$course] = managedCourse();
     $material = Content::factory()->for($course)->freeVisual()->create();
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $reader = route('public.course', [$course->school->slug, $course->slug, 'apostilas', $material->id]);
     $previousUrl = visualPageUrl($course, $material, $material->pages()->sole());
@@ -299,6 +300,7 @@ test('a private page uses school registration and an authorized preview without 
     $material = createVisualMaterial($course, ['access_level' => 'registered', 'module_id' => $module->id, 'title' => 'Versão visual']);
     $page = $material->pages()->firstOrFail();
     $course->update(['capture_enabled' => true]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $preview = route('preview.course', ['course' => $course, 'tab' => 'apostilas', 'content' => $material->id, 'acesso' => 'registrado']);
     $previewPage = route('preview.material.page', [$course, $material->id, $page->id, 'v' => $material->file_version, 'tamanho' => 'miniatura']);

@@ -65,14 +65,26 @@ class PartnerPlatform
         DB::table('licensing_audits')->insert(['scope_school_id' => $school, 'actor_id' => auth()->id(), 'action' => $action, 'moment' => now(), 'metadata' => json_encode($metadata, JSON_THROW_ON_ERROR)]);
     }
 
-    public function open(): bool
+    public function open(bool $lock = false): bool
     {
-        return app(LicensingSettings::class)->enabled() && $this->options()['mode'] === 'public';
+        return app(LicensingSettings::class)->enabled() && $this->options($lock)['mode'] === 'public';
     }
 
-    public function registrationAvailable(): bool
+    public function registrationAvailable(bool $lock = false): bool
     {
-        return $this->open() && ($this->autoConfirmRegistration() || $this->sender() !== null);
+        return $this->open($lock) && ($this->autoConfirmRegistration() || $this->sender() !== null);
+    }
+
+    public function publicRegistrationAvailable(): bool
+    {
+        return $this->open() && ($this->autoConfirmRegistration() || $this->registrationSender() !== null);
+    }
+
+    public function registrationSender(): ?School
+    {
+        $school = $this->sender();
+
+        return $school?->chait_enabled && $school->chait_verified_at && $school->getRawOriginal('chait_webhook_url') ? $school : null;
     }
 
     public function autoConfirmRegistration(): bool

@@ -83,11 +83,7 @@ export function initializePlanUpsell(tracking) {
             const count = details.totals[type];
             row(icon, count + ' ' + (count === 1 ? singular : plural));
         }
-        if (!details.certificates.length) {
-            row('award', 'Sem certificado');
-        } else {
-            row('award', details.certificates.map(certificate => 'Certificado de ' + certificate.hours + ' horas').join(' • '));
-        }
+        row('award', details.certificate_hours ? 'Certificado de ' + details.certificate_hours + ' horas' : 'Sem certificado');
     }
     function render(data) {
         offer = data.offer;

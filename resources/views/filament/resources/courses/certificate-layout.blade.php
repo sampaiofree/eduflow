@@ -3,18 +3,7 @@
     $isSchool = $certificate instanceof \App\Models\School;
     $fields = \App\Services\CertificateRenderer::FIELDS;
     $templates = [];
-    if ($certificate instanceof \App\Models\Certificate) {
-        foreach (['front' => 'Frente', 'back' => 'Verso'] as $side => $label) {
-            if ($certificate->{'template_'.$side.'_path'}) {
-                $parameters = [$certificate->course_id, $certificate->id, $side];
-                $templates[$side] = [
-                    'label' => $label,
-                    'image' => route('preview.certificate.template', $parameters),
-                    'test' => route('preview.certificate.test', $parameters),
-                ];
-            }
-        }
-    } elseif ($isSchool) {
+    if ($isSchool) {
         foreach (['front' => 'Frente', 'back' => 'Verso'] as $side => $label) {
             if ($certificate->{'certificate_template_'.$side.'_path'}) {
                 $templates[$side] = [
@@ -37,7 +26,7 @@
             side: @js(array_key_first($templates)),
             selected: 'student_name',
             examples: @js(\App\Services\CertificateRenderer::EXAMPLE),
-            required: @js($isSchool ? ['student_name', 'qr_code', 'hours'] : ['student_name', 'qr_code']),
+            required: @js(['student_name', 'qr_code', 'hours']),
             drag: null,
             ratio: 1,
             sourceWidth: 1000,
@@ -166,7 +155,7 @@
                 </label>
                 <button type="button" class="text-sm font-semibold text-primary-700 underline disabled:opacity-50 dark:text-primary-400" @click="position()"
                     :disabled="(selected === 'qr_code' &amp;&amp; side !== 'front') || (selected === 'curriculum' &amp;&amp; side !== 'back')">Posicionar nesta face</button>
-                @if(filled($isSchool ? $certificate->certificate_layout_map : $certificate->layout_map))
+                @if(filled($certificate->certificate_layout_map))
                     <a class="text-sm font-semibold text-primary-700 underline dark:text-primary-400" :href="templates[side].test" target="_blank" rel="noopener">Abrir prévia salva</a>
                 @endif
             </div>

@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
-#[Fillable(['upsell_enabled', 'upsell_plan_id', 'school_id', 'course_id', 'name', 'subtitle', 'price_cents', 'benefits', 'checkout_url', 'checkout_mode', 'button_text', 'delivery_info', 'highlight_text', 'status', 'sort_order'])]
+#[Fillable(['certificate_hours', 'upsell_enabled', 'upsell_plan_id', 'school_id', 'course_id', 'name', 'subtitle', 'price_cents', 'benefits', 'checkout_url', 'checkout_mode', 'button_text', 'delivery_info', 'highlight_text', 'status', 'sort_order'])]
 class Plan extends CourseRecord
 {
     use HasFactory;
@@ -18,7 +18,7 @@ class Plan extends CourseRecord
 
     protected function casts(): array
     {
-        return ['upsell_enabled' => 'boolean', 'price_cents' => 'integer', 'benefits' => 'array'];
+        return ['certificate_hours' => 'integer', 'upsell_enabled' => 'boolean', 'price_cents' => 'integer', 'benefits' => 'array'];
     }
 
     public function paymentOfferMappings(): HasMany
@@ -34,11 +34,6 @@ class Plan extends CourseRecord
     public function contents(): BelongsToMany
     {
         return $this->belongsToMany(Content::class)->withPivot(['school_id', 'course_id']);
-    }
-
-    public function certificates(): BelongsToMany
-    {
-        return $this->belongsToMany(Certificate::class)->withPivot(['school_id', 'course_id']);
     }
 
     public function formattedPrice(): string

@@ -3,7 +3,6 @@
 use App\Jobs\CopyLicensedCourse;
 use App\Jobs\SendEnrollmentNotice;
 use App\Jobs\SendLicensingClaim;
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\CourseLicense;
@@ -17,8 +16,6 @@ use App\Models\School;
 use App\Models\SchoolLicense;
 use App\Models\User;
 use App\Services\CertificateIssuer;
-use App\Services\CourseFiles;
-use App\Services\CourseRecordWriter;
 use App\Services\CreditLedger;
 use App\Services\EnrollmentWriter;
 use App\Services\LicenseActivation;
@@ -26,7 +23,6 @@ use App\Services\LicenseBalance;
 use App\Services\LicenseImport;
 use App\Services\LicensingPaymentEvents;
 use App\Services\SchoolCapabilities;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -222,27 +218,18 @@ test('certificate finalization and cancellation serialize on the same school in 
     $admin = User::factory()->hasAttached($school)->create();
     $this->actingAs($admin);
     $course = Course::factory()->for($school)->create(['status' => 'published']);
-    $plan = Plan::factory()->for($course)->active()->create();
+    $plan = Plan::factory()->for($course)->active()->create(['certificate_hours' => 40]);
     $license = SchoolLicense::factory()->create(['licensee_school_id' => $school->id]);
     CourseLicense::factory()->create(['school_license_id' => $license->id, 'licensee_school_id' => $school->id, 'course_id' => $course->id]);
     grantTestCredits($license, 1);
     $enrollment = Enrollment::factory()->for($course)->for($plan)->create();
     $enrollment->lead->forceFill(['password' => Hash::make('SyntheticPassword123'), 'must_change_password' => false])->save();
     app(CreditLedger::class)->consume($enrollment);
-    $writer = app(CourseRecordWriter::class);
-    $image = imagecreate(1000, 700);
-    imagecolorallocate($image, 255, 255, 255);
-    ob_start();
-    imagepng($image);
-    $png = ob_get_clean();
-    $certificate = $writer->save($course, Certificate::class, ['title' => 'Certificado de teste', 'hours' => 40, 'requirements' => 'Conclusão do curso', 'status' => 'published', 'plan_ids' => [$plan->id], 'model_image_path' => app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates'), 'template_front_path' => UploadedFile::fake()->createWithContent('frente.png', $png)]);
-    $text = ['page' => 'front', 'x' => 0.08, 'width' => 0.65, 'font_ratio' => 0.025, 'align' => 'left', 'color' => '#172033'];
-    $layout = ['student_name' => $text + ['y' => 0.2], 'cpf' => $text + ['y' => 0.4], 'start_date' => $text + ['y' => 0.55], 'completion_date' => $text + ['y' => 0.7], 'qr_code' => ['page' => 'front', 'x' => 0.76, 'y' => 0.3, 'size' => 0.23]];
-    $certificate = $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => $layout], $certificate);
+    configureSchoolCertificate($school);
     $issuer = app(CertificateIssuer::class);
-    $revision = $issuer->conference($enrollment->lead->fresh(), $course, $certificate)['revision'];
+    $revision = $issuer->conference($enrollment->lead->fresh(), $course)['revision'];
     $results = raceLicensingOperations([
-        fn (): int => app(CertificateIssuer::class)->issue($enrollment->lead->fresh(), $course->fresh(), $certificate->fresh(), $revision)->id,
+        fn (): int => app(CertificateIssuer::class)->issue($enrollment->lead->fresh(), $course->fresh(), $revision)->id,
         fn (): string => app(EnrollmentWriter::class)->cancel($admin, $enrollment, 'Teste concorrente')[0]['outcome'],
     ], $school->id, $firstWorker);
     expect($results[1]['ok'])->toBeTrue()->and($enrollment->fresh()->status)->toBe('cancelled');

@@ -9,10 +9,12 @@ use Illuminate\Validation\ValidationException;
 
 class CoursePublishing
 {
+    public const string TEMPLATE_WARNING = 'Configure o modelo de certificado da escola antes de publicar o curso.';
+
     public function assertPublishable(Course $course, bool $publishing = false): void
     {
         app(LicensedCourseComposition::class)->assertPublishable($course, $publishing);
-        $course->load(['contents', 'plans', 'certificates.plans', 'school']);
+        $course->load(['contents', 'plans', 'school']);
         $active = $course->plans->where('status', 'active');
         $published = $course->contents->where('status', 'published');
         $errors = [];
@@ -24,11 +26,6 @@ class CoursePublishing
         }
         if ($publishing && ! $course->coverDesign()) {
             app(CourseFiles::class)->validatePath($course->cover_path, $course, 'image');
-        }
-        foreach ($course->certificates->where('status', 'published') as $certificate) {
-            if ($certificate->plans->contains('status', 'active')) {
-                app(CourseRecordWriter::class)->validateRecord($certificate, $publishing);
-            }
         }
         if ($course->requires_commercial_review) {
             $errors['review'] = 'Revise e confirme os links de checkout e as condições de entrega da cópia antes de publicar.';
@@ -49,9 +46,15 @@ class CoursePublishing
             }
         }
         if ($publishing) {
-            foreach ($course->certificates->where('status', 'published') as $certificate) {
-                if (! $certificate->plans->contains('status', 'active')) {
-                    $errors['certificates'] = 'Vincule cada certificado publicado a pelo menos um plano ativo.';
+            $resolver = app(CertificateTemplateResolver::class);
+            $template = $resolver->school($course->school);
+            if (! $resolver->ready($template)) {
+                $errors['certificate_template'] = self::TEMPLATE_WARNING;
+            } else {
+                try {
+                    app(CertificateRenderer::class)->validateConfiguration($course->school, $template);
+                } catch (MediaUnavailable|ValidationException) {
+                    $errors['certificate_template'] = 'Não foi possível validar o modelo de certificado. Confira as artes e o armazenamento da escola.';
                 }
             }
         }

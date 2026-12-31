@@ -1,17 +1,15 @@
 <?php
 
-use App\Models\Certificate;
 use App\Models\Course;
 use App\Models\Plan;
 use App\Services\CourseFiles;
 use App\Services\CoursePublishing;
-use App\Services\CourseRecordWriter;
 use App\Services\SchoolStorage;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Http\UploadedFile;
 use League\Flysystem\UnableToCheckFileExistence;
 
-/** @return array{course: Course, disk: FilesystemAdapter, path: string, url: string, certificate: ?Certificate, plan: Plan} */
+/** @return array{course: Course, disk: FilesystemAdapter, path: string, url: string, plan: Plan} */
 function revalidatableImage(string $kind = 'cover'): array
 {
     fakeSchoolStorage();
@@ -19,17 +17,13 @@ function revalidatableImage(string $kind = 'cover'): array
     $plan = Plan::factory()->for($course)->active()->create();
     $owner = $kind === 'logo' ? $course->school : $course;
     $files = app(CourseFiles::class);
-    $path = $files->store(UploadedFile::fake()->image('imagem.png', 60, 40), $owner, $kind === 'certificate' ? 'certificates' : 'covers');
-    $certificate = null;
+    $school = configureSchoolCertificate($course->school);
     if ($kind === 'certificate') {
-        $certificate = app(CourseRecordWriter::class)->save($course, Certificate::class, [
-            'title' => 'Modelo público', 'hours' => 40, 'status' => 'published',
-            'model_image_path' => $path, 'requirements' => 'Concluir o curso.', 'plan_ids' => [$plan->id],
-        ]);
-    } elseif ($kind === 'logo') {
-        $course->school->update(['logo_path' => $path]);
+        $path = $school->certificate_template_front_path;
+        $plan->update(['certificate_hours' => 40]);
     } else {
-        $course->update(['cover_path' => $path]);
+        $path = $files->store(UploadedFile::fake()->image('imagem.png', 60, 40), $owner, 'covers');
+        $owner->update([$kind === 'logo' ? 'logo_path' : 'cover_path' => $path]);
     }
     app(CoursePublishing::class)->publish($course);
     $course->refresh();
@@ -37,10 +31,11 @@ function revalidatableImage(string $kind = 'cover'): array
     $disk = schoolMediaDisk($course);
     $url = route('public.asset', [
         'school' => $course->school->slug, 'course' => $course->slug,
-        'kind' => $kind, 'id' => $certificate?->id ?? 0, 'v' => $files->publicImageVersion($path, $settings),
+        'kind' => $kind, 'id' => $kind === 'certificate' ? $plan->id : 0,
+        ...($kind === 'certificate' ? ['side' => 'front'] : ['v' => $files->publicImageVersion($path, $settings)]),
     ]);
 
-    return compact('course', 'disk', 'path', 'url', 'certificate', 'plan');
+    return compact('course', 'disk', 'path', 'url', 'plan');
 }
 
 test('a public image revalidates its cached bytes and supports head requests', function (string $kind): void {
@@ -56,16 +51,27 @@ test('a public image revalidates its cached bytes and supports head requests', f
     $this->get($url, ['If-None-Match' => '"outdated"'])->assertOk()->assertContent($disk->get($path));
     $this->head($url)->assertOk()->assertContent('')->assertHeader('Content-Type', 'image/png')
         ->assertHeader('Content-Length', (string) $disk->size($path));
-})->with(['cover', 'logo', 'certificate']);
+})->with(['cover', 'logo']);
+
+test('generated certificate samples revalidate without exposing the private school art', function (): void {
+    ['url' => $url, 'disk' => $disk, 'path' => $path] = revalidatableImage('certificate');
+
+    $preview = $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/png')
+        ->assertHeader('Cache-Control', 'no-cache, private')->assertHeader('ETag');
+
+    expect($preview->getContent())->not->toBe($disk->get($path));
+    $this->get($url, ['If-None-Match' => $preview->headers->get('ETag')])->assertNotModified()->assertContent('');
+    $this->head($url)->assertOk()->assertContent('')->assertHeader('Content-Type', 'image/png');
+});
 
 test('revalidation never retains an image whose publication or association was withdrawn', function (string $change, string $kind): void {
-    ['course' => $course, 'url' => $url, 'certificate' => $certificate, 'plan' => $plan] = revalidatableImage($kind);
+    ['course' => $course, 'url' => $url, 'plan' => $plan] = revalidatableImage($kind);
     $etag = $this->get($url)->assertOk()->headers->get('ETag');
 
     match ($change) {
         'school' => $course->school->update(['status' => 'inactive']),
         'course' => $course->update(['status' => 'draft']),
-        'certificate' => $certificate->update(['status' => 'draft']),
+        'certificate' => $plan->update(['certificate_hours' => null]),
         'plan' => $plan->update(['status' => 'inactive']),
         'replacement' => $course->update(['cover_path' => null]),
     };
@@ -75,7 +81,7 @@ test('revalidation never retains an image whose publication or association was w
 })->with([
     'inactive school' => ['school', 'logo'],
     'unpublished course' => ['course', 'cover'],
-    'draft certificate' => ['certificate', 'certificate'],
+    'removed certificate hours' => ['certificate', 'certificate'],
     'inactive associated plan' => ['plan', 'certificate'],
     'removed cover' => ['replacement', 'cover'],
 ]);

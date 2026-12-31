@@ -139,9 +139,19 @@ class PartnerCatalogPage extends PartnerPage
         $counts = app(PartnerCatalog::class)->counts($offers->modelKeys());
         $previous = DB::table('licensing_imports as i')->join('school_licenses as l', 'l.id', '=', 'i.school_license_id')->where('i.licensee_school_id', $school->id)
             ->whereIn('l.offer_id', $offers->pluck('id'))->whereIn('i.command_id', $offers->map(fn ($o) => 'catalog-'.$o->id))->get(['l.offer_id', 'i.state', 'i.course_id'])->keyBy('offer_id');
-        $states = DB::table('licensing_imports')->where('licensee_school_id', $school->id)->whereIn('id', $this->imports)->pluck('state', 'id');
+        $imports = DB::table('licensing_imports')->where('licensee_school_id', $school->id)->whereIn('id', $this->imports)->get(['id', 'state', 'failure_code']);
+        $states = $imports->pluck('state', 'id');
+        $messages = $imports->where('state', 'failed')->keyBy('id')->map(fn (object $import): string => match ($import->failure_code) {
+            'material_unavailable' => 'Não foi possível acessar a apostila deste curso. Tente novamente ou avise a escola responsável.',
+            'cover_unavailable' => 'Não foi possível acessar a capa do curso. Tente novamente ou escolha “Somente conteúdo” para criar seus próprios planos.',
+            'storage_required' => 'O armazenamento do curso está indisponível. Avise a escola responsável.',
+            'review_required' => 'Volte ao catálogo e confira a oferta e as permissões antes de tentar novamente.',
+            default => 'Não foi possível adicionar este curso. Tente novamente.',
+        });
+        $poll = $states->contains('pending') || $states->contains('copying')
+            || ($this->review && $states->filter(fn (string $state): bool => $state === 'complete')->count() === count($this->review));
         $welcome = app(PartnerPlatform::class)->options()['welcome'] !== 'off' && ! DB::table('school_credit_lots')->where('school_id', $school->id)->whereNotNull('document_key')->exists();
 
-        return compact('offers', 'counts', 'previous', 'states', 'welcome') + ['balance' => app(SchoolWallet::class)->balance($school->id)];
+        return compact('offers', 'counts', 'previous', 'states', 'messages', 'poll', 'welcome') + ['balance' => app(SchoolWallet::class)->balance($school->id)];
     }
 }

@@ -1,9 +1,8 @@
 <?php
 
 use App\Filament\Resources\Courses\Pages\EditCourse;
-use App\Filament\Resources\Courses\RelationManagers\CertificatesRelationManager;
+use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
 use App\Filament\Resources\Schools\Pages\ManageCertificateTemplate;
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Enrollment;
 use App\Models\IssuedCertificate;
@@ -17,7 +16,7 @@ use App\Services\CertificateRenderer;
 use App\Services\CertificateTemplateResolver;
 use App\Services\CourseDuplication;
 use App\Services\CourseFiles;
-use App\Services\CourseRecordWriter;
+use App\Services\CoursePublishing;
 use App\Services\MediaUnavailable;
 use App\Services\SchoolCertificateTemplateSettings;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -68,18 +67,13 @@ function universalFixture(bool $curriculum = false): array
         'reviewed_template' => true, 'layout_map' => universalMap($curriculum),
     ]);
     $course->setRelation('school', $school);
-    $plan = Plan::factory()->for($course)->active()->create();
-    $certificate = app(CourseRecordWriter::class)->save($course, Certificate::class, [
-        'title' => 'Certificação básica', 'hours' => 20, 'requirements' => 'Concluir a formação.',
-        'model_image_path' => app(CourseFiles::class)->store(UploadedFile::fake()->image('comercial.png'), $course, 'certificates'),
-        'status' => 'published', 'plan_ids' => [$plan->id], 'issue_enabled' => true,
-    ]);
+    $plan = Plan::factory()->for($course)->active()->create(['certificate_hours' => 20]);
     $course->update(['status' => 'published', 'certificate_title' => 'Auxiliar Administrativo e Informática']);
     $enrollment = Enrollment::factory()->for($course)->for($plan)->create();
     $lead = $enrollment->lead;
     $lead->forceFill(['name' => 'Mariana Gonçalves de Araújo e Albuquerque', 'password' => Hash::make('Inicial123456')])->save();
 
-    return [$course, $certificate, $plan, $enrollment, $lead, $admin];
+    return [$course, $plan, $enrollment, $lead, $admin];
 }
 
 beforeEach(function (): void {
@@ -87,63 +81,61 @@ beforeEach(function (): void {
     config(['app.url' => 'https://eduflow.example.test']);
 });
 
-test('a school can prepare an incomplete model and only ready models become the default for new certificates', function (): void {
+test('a school can prepare a model but cannot publish even a course without certificates until the model is ready', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
+    $cover = app(CourseFiles::class)->store(UploadedFile::fake()->image('capa.png'), $course, 'covers');
+    $course->update(['cover_path' => $cover]);
+    Plan::factory()->for($course)->active()->create();
     $resolver = app(CertificateTemplateResolver::class);
+    $publisher = app(CoursePublishing::class);
     $school = saveUniversalTemplate($course->school, ['template_front_path' => universalArt(), 'reviewed_template' => true, 'layout_map' => []]);
-    expect($resolver->ready($resolver->school($school)))->toBeFalse();
-    $writer = app(CourseRecordWriter::class);
-    $old = $writer->save($course, Certificate::class, ['title' => 'Existente', 'hours' => 20]);
-    expect($old->template_mode)->toBe('custom');
-    expect(fn () => $writer->save($course, Certificate::class, ['template_mode' => 'school_default'], $old))
-        ->toThrow(ValidationException::class);
+
+    expect($resolver->configured($school))->toBeFalse();
+    expect(fn () => $publisher->publish($course))->toThrow(ValidationException::class, 'modelo de certificado');
+    expect($course->fresh()->status)->toBe('draft');
 
     $school = saveUniversalTemplate($school, ['layout_map' => universalMap()]);
-    $new = $writer->save($course, Certificate::class, ['title' => 'Novo', 'hours' => 40]);
-    expect($new->template_mode)->toBe('school_default')->and($new->layout_map)->toBeNull()
-        ->and($new->template_front_path)->toBeNull()->and($new->issue_enabled)->toBeFalse();
-    expect($old->fresh()->template_mode)->toBe('custom');
+    $publisher->publish($course);
+    expect($course->fresh()->status)->toBe('published');
+    expect($resolver->configured($school))->toBeTrue();
     expect(Crypt::decryptString(schoolMediaDisk($course)->get($school->certificate_template_front_path)))->toStartWith("\x89PNG");
+    expect(fn () => saveUniversalTemplate($school, ['layout_map' => []]))->toThrow(ValidationException::class);
 });
 
-test('default certificates share live configuration while personal settings survive mode switches and copies', function (): void {
-    [$course, $certificate] = universalFixture();
-    $writer = app(CourseRecordWriter::class);
-    $custom = $writer->save($course, Certificate::class, [
-        'template_mode' => 'custom', 'issue_enabled' => false, 'template_front_path' => universalArt(),
-        'curriculum_text' => 'Grade própria',
-    ], $certificate);
-    $custom = $writer->save($course, Certificate::class, ['layout_map' => universalMap(), 'issue_enabled' => true], $custom);
-    $path = $custom->template_front_path;
-    $inherited = $writer->save($course, Certificate::class, ['template_mode' => 'school_default'], $custom);
+test('both original and copied courses use the current school layout without creating a second template', function (): void {
+    [$course, , , $lead] = universalFixture();
+    $copy = app(CourseDuplication::class)->duplicate($course);
+    $copy->update(['status' => 'published']);
+    $copiedPlan = $copy->plans()->sole();
+    Enrollment::factory()->for($copy, 'course')->for($copiedPlan, 'plan')->for($lead)->create();
     $school = saveUniversalTemplate($course->school, ['layout_map' => array_replace_recursive(universalMap(), ['student_name' => ['align' => 'right']])]);
-    $resolver = app(CertificateTemplateResolver::class);
-    expect($resolver->resolve($inherited)->layout_map['student_name']['align'])->toBe('right');
-    $custom = $writer->save($course, Certificate::class, ['template_mode' => 'custom'], $inherited);
-    expect($custom->template_front_path)->toBe($path)->and($custom->curriculum_text)->toBe('Grade própria')
-        ->and($resolver->resolve($custom)->layout_map['student_name']['align'])->toBe('center');
-    $writer->save($course, Certificate::class, ['template_mode' => 'school_default'], $custom);
-    $copy = app(CourseDuplication::class)->duplicate($course)->certificates()->sole();
-    expect($copy->template_mode)->toBe('school_default')->and($copy->issue_enabled)->toBeFalse();
-    expect($resolver->resolve($copy)->template_front_path)->toBe($school->certificate_template_front_path);
+
+    $issuer = app(CertificateIssuer::class);
+    foreach ([$course, $copy] as $record) {
+        $state = $issuer->conference($lead, $record->fresh());
+        expect($state['template']->layout_map['student_name']['align'])->toBe('right');
+        expect($state['template']->template_front_path)->toBe($school->certificate_template_front_path);
+        expect($state['enrollment']->certificate_hours)->toBe(20);
+        $issuer->issue($lead, $record, $state['revision']);
+    }
+    expect($lead->issuedCertificates()->issued()->pluck('course_id')->all())->toEqualCanonicalizing([$course->id, $copy->id]);
 });
 
-test('a school model used by a draft certificate cannot be deleted or made incomplete', function (): void {
-    [$course, $certificate] = universalFixture();
-    app(CourseRecordWriter::class)->save($course, Certificate::class, ['status' => 'draft'], $certificate);
+test('a school model used by active enrollments cannot be deleted or made incomplete after archiving the course', function (): void {
+    [$course] = universalFixture();
+    $course->update(['status' => 'archived']);
     foreach ([['layout_map' => []], ['template_front_path' => null, 'template_back_path' => null, 'layout_map' => []]] as $data) {
-        expect(fn () => saveUniversalTemplate($course->school, $data))->toThrow(ValidationException::class, 'Há certificados usando');
+        expect(fn () => saveUniversalTemplate($course->school, $data))->toThrow(ValidationException::class, 'Há cursos ou matrículas usando');
     }
     expect($course->school->fresh()->certificate_layout_map)->toBe(universalMap());
 });
 
-test('the highest video entitlement wins and the curriculum follows course order while excluding drafts PDFs and unrelated lessons', function (): void {
-    [$course, $certificate, $basic, $first, $lead] = universalFixture(curriculum: true);
+test('the highest frozen hours win regardless of lesson count and only the selected plans published videos appear in order', function (): void {
+    [$course, $basic, $first, $lead] = universalFixture(curriculum: true);
     $first->forceFill(['created_at' => now()->subDays(5)])->save();
-    $complete = Plan::factory()->for($course)->active()->create(['price_cents' => 1]);
+    $complete = Plan::factory()->for($course)->active()->create(['price_cents' => 1, 'certificate_hours' => 80]);
     $upgrade = Enrollment::factory()->for($course)->for($complete, 'plan')->for($lead)->create();
-    $certificate->plans()->attach($complete, ['school_id' => $course->school_id, 'course_id' => $course->id]);
     $module = Module::factory()->for($course)->create(['type' => 'video', 'sort_order' => 2]);
     $earlyModule = Module::factory()->for($course)->create(['type' => 'video', 'sort_order' => 1]);
     $videos = [
@@ -156,62 +148,65 @@ test('the highest video entitlement wins and the curriculum follows course order
     foreach ([...$videos, ...$excluded] as $content) {
         $complete->contents()->attach($content, $pivot);
     }
-    $basic->contents()->attach($videos[0], $pivot);
+    $otherVideos = Content::factory()->for($course)->count(5)->create(['type' => 'video', 'status' => 'published']);
+    $basic->contents()->attach($otherVideos->modelKeys(), $pivot);
+    $basic->update(['certificate_hours' => 120]);
     Content::factory()->for($course)->freeVideo()->create(['title' => 'Não vinculada']);
-    $complete->update(['status' => 'inactive']);
+    $complete->update(['status' => 'inactive', 'certificate_hours' => null]);
 
-    $state = app(CertificateIssuer::class)->conference($lead, $course, $certificate);
+    $state = app(CertificateIssuer::class)->conference($lead, $course);
     expect($state['enrollment']->id)->toBe($upgrade->id);
     expect($state['curriculum'])->toBe("Sem módulo\nPrimeiro módulo\nÚltima aula");
-    $issued = app(CertificateIssuer::class)->issue($lead, $course, $certificate, $state['revision']);
+    $issued = app(CertificateIssuer::class)->issue($lead, $course, $state['revision']);
     expect($issued->curriculum_snapshot)->toBe("Sem módulo\nPrimeiro módulo\nÚltima aula");
     expect($issued->course_certificate_title_snapshot)->toBe('Auxiliar Administrativo e Informática');
-    expect($issued->hours_snapshot)->toBe(20)->and($issued->plan_id)->toBe($complete->id);
+    expect($issued->hours_snapshot)->toBe(80)->and($issued->plan_id)->toBe($complete->id);
+    expect($issued->enrollment_id)->toBe($upgrade->id);
 });
 
-test('equal video entitlements use the oldest enrollment then the smallest id and exclude revoked rights', function (): void {
-    [$course, $certificate, $plan, $first, $lead] = universalFixture();
-    $other = Plan::factory()->for($course)->active()->create();
-    $certificate->plans()->attach($other, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+test('equal frozen hours use the oldest enrollment then the smallest id and exclude revoked rights', function (): void {
+    [$course, , $first, $lead] = universalFixture();
+    $other = Plan::factory()->for($course)->active()->create(['certificate_hours' => 20]);
     $second = Enrollment::factory()->for($course)->for($other, 'plan')->for($lead)->create(['created_at' => $first->created_at]);
     $issuer = app(CertificateIssuer::class);
-    expect($issuer->reference($lead, $course, $certificate)->id)->toBe($first->id);
+    expect($issuer->reference($lead, $course)->id)->toBe($first->id);
     $second->forceFill(['created_at' => now()->subDay()])->save();
-    expect($issuer->reference($lead, $course, $certificate)->id)->toBe($second->id);
+    expect($issuer->reference($lead, $course)->id)->toBe($second->id);
     $second->forceFill(['status' => 'revoked'])->save();
-    expect($issuer->reference($lead, $course, $certificate)->id)->toBe($first->id);
+    expect($issuer->reference($lead, $course)->id)->toBe($first->id);
 });
 
-test('manual curricula and empty mapped curricula respect the selected mode', function (): void {
-    [$course, $certificate, , , $lead] = universalFixture(curriculum: true);
+test('a mapped curriculum requires a published video and never uses handouts as a fallback', function (): void {
+    [$course, $plan, , $lead] = universalFixture(curriculum: true);
     $issuer = app(CertificateIssuer::class);
-    expect(fn () => $issuer->conference($lead, $course, $certificate))->toThrow(ValidationException::class, 'conteúdo programático');
-    $writer = app(CourseRecordWriter::class);
-    $certificate = $writer->save($course, Certificate::class, [
-        'template_mode' => 'custom', 'issue_enabled' => false, 'template_front_path' => universalArt(), 'template_back_path' => universalArt(),
-        'curriculum_text' => 'Conteúdo individual',
-    ], $certificate);
-    $certificate = $writer->save($course, Certificate::class, ['layout_map' => universalMap(true), 'issue_enabled' => true], $certificate);
-    expect($issuer->conference($lead, $course, $certificate)['curriculum'])->toBe('Conteúdo individual');
-    $certificate = $writer->save($course, Certificate::class, ['curriculum_text' => ' '], $certificate);
-    expect(fn () => $issuer->conference($lead, $course, $certificate))->toThrow(ValidationException::class, 'conteúdo programático');
+    $pivot = ['school_id' => $course->school_id, 'course_id' => $course->id];
+    $plan->contents()->attach(Content::factory()->for($course)->create(['type' => 'pdf', 'status' => 'published']), $pivot);
+    expect(fn () => $issuer->conference($lead, $course))->toThrow(ValidationException::class, 'conteúdo programático');
+
+    $video = Content::factory()->for($course)->create(['type' => 'video', 'status' => 'published', 'title' => 'Aula de revisão']);
+    $plan->contents()->attach($video, $pivot);
+    expect($issuer->conference($lead, $course)['curriculum'])->toBe('Aula de revisão');
+    $video->update(['status' => 'draft']);
+    expect(fn () => $issuer->conference($lead, $course))->toThrow(ValidationException::class, 'conteúdo programático');
+    $this->assertDatabaseCount('issued_certificates', 0);
 });
 
 test('model title and curriculum changes invalidate conference revisions without changing finalized documents', function (): void {
-    [$course, $certificate, $plan, , $lead] = universalFixture(curriculum: true);
+    [$course, $plan, , $lead] = universalFixture(curriculum: true);
     $video = Content::factory()->for($course)->create(['type' => 'video', 'status' => 'published', 'title' => 'Aula original']);
     $plan->contents()->attach($video, ['school_id' => $course->school_id, 'course_id' => $course->id]);
     $issuer = app(CertificateIssuer::class);
-    $revision = $issuer->conference($lead, $course, $certificate)['revision'];
+    $revision = $issuer->conference($lead, $course)['revision'];
     $video->update(['title' => 'Aula atualizada']);
-    expect(fn () => $issuer->issue($lead, $course, $certificate, $revision))->toThrow(ValidationException::class, 'conferência');
-    $revision = $issuer->conference($lead, $course, $certificate)['revision'];
+    expect(fn () => $issuer->issue($lead, $course, $revision))->toThrow(ValidationException::class, 'conferência');
+    $revision = $issuer->conference($lead, $course)['revision'];
     saveUniversalTemplate($course->school, ['layout_map' => array_replace_recursive(universalMap(true), ['hours' => ['color' => '#000000']])]);
-    expect(fn () => $issuer->issue($lead, $course, $certificate, $revision))->toThrow(ValidationException::class, 'conferência');
-    $revision = $issuer->conference($lead, $course, $certificate)['revision'];
+    expect(fn () => $issuer->issue($lead, $course, $revision))->toThrow(ValidationException::class, 'conferência');
+    $course->refresh();
+    $revision = $issuer->conference($lead, $course)['revision'];
     $course->update(['certificate_title' => 'Nova formação']);
-    expect(fn () => $issuer->issue($lead, $course, $certificate, $revision))->toThrow(ValidationException::class, 'conferência');
-    $issued = $issuer->issue($lead, $course, $certificate, $issuer->conference($lead, $course, $certificate)['revision']);
+    expect(fn () => $issuer->issue($lead, $course, $revision))->toThrow(ValidationException::class, 'conferência');
+    $issued = $issuer->issue($lead, $course, $issuer->conference($lead, $course)['revision']);
     $bytes = app(CertificateMedia::class)->read($course, $issued->front_image_path, 'issued');
     $snapshot = $issued->fresh()->getRawOriginal();
     saveUniversalTemplate($course->school, ['layout_map' => array_replace_recursive(universalMap(true), ['student_name' => ['align' => 'left']])]);
@@ -222,19 +217,19 @@ test('model title and curriculum changes invalidate conference revisions without
 });
 
 test('the course certificate name falls back for whitespace and stays independent from other titles', function (): void {
-    [$course, $certificate, , , $lead] = universalFixture();
+    [$course, , , $lead] = universalFixture();
     expect($course->effectiveCertificateTitle())->toBe('Auxiliar Administrativo e Informática');
     $course->update(['certificate_title' => '   ']);
     expect($course->effectiveCertificateTitle())->toBe($course->title);
     $course->update(['certificate_title' => 'Gestão e Administração']);
-    $issued = app(CertificateIssuer::class)->issue($lead, $course, $certificate, app(CertificateIssuer::class)->conference($lead, $course, $certificate)['revision']);
+    $issued = app(CertificateIssuer::class)->issue($lead, $course, app(CertificateIssuer::class)->conference($lead, $course)['revision']);
     expect($issued->course_title_snapshot)->toBe($course->title);
     expect($issued->course_certificate_title_snapshot)->toBe('Gestão e Administração');
-    expect($issued->certificate_title_snapshot)->toBe('Certificação básica');
+    expect($issued->certificate_title_snapshot)->toBe('Gestão e Administração');
 });
 
 test('school template endpoints and management enforce school permissions and show a working shared editor', function (): void {
-    [$course, $certificate, , , , $admin] = universalFixture();
+    [$course, $plan] = universalFixture();
     $school = $course->school;
     $url = route('preview.school-certificate.test', [$school, 'front']);
     $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/png');
@@ -244,10 +239,9 @@ test('school template endpoints and management enforce school permissions and sh
         ->fillForm(['layout_map' => array_replace_recursive(universalMap(), ['hours' => ['align' => 'right']])])
         ->call('save')->assertHasNoFormErrors()->assertNotified('Modelo pronto para uso');
     expect($school->fresh()->certificate_layout_map['hours']['align'])->toBe('right');
-    Livewire::test(CertificatesRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
-        ->mountTableAction('edit', $certificate)->assertTableActionDataSet(['template_mode' => 'school_default'])
-        ->assertSchemaComponentVisible('school_template_preview', 'mountedActionSchema0')
-        ->assertSchemaComponentHidden('curriculum_text', 'mountedActionSchema0');
+    Livewire::test(PlansRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
+        ->mountTableAction('edit', $plan)->assertTableActionDataSet(['certificate_hours' => 20])
+        ->assertSchemaComponentVisible('certificate_hours', 'mountedActionSchema0');
     $outside = User::factory()->hasAttached(School::factory())->create();
     $this->actingAs($outside)->get($url)->assertNotFound();
     expect(fn () => saveUniversalTemplate($school, ['layout_map' => []]))->toThrow(AuthorizationException::class);
@@ -255,16 +249,16 @@ test('school template endpoints and management enforce school permissions and sh
 });
 
 test('model storage failure stops issuance and the cleanup command preserves referenced school artwork', function (): void {
-    [$course, $certificate, , , $lead] = universalFixture();
+    [$course, , , $lead] = universalFixture();
     $disk = schoolMediaDisk($course);
     $path = $course->school->certificate_template_front_path;
     touch($disk->path($path), now()->subDays(2)->timestamp);
     $this->artisan('eduflow:prune-files', ['--no-interaction' => true])->assertSuccessful();
     $disk->assertExists($path);
     $issuer = app(CertificateIssuer::class);
-    $revision = $issuer->conference($lead, $course, $certificate)['revision'];
+    $revision = $issuer->conference($lead, $course)['revision'];
     $disk->delete($path);
-    expect(fn () => $issuer->issue($lead, $course, $certificate, $revision))->toThrow(MediaUnavailable::class);
+    expect(fn () => $issuer->issue($lead, $course, $revision))->toThrow(MediaUnavailable::class);
     $this->assertDatabaseCount('issued_certificates', 0);
 });
 
@@ -275,7 +269,7 @@ test('the renderer rejects invalid required fields and incompatible pages', func
     } else {
         $map[$field] = array_replace($map[$field], $value);
     }
-    expect(fn () => app(CertificateRenderer::class)->validateMap($map, true, true, true))->toThrow(ValidationException::class);
+    expect(fn () => app(CertificateRenderer::class)->validateMap($map, true, true))->toThrow(ValidationException::class);
 })->with([
     'student' => ['student_name', null], 'name group' => ['course_certificate_title', null], 'hours' => ['hours', null],
     'QR' => ['qr_code', null], 'QR on back' => ['qr_code', ['page' => 'back']], 'curriculum on front' => ['curriculum', ['page' => 'front']],
@@ -296,8 +290,8 @@ test('a changed school artwork requires review and stale administrative updates 
 });
 
 test('text fitting preserves complete accented names and wraps long curriculum words inside the configured box', function (): void {
-    [$course, $certificate] = universalFixture(curriculum: true);
-    $template = app(CertificateTemplateResolver::class)->resolve($certificate);
+    [$course] = universalFixture(curriculum: true);
+    $template = app(CertificateTemplateResolver::class)->school($course->school);
     $renderer = app(CertificateRenderer::class);
     $text = CertificateRenderer::EXAMPLE;
     $text['student_name'] = 'João Luiz de Araújo e Maria Aparecida Gonçalves de Albuquerque';
@@ -339,26 +333,27 @@ test('removing a back image with mapped fields cannot invalidate a referenced sc
 });
 
 test('mapped issue date changes require a new confirmation even when student dates are fixed', function (): void {
-    [$course, $certificate, , , $lead] = universalFixture();
+    [$course, , , $lead] = universalFixture();
     $map = universalMap();
     $map['issue_date'] = array_replace($map['hours'], ['y' => 0.8]);
     saveUniversalTemplate($course->school, ['layout_map' => $map]);
+    $course->refresh();
     $issuer = app(CertificateIssuer::class);
-    $issuer->save($lead, $course, $certificate, ['start_date' => '2026-12-01', 'completion_date' => '2026-12-10']);
-    $revision = $issuer->conference($lead, $course, $certificate)['revision'];
+    $issuer->save($lead, $course, ['start_date' => '2026-12-01', 'completion_date' => '2026-12-10']);
+    $revision = $issuer->conference($lead, $course)['revision'];
     $this->travel(1)->days();
-    expect(fn () => $issuer->issue($lead, $course, $certificate, $revision))
+    expect(fn () => $issuer->issue($lead, $course, $revision))
         ->toThrow(ValidationException::class, 'conferência');
-    $this->assertDatabaseHas('issued_certificates', ['certificate_id' => $certificate->id, 'status' => 'draft']);
+    $this->assertDatabaseHas('issued_certificates', ['course_id' => $course->id, 'lead_id' => $lead->id, 'status' => 'draft']);
 });
 
 test('a student previews both inherited sides and issues the same school model through the existing flow', function (): void {
-    [$course, $certificate, $plan, , $lead] = universalFixture(curriculum: true);
+    [$course, $plan, , $lead] = universalFixture(curriculum: true);
     $lead->forceFill(['email' => 'padrao@example.test'])->save();
     $video = Content::factory()->for($course)->create(['type' => 'video', 'status' => 'published', 'title' => 'Organização administrativa']);
     $plan->contents()->attach($video, ['school_id' => $course->school_id, 'course_id' => $course->id]);
     $this->post(route('student.login.submit', $course->school->slug), ['identifier' => $lead->email, 'password' => 'Inicial123456'])->assertRedirect();
-    $params = ['studentSchool' => $course->school->slug, 'course' => $course->slug, 'certificate' => $certificate->id];
+    $params = ['studentSchool' => $course->school->slug, 'course' => $course->slug];
     $conference = $this->get(route('student.study.certificates.conference', $params))->assertOk()->assertSee('Verso');
     foreach (['front', 'back'] as $side) {
         $this->get(route('student.study.certificates.preview', $params + ['side' => $side]))->assertOk()->assertHeader('Content-Type', 'image/png');
@@ -370,7 +365,7 @@ test('a student previews both inherited sides and issues the same school model t
 });
 
 test('rendering overflow gives the student school contact guidance and leaves the issuance retryable', function (): void {
-    [$course, $certificate, $plan, , $lead] = universalFixture(curriculum: true);
+    [$course, $plan, , $lead] = universalFixture(curriculum: true);
     $lead->forceFill(['email' => 'extenso@example.test'])->save();
     $video = Content::factory()->for($course)->create(['type' => 'video', 'status' => 'published', 'title' => str_repeat('Administração ', 15)]);
     $plan->contents()->attach($video, ['school_id' => $course->school_id, 'course_id' => $course->id]);
@@ -382,7 +377,7 @@ test('rendering overflow gives the student school contact guidance and leaves th
         $plan->contents()->attach($lesson, ['school_id' => $course->school_id, 'course_id' => $course->id]);
     }
     $this->post(route('student.login.submit', $course->school->slug), ['identifier' => $lead->email, 'password' => 'Inicial123456'])->assertRedirect();
-    $params = ['studentSchool' => $course->school->slug, 'course' => $course->slug, 'certificate' => $certificate->id];
+    $params = ['studentSchool' => $course->school->slug, 'course' => $course->slug];
     $conferenceUrl = route('student.study.certificates.conference', $params);
     $revision = $this->get($conferenceUrl)->assertOk()->viewData('revision');
     $this->from($conferenceUrl)->post(route('student.study.certificates.issue', $params), ['confirmed' => 1, 'revision' => $revision])
@@ -390,21 +385,19 @@ test('rendering overflow gives the student school contact guidance and leaves th
     $this->assertDatabaseCount('issued_certificates', 0);
 });
 
-test('the personalized editor previews its preserved art while the saved certificate still uses the school default', function (): void {
-    [$course, $certificate] = universalFixture();
-    $writer = app(CourseRecordWriter::class);
-    $certificate = $writer->save($course, Certificate::class, [
-        'template_mode' => 'custom', 'issue_enabled' => false, 'template_front_path' => universalArt(),
-    ], $certificate);
+test('only the school editor previews saved artwork and changes appear in the next student preview', function (): void {
+    [$course, , , $lead] = universalFixture();
+    $issuer = app(CertificateIssuer::class);
+    $oldPreview = $issuer->studentPreview($lead, $course, 'front');
     $map = universalMap();
     $map['student_name']['align'] = 'right';
-    $certificate = $writer->save($course, Certificate::class, ['layout_map' => $map], $certificate);
-    $custom = app(CertificateRenderer::class)->preview($course, $certificate, 'front');
-    $certificate = $writer->save($course, Certificate::class, ['template_mode' => 'school_default'], $certificate);
+    $school = saveUniversalTemplate($course->school, ['layout_map' => $map]);
+    $template = app(CertificateTemplateResolver::class)->school($school);
+    $expected = app(CertificateRenderer::class)->preview($school, $template, 'front');
 
-    $response = $this->get(route('preview.certificate.test', [$course, $certificate, 'front']))->assertOk();
-    expect($response->getContent())->toBe($custom);
-    expect($certificate->fresh()->template_mode)->toBe('school_default');
+    $this->get(route('preview.school-certificate.test', [$school, 'front']))->assertOk()->assertContent($expected);
+    expect($issuer->studentPreview($lead, $course->fresh(), 'front'))->not->toBe($oldPreview);
+    $this->assertDatabaseCount('issued_certificates', 0);
 });
 
 test('preview notices sit outside the artwork and preserve all four certificate corners', function (): void {

@@ -8,7 +8,7 @@ use App\Models\School;
 use App\Models\User;
 use App\Services\LicenseActivation;
 use App\Services\LicensingOfferWriter;
-use App\Services\PartnerPlatform;
+use App\Services\PartnerRegistration;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -53,7 +53,7 @@ class LicensingClaimController extends Controller
 
         $summary = $order ? $activation->globalCreditSummary($order->id) : null;
         $globalCredits = $summary['credits'] ?? 0;
-        $schools = $user && $user->id === $authenticated?->id
+        $schools = $user && $user->id === $authenticated?->id && (! $globalCredits || ! $user->is_superadmin)
             ? $activation->eligibleSchools($user, $order->producer_school_id, $globalCredits > 0)
             : collect();
 
@@ -61,14 +61,14 @@ class LicensingClaimController extends Controller
             'mode' => 'activation', 'token' => $token, 'order' => $order, 'needsLogin' => $needsLogin,
             'wrongAccount' => $wrongAccount, 'school' => $school, 'existing' => $user !== null,
             'schools' => $schools, 'globalCredits' => $globalCredits, 'bonusCredits' => $summary['bonus_credits'] ?? 0,
-            'canRegister' => $globalCredits && $schools->isEmpty() && (! $user || (! $needsLogin && ! $user->schools()->exists()))
-                && app(PartnerPlatform::class)->registrationAvailable(),
+            'canRegister' => $globalCredits && ! $needsLogin && ! $wrongAccount && $schools->isEmpty() && isset($buyer['email'])
+                && app(PartnerRegistration::class)->canRegisterFromPurchase($order, $buyer['email'], $user),
         ]);
     }
 
     public function activate(Request $request, string $token, LicenseActivation $activation): RedirectResponse
     {
-        [$user, $school] = $activation->activate($token, $request->user(), $request->only(['school_id', 'password', 'password_confirmation']));
+        [$user, $school] = $activation->activate($token, $request->user(), $request->only(['school_id', 'school_name', 'password', 'password_confirmation']));
         if (! $request->user()) {
             Auth::login($user);
             $request->session()->regenerate();

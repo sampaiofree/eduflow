@@ -143,7 +143,7 @@ class CourseFiles
                             fclose($stream);
                         }
                         $variants = [];
-                        $images = app(CourseImageEncoder::class)->encode($bytes, $folder === 'certificates', $intermediateCoverOnly);
+                        $images = app(CourseImageEncoder::class)->encode($bytes, $intermediateCoverOnly);
                         if (($owner instanceof School && $owner->partner_since) || ($owner instanceof Course && $folder === 'testimonials' && $owner->school->partner_since)) {
                             $images = array_slice($images, -1, 1, true);
                         }
@@ -170,12 +170,12 @@ class CourseFiles
                     }
                 };
 
-                $storeCertificateTemplate = function (Course|School $course, UploadedFile $file) use ($schoolId, &$settings, &$paths): string {
+                $storeCertificateTemplate = function (School $school, UploadedFile $file) use ($schoolId, &$settings, &$paths): string {
                     $media = app(CertificateMedia::class);
                     $settings ??= $this->storage->requireBrand($schoolId);
                     $bytes = $media->templateBytes($file);
                     app(CertificateRenderer::class)->image($bytes);
-                    $path = $media->path($course, 'templates');
+                    $path = $media->path($school, 'templates');
                     $paths[] = $path;
                     $media->write($settings, $path, $bytes, deferQuota: true);
                     if ($file instanceof TemporaryUploadedFile) {

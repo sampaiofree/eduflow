@@ -17,15 +17,6 @@ class CertificateCurriculum
             ->where('contents.status', 'published')->where('contents.type', 'video');
     }
 
-    /** @return Builder<Content> */
-    public function enrollmentCount(Course $course): Builder
-    {
-        return $this->eligible($course)->selectRaw('count(distinct contents.id)')
-            ->join('content_plan', 'content_plan.content_id', '=', 'contents.id')
-            ->where('content_plan.school_id', $course->school_id)->where('content_plan.course_id', $course->id)
-            ->whereColumn('content_plan.plan_id', 'enrollments.plan_id');
-    }
-
     public function text(Course $course, int $planId): string
     {
         return $this->forPlans($course, [$planId])[$planId] ?? '';

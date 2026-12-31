@@ -21,7 +21,7 @@
                 Acesso grátis a {{ $registrationSummary }} nesta página
             </p>
         @endif
-        <p>{{ $registrationBar || filled($course->conversion_texts['description'] ?? null) ? $course->conversionText('description') : 'Cadastre-se para conhecer os planos com o certificado escolhido.' }}</p>
+        <p>{{ $registrationBar || filled($course->conversion_texts['description'] ?? null) ? $course->conversionText('description') : 'Cadastre-se para conferir o plano e a carga horária do certificado.' }}</p>
     </div>
     @if($preview)<p class="mb-3 text-sm">Use a opção “Após cadastro” para simular a liberação de materiais.</p>@endif
         <form><fieldset class="grid gap-3" @disabled($preview)>

@@ -5,9 +5,11 @@ namespace App\Filament\Resources\Courses\Pages;
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Filament\Resources\Leads\LeadResource;
+use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\Course;
 use App\Models\LicensingOffer;
 use App\Models\Plan;
+use App\Services\CertificateTemplateResolver;
 use App\Services\CourseDuplication;
 use App\Services\CoursePublishing;
 use App\Services\CourseRecordWriter;
@@ -43,6 +45,9 @@ class EditCourse extends EditRecord
 
     public function getSubheading(): ?string
     {
+        if (! app(CertificateTemplateResolver::class)->configured($this->record->school)) {
+            return CoursePublishing::TEMPLATE_WARNING;
+        }
         if (app(SchoolCapabilities::class)->exclusive()) {
             if ($this->record->isLicensed()) {
                 $origins = $this->record->courseLicenses()->with('schoolLicense.offer')->get()->map(fn ($link): string => $link->schoolLicense->offer->headline)->join(' + ');
@@ -113,12 +118,17 @@ class EditCourse extends EditRecord
         $mode = app(SchoolContext::class)->adminMode();
 
         return [
+            Action::make('certificateTemplate')->label('Configurar modelo da escola')->color('warning')
+                ->visible(fn (): bool => ! app(CertificateTemplateResolver::class)->configured($this->record->school) && auth()->user()->can('update', $this->record->school))
+                ->url(fn (): string => SchoolResource::getUrl('certificate-template', ['record' => $this->record->school])),
             LeadResource::enrollAction($this->record)->visible(fn (): bool => $this->record->isLicensed() && $this->record->status === 'published' && app(LicensingSettings::class)->enabled()),
             Action::make('createManualPlan')->label('Criar plano')->visible(fn (): bool => $this->record->isLicensed() && ! $this->record->plans()->exists())
                 ->fillForm(fn (): array => ['name' => 'Plano completo', 'delivery_info' => 'Matrícula pela escola'])
                 ->schema([
                     TextInput::make('name')->label('Nome do plano')->required()->maxLength(255),
                     TextInput::make('price')->label('Preço em reais')->prefix('R$')->required()->rules(['regex:/^[0-9]+(?:[.,][0-9]{1,2})?$/']),
+                    TextInput::make('certificate_hours')->label('Carga horária do certificado')->integer()->minValue(1)->maxValue(100000)->nullable()
+                        ->suffix('horas')->helperText('Deixe em branco para não oferecer certificado.'),
                     TextInput::make('delivery_info')->label('Condições de entrega')->required()->maxLength(10000),
                 ])->action(function (array $data): void {
                     abort_unless($this->record->isLicensed(), 403);
@@ -126,7 +136,7 @@ class EditCourse extends EditRecord
                     $price = (int) $parts[0] * 100 + (int) str_pad($parts[1] ?? '', 2, '0');
                     DB::transaction(function () use ($data, $price): void {
                         $writer = app(CourseRecordWriter::class);
-                        $plan = $writer->save($this->record, Plan::class, ['name' => $data['name'], 'price_cents' => $price, 'checkout_mode' => 'manual', 'delivery_info' => $data['delivery_info'], 'status' => 'inactive']);
+                        $plan = $writer->save($this->record, Plan::class, ['name' => $data['name'], 'price_cents' => $price, 'certificate_hours' => $data['certificate_hours'] ?? null, 'checkout_mode' => 'manual', 'delivery_info' => $data['delivery_info'], 'status' => 'inactive']);
                         $paid = $this->record->contents()->where('access_level', 'paid')->pluck('id')->all();
                         if ($paid !== []) {
                             $writer->updateContentPlans($this->record, $paid, [$plan->id]);

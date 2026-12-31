@@ -45,7 +45,7 @@ class PartnerDashboard extends PartnerPage
         $school = $this->school();
         $wallet = app(SchoolWallet::class);
         $balance = $wallet->balance($school->id);
-        $courses = $school->courses()->withCoverCounts()->with('courseLicenses.schoolLicense.offer')->withCount(['certificates as review_count' => fn ($q) => $q->where('partner_review', 'pending')])->where('status', '!=', 'archived')->latest('id')->paginate(12);
+        $courses = $school->courses()->withCoverCounts()->with('courseLicenses.schoolLicense.offer')->where('status', '!=', 'archived')->latest('id')->paginate(12);
         $courses->each(function ($course) use ($wallet, $balance): void {
             $licenses = $course->courseLicenses->pluck('schoolLicense');
             $course->unavailable = match (true) {

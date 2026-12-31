@@ -26,7 +26,6 @@ registerMaterialReader(Alpine, document.querySelector('[data-material-reader]')?
 const icons = { BookOpen, FileText, CirclePlay, LockKeyhole, FolderOpen, Award, Layers, Headset, ArrowLeft, ArrowRight, ChevronRight, ChevronLeft, ChevronDown, Target, CircleCheck, CircleX, Maximize, Check, ExternalLink, X, Star, ShieldCheck, Mail, Tag, UserRound, LogOut, Eye, EyeOff, KeyRound, GraduationCap };
 createIcons({ icons });
 document.addEventListener('course:bar-updated', () => createIcons({ icons }));
-document.addEventListener('course:certificate-image-mounted', () => createIcons({ icons }));
 const youtubeLessonPlayer = document.querySelector('[data-youtube-lesson-player]');
 if (youtubeLessonPlayer) {
     import('./lesson-player').then(({ enhanceYouTubeLessonPlayer }) => enhanceYouTubeLessonPlayer(youtubeLessonPlayer))

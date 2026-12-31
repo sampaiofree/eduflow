@@ -2,17 +2,14 @@
 
 use App\Filament\Resources\Courses\Pages\CreateCourse;
 use App\Filament\Resources\Courses\Pages\EditCourse;
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
-use App\Services\CourseFiles;
 use App\Services\CourseRecordWriter;
 use Filament\Actions\Testing\TestAction;
 use Illuminate\Auth\Access\AuthorizationException;
-use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 
 test('new courses start with editable recommended messages without enabling capture', function (): void {
@@ -70,7 +67,7 @@ test('a school can review recommended texts before saving the course and only it
         ->and($course->bar_button_text)->toBe('Ver planos')
         ->and($course->presentation_description)->toBe('Descrição em edição')
         ->and($course->planPageIntroduction())->toBe(['title' => 'Escolha o plano para você', 'description' => 'Aviso da minha escola'])
-        ->and($course->certificatePageIntroduction())->toBe(['title' => 'Escolha o seu certificado', 'description' => 'Conheça as certificações incluídas nos planos.']);
+        ->and($course->certificatePageIntroduction())->toBe(['title' => 'Conheça seu certificado', 'description' => 'Confira a carga horária e o modelo de conclusão do curso.']);
     $this->assertDatabaseHas('plans', ['id' => $plan->id, 'button_text' => 'Escolher plano', 'highlight_text' => 'Recomendado',
         'checkout_url' => $plan->checkout_url, 'price_cents' => $plan->price_cents, 'delivery_info' => $plan->delivery_info, 'status' => 'active']);
     $this->assertDatabaseHas('plans', ['id' => $inactive->id, 'button_text' => 'Escolher plano', 'status' => 'inactive']);
@@ -97,9 +94,7 @@ test('the public presentation and certificate showcase honor the school buttons 
         'conversion_texts' => ['register' => 'Meu cadastro', 'plans' => 'Comparar opções', 'certificate' => 'Quero <este> plano']]);
     Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
     $plan = Plan::factory()->for($course)->active()->create();
-    $image = app(CourseFiles::class)->store(UploadedFile::fake()->image('certificado.png'), $course, 'certificates');
-    $certificate = Certificate::factory()->for($course)->create(['status' => 'published', 'model_image_path' => $image, 'requirements' => 'Concluir.']);
-    $plan->certificates()->attach($certificate, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    $plan->update(['certificate_hours' => 40]);
     $path = [$course->school->slug, $course->slug];
 
     $home = $this->get(route('public.course', $path))->assertOk()->assertSeeText('Comparar opções');

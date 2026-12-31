@@ -50,7 +50,7 @@
                         </h3>
                         <p class="text-(--admin-muted)">{{ $contentCounts->get('video', 0) }} {{ (int) $contentCounts->get('video') === 1 ? 'aula' : 'aulas' }} · {{ $contentCounts->get('pdf', 0) }} {{ (int) $contentCounts->get('pdf') === 1 ? 'apostila' : 'apostilas' }}</p>
                         @if($import?->state === 'failed')
-                            <p wire:poll.5s class="text-amber-800 dark:text-amber-300">Selecione para tentar novamente.</p>
+                            <p class="text-amber-800 dark:text-amber-300">Selecione para tentar novamente.</p>
                         @endif
                     </div>
                     <footer class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 border-t border-(--admin-border) px-4 py-2.5">
@@ -87,7 +87,7 @@
             <button class="primary" wire:click="reviewSelection" wire:loading.attr="disabled" @disabled(!$selection)>Continuar <x-heroicon-m-arrow-right class="size-4" /></button>
         </div>
     @else
-        <section class="panel space-y-4" @if($imports && !$failures && !$states->contains('failed')) wire:poll.2s="progress" @endif>
+        <section class="panel space-y-4" @if($poll) wire:poll.2s="progress" @endif>
             <h2>Confira os cursos da sua escola</h2>
             @foreach($review as $id=>$item)
                 <div wire:key="review-{{ $id }}" class="flex flex-wrap items-center justify-between gap-3 border-b border-(--admin-border) pb-4">
@@ -110,7 +110,9 @@
                     @else
                         <span class="text-(--admin-muted)">Somente conteúdo · Crie os planos quando quiser.</span>
                     @endif
-                    @if(isset($failures[$id]) || (isset($imports[$id]) && $states->get($imports[$id])==='failed'))<p role="alert" class="attention w-full">{{ $failures[$id]??'Não foi possível adicionar este curso. Confira a oferta e tente novamente.' }}</p>@endif
+                    @if($message = $failures[$id] ?? $messages->get($imports[$id] ?? null))
+                        <p role="alert" class="attention w-full">{{ $message }}</p>
+                    @endif
                 </div>
             @endforeach
             <div class="flex flex-col gap-3 sm:flex-row sm:justify-between">

@@ -53,14 +53,11 @@ class PlansRelationManager extends RelationManager
                 }),
                 Select::make('status')->options(['inactive' => 'Inativo', 'active' => 'Ativo'])->default('inactive')->required(),
             ])->columns(2)->columnSpanFull(),
-            Section::make('Benefícios e certificados')->schema([
+            Section::make('Benefícios e certificado')->schema([
                 Repeater::make('benefits')->label('Benefícios')->simple(TextInput::make('benefit')->required()->maxLength(500))->reorderableWithButtons()->defaultItems(0)->columnSpanFull(),
-                Select::make('certificate_ids')->label('Certificados incluídos')->options(fn (): array => $this->getOwnerRecord()->certificates()->orderBy('sort_order')->get()->mapWithKeys(fn ($c): array => [$c->id => $c->title.' — '.$c->hours.'h'])->all())->multiple()->searchable()->default([])->live()
-                    ->helperText(function (Get $get): ?string {
-                        $count = $this->getOwnerRecord()->certificates()->where('template_mode', 'school_default')->whereIn('id', $get('certificate_ids') ?? [])->count();
-
-                        return $count > 1 ? 'Os certificados no padrão da escola compartilham a grade integral das videoaulas deste plano. Use personalizados para grades individuais.' : null;
-                    }),
+                TextInput::make('certificate_hours')->label('Carga horária do certificado')->suffix('horas')
+                    ->integer()->minValue(1)->maxValue(100000)->nullable()
+                    ->helperText('Deixe em branco para não oferecer certificado. Alterações valem apenas para novas matrículas.'),
             ])->columns(2)->columnSpanFull(),
             Section::make('Checkout e entrega')->schema([
                 Select::make('checkout_mode')->label('Modalidade')->options(['external' => 'Checkout externo', 'manual' => 'Matrícula manual'])->default('manual')->live()->visible(fn (): bool => $this->getOwnerRecord()->isLicensed())->required(),
@@ -72,7 +69,7 @@ class PlansRelationManager extends RelationManager
             ])->columns(2)->columnSpanFull(),
             Section::make('Upsell')->collapsed()->visible(fn (Get $get): bool => ! $this->getOwnerRecord()->isLicensed() || $get('checkout_mode') !== 'manual')->schema([
                 Toggle::make('upsell_enabled')->label('Ativar upsell pré-checkout')->default(false)->live(),
-                Select::make('upsell_plan_id')->live()->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Plano sugerido')->nullable()->options(fn (?Plan $record): array => $this->getOwnerRecord()->plans()->where('status', 'active')->when($record, fn ($query) => $query->whereKeyNot($record->id)->where('price_cents', '>', $record->price_cents))->get()->mapWithKeys(fn (Plan $plan): array => [$plan->id => $plan->name.' — '.$plan->formattedPrice()])->all())->helperText('Benefícios e certificados vêm automaticamente do plano sugerido. Confira as condições comerciais.'),
+                Select::make('upsell_plan_id')->live()->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Plano sugerido')->nullable()->options(fn (?Plan $record): array => $this->getOwnerRecord()->plans()->where('status', 'active')->when($record, fn ($query) => $query->whereKeyNot($record->id)->where('price_cents', '>', $record->price_cents))->get()->mapWithKeys(fn (Plan $plan): array => [$plan->id => $plan->name.' — '.$plan->formattedPrice()])->all())->helperText('Benefícios e certificado vêm automaticamente do plano sugerido. Confira as condições comerciais.'),
                 TextEntry::make('upsell_difference')->visible(fn (Get $get): bool => (bool) $get('upsell_enabled'))->label('Diferença de preço')->state(function (Get $get): string {
                     $target = $this->getOwnerRecord()->plans()->find($get('upsell_plan_id'));
                     $parts = explode('.', str_replace(',', '.', (string) $get('price_cents')));
@@ -88,6 +85,7 @@ class PlansRelationManager extends RelationManager
     {
         return $table->recordTitleAttribute('name')->defaultSort('sort_order')->reorderable('sort_order')->paginated(false)->columns([
             TextColumn::make('name')->label('Plano')->wrap(),
+            TextColumn::make('certificate_hours')->label('Certificado')->suffix('h')->placeholder('Sem certificado'),
             TextColumn::make('upsell')->label('Upsell')->state(fn (Plan $record): string => ! $record->upsell_enabled ? 'Desativado' : (app(PlanUpsell::class)->offer($record) ? 'Configurado' : 'Pendente: revise o destino'))->wrap(), TextColumn::make('price_cents')->label('Preço')->formatStateUsing(fn (Plan $record): string => $record->formattedPrice()), TextColumn::make('status')->label('Status')->formatStateUsing(fn (string $state): string => $state === 'active' ? 'Ativo' : 'Inativo')->badge(), IconColumn::make('recommended')->label('Recomendado')->state(fn (Plan $record): bool => (int) $this->getOwnerRecord()->fresh()->recommended_plan_id === (int) $record->id)->boolean(), IconColumn::make('bar')->label('Barra')->state(fn (Plan $record): bool => (int) $this->getOwnerRecord()->fresh()->bar_plan_id === (int) $record->id)->boolean(),
         ])->headerActions([
             Action::make('editPlansLayout')->label('Formato de exibição dos planos')
@@ -107,10 +105,10 @@ class PlansRelationManager extends RelationManager
             $this->editPageIntroductionAction('plan_page_title', 'plan_page_description', fn (Course $course): array => $course->planPageIntroduction()),
             CreateAction::make()->using(fn (array $data): Plan => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Plan::class, $data)),
         ])->recordActions([
-            EditAction::make()->mutateRecordDataUsing(fn (array $data, Plan $record): array => $data + ['certificate_ids' => $record->certificates()->pluck('certificates.id')->all()])->using(fn (Plan $record, array $data): Plan => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Plan::class, $data, $record)),
+            EditAction::make()->using(fn (Plan $record, array $data): Plan => app(CourseRecordWriter::class)->save($this->getOwnerRecord(), Plan::class, $data, $record)),
             Action::make('duplicate')->label('Duplicar')->icon('heroicon-o-document-duplicate')
                 ->modalHeading('Duplicar plano')
-                ->modalDescription('A cópia será criada como inativa, com os mesmos certificados incluídos.')
+                ->modalDescription('A cópia será criada como inativa, com a mesma carga horária.')
                 ->modalSubmitActionLabel('Duplicar')
                 ->fillForm(fn (Plan $record): array => ['name' => Str::limit($record->name, 247, '').' (cópia)'])
                 ->schema([TextInput::make('name')->label('Nome da cópia')->required()->maxLength(255)])

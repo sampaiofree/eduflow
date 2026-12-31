@@ -1,16 +1,13 @@
 <?php
 
 use App\Filament\Resources\Schools\Pages\EditSchool;
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
-use App\Services\CourseFiles;
 use Dom\HTMLDocument;
 use Filament\Actions\Testing\TestAction;
-use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 
 test('the presentation links a published certificate sample to its gallery only while offered', function (): void {
@@ -18,19 +15,16 @@ test('the presentation links a published certificate sample to its gallery only 
     [$course] = managedCourse();
     $course->update(['status' => 'published']);
     $plan = Plan::factory()->for($course)->active()->create();
-    $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
-    $certificate = Certificate::factory()->for($course)->create([
-        'status' => 'published', 'hours' => 80, 'model_image_path' => $path, 'requirements' => 'Concluir todas as aulas.',
-    ]);
-    $plan->certificates()->attach($certificate, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    $plan->update(['certificate_hours' => 80]);
+    configureSchoolCertificate($course->school);
     $url = route('public.course', [$course->school->slug, $course->slug]);
 
-    $response = $this->get($url)->assertOk()->assertSeeText('Certificado de 80h')->assertSeeText('Ver modelo e requisitos');
+    $response = $this->get($url)->assertOk()->assertSeeText('Certificado de 80h')->assertSeeText('Ver modelo e carga horária');
     $document = HTMLDocument::createFromString($response->getContent());
     expect($document->querySelector('a[href="'.$url.'/certificados"] img')->getAttribute('loading'))->toBe('lazy');
 
     $plan->update(['status' => 'inactive']);
-    $this->get($url)->assertOk()->assertDontSeeText('Certificado de 80h')->assertDontSeeText('Ver modelo e requisitos');
+    $this->get($url)->assertOk()->assertDontSeeText('Certificado de 80h')->assertDontSeeText('Ver modelo e carga horária');
 });
 
 test('the school can review and customize the suggested palette without changing other schools', function (): void {
@@ -83,11 +77,8 @@ test('the plan comparison groups common amounts and benefits while preserving ea
     ]);
     Content::factory()->for($course)->freeVideo()->create();
     Content::factory()->for($course)->freeVisual()->create();
-    $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
-    $certificate = Certificate::factory()->for($course)->create([
-        'status' => 'published', 'hours' => 40, 'model_image_path' => $path, 'requirements' => 'Concluir as aulas.',
-    ]);
-    $certificate->plans()->attach([$first->id, $second->id], ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    $first->update(['certificate_hours' => 40]);
+    $second->update(['certificate_hours' => 40]);
 
     $response = $this->get(route('public.course', [$course->school->slug, $course->slug, 'planos']))->assertOk()
         ->assertDontSee('<profissionais>', false);
@@ -103,19 +94,14 @@ test('the plan comparison groups common amounts and benefits while preserving ea
     expect($card->textContent)->toContain('Entrega após confirmação', 'Material de apoio', 'Planilhas');
 });
 
-test('the comparison keeps individual totals and different certificates with the same hours when benefits are absent', function (): void {
+test('the comparison keeps individual totals and different certificate hours when benefits are absent', function (): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->update(['status' => 'published']);
     $plans = Plan::factory()->for($course)->active()->count(2)->create(['benefits' => []]);
-    $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
     $pivot = ['school_id' => $course->school_id, 'course_id' => $course->id];
-    foreach ($plans as $plan) {
-        $certificate = Certificate::factory()->for($course)->create([
-            'status' => 'published', 'hours' => 40, 'model_image_path' => $path, 'requirements' => 'Concluir as aulas.',
-        ]);
-        $plan->certificates()->attach($certificate, $pivot);
-    }
+    $plans->first()->update(['certificate_hours' => 40]);
+    $plans->last()->update(['certificate_hours' => 80]);
     Content::factory()->for($course)->freeVideo()->create();
     $extra = Content::factory()->for($course)->freeVideo()->create(['access_level' => 'paid']);
     $plans->last()->contents()->attach($extra, $pivot);
@@ -126,7 +112,7 @@ test('the comparison keeps individual totals and different certificates with the
     expect($comparison->textContent)->not->toContain('Em todos os planos', '0 apostilas');
     expect($comparison->querySelectorAll('ul'))->toHaveCount(0);
     expect($comparison->querySelector('a[href="#plano-'.$plans->first()->id.'"]')->textContent)->toContain('1 aula · Certificado de 40h');
-    expect($comparison->querySelector('a[href="#plano-'.$plans->last()->id.'"]')->textContent)->toContain('2 aulas · Certificado de 40h');
+    expect($comparison->querySelector('a[href="#plano-'.$plans->last()->id.'"]')->textContent)->toContain('2 aulas · Certificado de 80h');
 });
 
 test('a lesson link takes priority over the default plan and one offer needs no comparison', function (): void {

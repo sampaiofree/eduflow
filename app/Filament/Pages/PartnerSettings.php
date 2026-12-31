@@ -182,7 +182,7 @@ class PartnerSettings extends Page
 
             return $data + [
                 'packages' => $platform->packages(),
-                'open' => $platform->registrationAvailable(),
+                'open' => $platform->publicRegistrationAvailable(),
                 'autoConfirm' => $platform->autoConfirmRegistration(),
             ];
         }

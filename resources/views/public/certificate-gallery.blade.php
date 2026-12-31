@@ -1,47 +1,54 @@
 @php
-    $images = $certificate->modelImages();
-    if ($sideBySide) {
-        $images = array_slice($images, 0, 1);
-    }
-    $hasCarousel = count($images) > 1;
-    $slides = [];
-    foreach ($images as $index => $image) {
-        $label = $image['label'] ?? null;
-        $slides[] = $certificateUrls($certificate, $index, $image) + [
-            'label' => filled($label) ? $label : 'Imagem '.($index + 1),
-            'alt' => filled($label) ? $label.' de '.$certificate->title : 'Modelo ilustrativo de '.$certificate->title,
-        ];
+    $sides = $school->certificate_template_back_path ? ['front' => 'Frente', 'back' => 'Verso'] : ['front' => 'Frente'];
+    $previews = [];
+    foreach ($certificatePlans as $plan) {
+        foreach ($sides as $side => $label) {
+            $previews[$plan->id][$side] = $asset('certificate', $plan->id, ['side' => $side]);
+        }
     }
 @endphp
-
-<figure class="min-w-0 self-start" @if($slides !== []) x-data="certificateGallery" @endif>
-    @if($slides === [])
-        <div class="rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-600">Modelo temporariamente indisponível</div>
-    @else
-        <div x-ref="slides" class="certificate-slides aspect-[1.414] items-center gap-3 snap-x snap-mandatory overflow-x-auto overscroll-x-contain scroll-smooth motion-reduce:scroll-auto" @if($hasCarousel) role="group" aria-roledescription="carrossel" aria-label="Imagens de {{ $certificate->title }}" tabindex="0" @keydown.left.prevent="step(-1)" @keydown.right.prevent="step(1)" @endif>
-            @foreach($slides as $index => $slide)
-                <div @class(['min-w-0 shrink-0 snap-start', 'w-[85%]' => $hasCarousel, 'w-full' => !$hasCarousel]) x-data="courseImage" :hidden="imageState === 'failed'">
-                    <div class="relative aspect-[1.414]">
-                        <button type="button" :disabled="imageState !== 'ready'"
-                            @click="openModel($refs.model, $refs.enlargedImage, $refs.image)"
-                            class="relative block size-full cursor-zoom-in"
-                            aria-label="Ampliar {{ $hasCarousel ? $slide['label'] : 'modelo de '.$certificate->title }}">
-                            <img src="{{ $slide['url'] }}" data-full="{{ $slide['full'] }}" alt="{{ $slide['alt'] }}" loading="{{ $prioritizeImage && $loop->first ? 'eager' : 'lazy' }}" @if($prioritizeImage && $loop->first) fetchpriority="high" @endif class="size-full object-contain drop-shadow-sm"
-                                x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()">
-                        </button>
-                        @include('public.image-loader')
-                    </div>
-                </div>
-            @endforeach
-
+<figure class="grid min-w-0 gap-3" x-data="certificateGallery({{ Illuminate\Support\Js::from($previews) }})">
+    <div class="relative grid aspect-[1.414] min-w-0 place-items-center rounded-xl bg-slate-100 p-2 sm:p-4">
+        <button type="button" class="group relative size-full cursor-zoom-in rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-ink disabled:cursor-default"
+            :disabled="imageState !== 'ready'" x-show="imageState !== 'failed'" @click="$refs.enlarged.src = $refs.image.src; $refs.model.showModal()"
+            :aria-label="side === 'front' ? 'Ampliar frente do certificado' : 'Ampliar verso do certificado'">
+            <img x-ref="image" src="{{ $previews[$certificatePlans->first()->id]['front'] }}" fetchpriority="high"
+                x-effect="display(selected, side)" x-on:load="imageLoaded()" x-on:error="imageFailed()"
+                :alt="side === 'front' ? 'Frente do certificado' : 'Verso do certificado'" alt="Modelo do certificado"
+                class="absolute inset-0 size-full object-contain drop-shadow-md">
+            <span x-cloak x-show="imageState === 'ready'" class="absolute right-1 bottom-1 grid size-10 place-items-center rounded-full bg-white/95 text-brand-ink shadow-sm group-hover:bg-white">
+                <i data-lucide="maximize" class="size-5" aria-hidden="true"></i>
+            </span>
+        </button>
+        @include('public.image-loader')
+        <div role="status" aria-atomic="true" class="contents">
+            <span x-show="imageState === 'loading'" class="sr-only">Carregando prévia do certificado…</span>
+            <span x-show="imageState === 'ready'" class="sr-only" x-text="side === 'front' ? 'Frente do certificado carregada' : 'Verso do certificado carregado'"></span>
+            <p x-show="imageState === 'failed'" x-cloak class="text-center text-sm text-slate-600">Modelo temporariamente indisponível</p>
         </div>
-        <p class="rounded-xl bg-slate-50 p-4 text-center text-sm text-slate-600">Modelo temporariamente indisponível</p>
-
-        <dialog x-ref="model" class="model-dialog" aria-label="Modelo ilustrativo de {{ $certificate->title }}" @click="if ($event.target === $el) $el.close()">
-            <div class="relative rounded-2xl bg-white p-4">
-                <button type="button" @click="$refs.model.close()" class="icon-button absolute top-3 right-3 bg-white" aria-label="Fechar modelo" autofocus><i data-lucide="x" aria-hidden="true"></i></button>
-                <img x-ref="enlargedImage" alt="" class="max-h-[80dvh] w-full object-contain">
+    </div>
+    <figcaption class="flex flex-wrap items-center justify-center gap-2 sm:justify-between">
+        @if(count($sides) > 1)
+            <div role="group" aria-label="Lado do certificado" class="inline-flex rounded-xl border border-slate-200 bg-white p-1">
+                @foreach($sides as $side => $label)
+                    <button type="button" @click="side = '{{ $side }}'" :aria-pressed="side === '{{ $side }}'"
+                        :class="side === '{{ $side }}' ? 'bg-brand/10 font-bold text-brand-ink' : 'text-slate-600 hover:bg-slate-50'"
+                        class="min-h-11 rounded-lg px-4 text-sm focus-visible:outline-2 focus-visible:outline-brand-ink">{{ $label }}</button>
+                @endforeach
             </div>
-        </dialog>
-    @endif
+        @endif
+        <span class="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+            <i data-lucide="shield-check" class="size-4 text-brand-ink" aria-hidden="true"></i>
+            Verificação por QR Code
+        </span>
+    </figcaption>
+    <dialog x-ref="model" class="model-dialog" aria-label="Prévia ampliada do certificado" @click="if ($event.target === $el) $el.close()">
+        <div class="grid gap-2 rounded-2xl bg-white p-3">
+            <div class="flex items-center justify-between gap-2">
+                <span class="text-sm font-bold" x-text="side === 'front' ? 'Frente do certificado' : 'Verso do certificado'"></span>
+                <button type="button" @click="$refs.model.close()" class="icon-button" aria-label="Fechar modelo" autofocus><i data-lucide="x" aria-hidden="true"></i></button>
+            </div>
+            <img x-ref="enlarged" alt="Modelo ampliado do certificado" class="max-h-[75dvh] w-full object-contain">
+        </div>
+    </dialog>
 </figure>

@@ -285,12 +285,13 @@ test('temporary sessions cannot bypass password creation through protected URLs'
     $lead = studentAccount($school, ['must_change_password' => true, 'temporary_password_expires_at' => now()->addDay()]);
     $this->post(route('student.login', $school->slug), ['identifier' => $lead->email, 'password' => 'OriginalSenha123']);
     $url = route($routeName, ['studentSchool' => $school->slug, 'course' => 'curso', 'tab' => 'aulas', 'content' => 1, 'page' => 1,
-        'certificate' => 1, 'issuedCertificate' => 1, 'side' => 'front']);
+        'issuedCertificate' => 1, 'side' => 'front']);
     $this->{$method}($url)->assertRedirect(route('student.change', $school->slug));
 })->with([
     ['student.study.course', 'get'],
     ['student.study.page', 'get'],
-    ['student.study.certificate-model', 'get'],
+    ['student.study.certificates.conference', 'get'],
+    ['student.study.certificates.preview', 'get'],
     ['student.study.certificates.issue', 'post'],
     ['student.certificates.show', 'get'],
     ['student.certificates.download', 'get'],

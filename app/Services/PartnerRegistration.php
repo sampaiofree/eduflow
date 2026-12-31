@@ -10,10 +10,11 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use stdClass;
 
 class PartnerRegistration
 {
-    public function __construct(private PartnerPlatform $platform, private LicensingSettings $settings) {}
+    public function __construct(private PartnerPlatform $platform, private LicensingSettings $settings, private PartnerRegistrationCodes $codes) {}
 
     /** @return array{User, School}|null */
     public function start(#[\SensitiveParameter] array $data, ?User $user = null, bool $invitation = false): ?array
@@ -36,17 +37,23 @@ class PartnerRegistration
             $this->validateInvitation($email, $school);
         }
         $autoConfirm = ! $invitation && $this->platform->autoConfirmRegistration();
-        $sender = $autoConfirm ? null : $this->confirmationSender($email);
-        $id = (string) Str::uuid();
-        $token = Str::random(64);
+        $whatsapp = ! $invitation && ! $autoConfirm ? app(CourseAccess::class)->whatsapp($data['whatsapp']) : null;
         $schoolName = $school?->name ?? $data['school_name'];
         $registration = [
-            'id' => $id, 'email' => $email, 'name' => $user?->name ?? $data['name'], 'user_id' => $user?->id,
+            'id' => (string) Str::uuid(), 'email' => $email, 'name' => $user?->name ?? $data['name'], 'user_id' => $user?->id,
             'password_hash' => ! $user && ! $invitation ? Hash::make($data['password']) : null,
             'school_name' => $schoolName, 'school_id' => $school?->id,
-            'invitation' => $invitation, 'token_hash' => hash('sha256', $token),
-            'expires_at' => now()->addMinutes(30), 'created_at' => now(), 'updated_at' => now(),
+            'invitation' => $invitation, 'whatsapp' => $whatsapp, 'created_at' => now(), 'updated_at' => now(),
         ];
+        if ($whatsapp !== null) {
+            $this->codes->start($registration);
+
+            return null;
+        }
+
+        $token = Str::random(64);
+        $registration['token_hash'] = hash('sha256', $token);
+        $registration['expires_at'] = now()->addMinutes(30);
         if ($autoConfirm) {
             return DB::transaction(function () use ($registration, $token, $user, $data): array {
                 DB::table('partner_registrations')->insert($registration);
@@ -55,10 +62,8 @@ class PartnerRegistration
             }, 3);
         }
 
+        $sender = $this->confirmationSender($email);
         DB::table('partner_registrations')->insert($registration);
-        if (! $invitation) {
-            session(['partner_request' => $id]);
-        }
         $this->sendConfirmation($sender, $token, $email, $schoolName);
 
         return null;
@@ -66,15 +71,11 @@ class PartnerRegistration
 
     public function resend(string $id): void
     {
-        $row = DB::table('partner_registrations')->find($id);
+        $row = DB::table('partner_registrations')->where('invitation', true)->find($id);
         abort_unless($row && ! $row->used_at && ! $row->revoked_at, 404);
-        if ($row->invitation) {
-            abort_unless(auth()->user()?->is_superadmin, 403);
-            app(LicensingContext::class)->creditProducer();
-            $this->validateInvitation($row->email, $row->school_id ? School::findOrFail($row->school_id) : null);
-        } else {
-            abort_unless($this->platform->open() && session('partner_request') === $id, 403);
-        }
+        abort_unless(auth()->user()?->is_superadmin, 403);
+        app(LicensingContext::class)->creditProducer();
+        $this->validateInvitation($row->email, $row->school_id ? School::findOrFail($row->school_id) : null);
         $sender = $this->confirmationSender($row->email);
         $token = Str::random(64);
         $updated = DB::table('partner_registrations')->where('id', $id)->whereNull('used_at')->whereNull('revoked_at')->update(['token_hash' => hash('sha256', $token), 'expires_at' => now()->addMinutes(30), 'updated_at' => now()]);
@@ -122,7 +123,7 @@ class PartnerRegistration
 
     public function pending(string $token): object
     {
-        return DB::table('partner_registrations')->where('token_hash', hash('sha256', $token))->whereNull('revoked_at')->whereNull('used_at')->firstOrFail();
+        return DB::table('partner_registrations')->where('invitation', true)->where('token_hash', hash('sha256', $token))->whereNull('revoked_at')->whereNull('used_at')->firstOrFail();
     }
 
     /** @return array{User, School} */
@@ -130,35 +131,117 @@ class PartnerRegistration
     {
         return DB::transaction(function () use ($token, $actor, $password): array {
             $mode = $this->platform->options(true)['mode'];
-            $row = DB::table('partner_registrations')->where('token_hash', hash('sha256', $token))->whereNull('used_at')->whereNull('revoked_at')->where('expires_at', '>', now())->lockForUpdate()->firstOrFail();
-            abort_unless($this->settings->enabled() && $this->settings->allowsBuyer($row->email) && ($row->invitation ? ($mode !== 'admin' || $row->school_id) : $mode === 'public'), 403);
-            $user = User::where('email', $row->email)->lockForUpdate()->first();
-            if ($user) {
-                abort_unless($actor?->is($user) && $user->status === 'active' && ! $user->is_superadmin && ($row->invitation || (int) $row->user_id === $user->id), 403);
-                abort_if(! $row->school_id && $user->schools()->exists(), 409);
-            } else {
-                abort_if($actor || $row->user_id, 403);
-                if ($row->invitation) {
-                    validator(['password' => $password], ['password' => ['required', Password::min(12)->letters()->numbers()]])->validate();
-                } elseif (session('partner_request') !== $row->id && ! Hash::check($password ?? '', $row->password_hash)) {
-                    throw ValidationException::withMessages(['password' => 'Confirme a senha que você criou para a escola.']);
-                }
-                $user = User::create(['email' => $row->email, 'name' => $row->name, 'password' => $row->password_hash ?? $password]);
-            }
-            $user->forceFill(['email_verified_at' => $user->email_verified_at ?? now()])->save();
-            if ($row->school_id) {
-                $school = School::whereNotNull('partner_since')->where('status', 'active')->lockForUpdate()->findOrFail($row->school_id);
-                abort_unless(app(SchoolCapabilities::class)->isLicensed($school), 403);
-            } else {
-                $school = new School(['name' => $row->school_name, 'slug' => $this->address($row->school_name)]);
-                $school->forceFill(['partner_since' => now()])->save();
-            }
-            $user->schools()->syncWithoutDetaching([$school->id]);
-            DB::table('partner_registrations')->where('id', $row->id)->update(['used_at' => now(), 'user_id' => $user->id, 'school_id' => $school->id, 'password_hash' => null, 'updated_at' => now()]);
-            $this->platform->audit($school->id, 'partner_confirmed', ['user_id' => $user->id, 'invitation' => (bool) $row->invitation]);
+            $row = DB::table('partner_registrations')->whereNull('whatsapp')->where('token_hash', hash('sha256', $token))
+                ->whereNull('used_at')->whereNull('revoked_at')->where('expires_at', '>', now())->lockForUpdate()->firstOrFail();
+            abort_unless($row->invitation || $this->platform->autoConfirmRegistration(), 404);
 
-            return [$user, $school];
+            return $this->activate($row, $mode, $actor, $password);
         }, 3);
+    }
+
+    /** @return array{User, School}|null */
+    public function verifyCode(#[\SensitiveParameter] string $code, ?User $actor): ?array
+    {
+        $result = DB::transaction(function () use ($code, $actor): array|stdClass|false {
+            $mode = $this->platform->options(true)['mode'];
+            $row = $this->codes->current(lock: true);
+            if (! $this->codes->matches($row, $code)) {
+                return false;
+            }
+            if ($row->email_verified_at !== null) {
+                return $this->activate($row, $mode, $actor, null);
+            }
+
+            $row->email_verified_at = now();
+            $row->token_hash = hash('sha256', Str::random(64));
+            DB::table('partner_registrations')->where('id', $row->id)->update([
+                'email_verified_at' => $row->email_verified_at, 'token_hash' => $row->token_hash,
+                'expires_at' => now(), 'code_attempts' => 0, 'updated_at' => now(),
+            ]);
+
+            return $row;
+        }, 3);
+
+        if ($result === false) {
+            throw ValidationException::withMessages(['code' => 'Código incorreto. Confira os seis dígitos e tente novamente.']);
+        }
+        if ($result instanceof stdClass) {
+            $this->codes->send($result, $code);
+
+            return null;
+        }
+
+        return $result;
+    }
+
+    /** @return array{User, School} */
+    private function activate(stdClass $row, string $mode, ?User $actor, #[\SensitiveParameter] ?string $password): array
+    {
+        abort_unless($this->settings->enabled() && $this->settings->allowsBuyer($row->email) && ($row->invitation ? ($mode !== 'admin' || $row->school_id) : $mode === 'public'), 403);
+        $user = User::where('email', $row->email)->lockForUpdate()->first();
+        if ($user) {
+            abort_unless($actor?->is($user) && $user->status === 'active' && ! $user->is_superadmin && ($row->invitation || (int) $row->user_id === $user->id), 403);
+            abort_if(! $row->school_id && $user->schools()->exists(), 409);
+        } else {
+            abort_if($actor || $row->user_id, 403);
+            if ($row->invitation) {
+                validator(['password' => $password], ['password' => ['required', Password::min(12)->letters()->numbers()]])->validate();
+            }
+            $user = User::create(['email' => $row->email, 'name' => $row->name, 'password' => $row->password_hash ?? $password]);
+        }
+        if ($row->whatsapp !== null) {
+            $user->forceFill(['whatsapp' => $row->whatsapp, 'whatsapp_verified_at' => now()])->save();
+        }
+        if ($row->school_id) {
+            $school = School::whereNotNull('partner_since')->where('status', 'active')->lockForUpdate()->findOrFail($row->school_id);
+            abort_unless(app(SchoolCapabilities::class)->isLicensed($school), 403);
+            $this->linkSchool($user, $school, true);
+        } else {
+            $school = $this->createSchool($user, $row->school_name, (bool) $row->invitation);
+        }
+        DB::table('partner_registrations')->where('id', $row->id)->update(['used_at' => now(), 'user_id' => $user->id, 'school_id' => $school->id, 'password_hash' => null, 'updated_at' => now()]);
+
+        return [$user, $school];
+    }
+
+    public function canRegisterFromPurchase(stdClass $order, string $email, ?User $user, bool $lock = false): bool
+    {
+        return $order->source === 'paid' && ! $order->verified_at
+            && (! $user || ($user->status === 'active' && ! $user->is_superadmin && ! $user->schools()->exists()))
+            && $this->settings->allowsBuyer($email) && $this->platform->registrationAvailable($lock)
+            && $order->producer_school_id === app(SchoolCapabilities::class)->officialSchoolId();
+    }
+
+    /** @param array{name: string, email: string} $buyer */
+    public function registerFromPurchase(stdClass $order, array $buyer, ?User $user, #[\SensitiveParameter] array $input): User
+    {
+        abort_unless($this->canRegisterFromPurchase($order, $buyer['email'], $user, lock: true), 403);
+        abort_if(isset($input['school_id']), 403);
+        $data = validator($input, [
+            'school_name' => 'required|string|max:255',
+            ...($user ? [] : ['password' => ['required', 'string', 'max:72', 'confirmed', Password::defaults()]]),
+        ], [], ['school_name' => 'nome da escola'])->validate();
+
+        $user ??= User::create(['name' => $buyer['name'], 'email' => $buyer['email'], 'password' => $data['password']]);
+        $this->createSchool($user, $data['school_name'], false);
+
+        return $user;
+    }
+
+    private function createSchool(User $user, string $name, bool $invitation): School
+    {
+        $school = new School(['name' => $name, 'slug' => $this->address($name)]);
+        $school->forceFill(['partner_since' => now()])->save();
+        $this->linkSchool($user, $school, $invitation);
+
+        return $school;
+    }
+
+    private function linkSchool(User $user, School $school, bool $invitation): void
+    {
+        $user->forceFill(['email_verified_at' => $user->email_verified_at ?? now()])->save();
+        $user->schools()->syncWithoutDetaching([$school->id]);
+        $this->platform->audit($school->id, 'partner_confirmed', ['user_id' => $user->id, 'invitation' => $invitation]);
     }
 
     public function address(string $name): string

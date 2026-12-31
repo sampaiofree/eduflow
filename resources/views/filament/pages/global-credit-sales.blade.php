@@ -65,14 +65,21 @@
                         </li>
                     @endforeach
                 </ul>
-                @if(config('eduflow.licensing.pilot_emails') !== null)
-                    <p class="attention text-sm">Somente os e-mails autorizados no piloto podem comprar.</p>
-                @endif
+                <div class="space-y-2 border-t border-(--admin-border) pt-4">
+                    <h3 class="font-semibold">Acesso à compra</h3>
+                    @if(config('eduflow.licensing.pilot_emails') !== null)
+                        <p class="attention text-sm">Somente os e-mails autorizados no piloto podem comprar. É preciso entrar antes do pagamento.</p>
+                    @elseif($publicRegistration)
+                        <p class="text-sm">Nos pacotes à venda, visitantes podem pagar direto na Kavoo. O link enviado por e-mail permite criar a primeira escola ou confirmar uma escola existente.</p>
+                    @else
+                        <p class="text-sm">O cadastro está restrito. Para permitir a compra sem login, selecione “Cadastro gratuito (conta + escola)” em <a href="{{ \App\Filament\Pages\PartnerSettings::getUrl() }}">Cadastro e boas-vindas</a>.</p>
+                    @endif
+                </div>
                 <div class="border-t border-(--admin-border) pt-4">
                     <h3 class="font-semibold">Entrega ao responsável</h3>
                     <small class="mt-2">O e-mail envia o link de ativação. O WhatsApp avisa sobre a aprovação quando há telefone válido.</small>
                     <p class="mt-3 text-sm">WhatsApp via Chait <span @class(['badge', 'success' => $chaitReady])>{{ $chaitReady ? 'Testado' : 'Opcional' }}</span></p>
-                    <small>Use <code>whatsapp</code>, <code>name</code> e <code>access_instructions</code> no evento <code>school.credits_approved</code>. O total em <code>credits</code> já inclui o bônus de <code>bonus_credits</code>.</small>
+                    <small>Use <code>whatsapp</code> como destino e <code>mensagem</code> como texto no evento <code>school.credits_approved</code>. O total em <code>credits</code> já inclui o bônus de <code>bonus_credits</code>.</small>
                     <a href="{{ $integrations }}">Configurar e testar e-mail e Chait</a>
                     @if($school->chait_enabled)
                         <small>Coloque o webhook no modo Teste do Chait. A amostra usa um número fictício.</small>

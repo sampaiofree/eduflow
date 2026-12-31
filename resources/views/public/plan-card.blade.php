@@ -2,7 +2,7 @@
     $acquired = ($memberStudy ?? false) && in_array((int) $plan->id, $memberPlanIds ?? [], true);
     $recommended = $memberStudy ? (int) $course->recommended_plan_id === (int) $plan->id : $featuredPlan?->is($plan);
     $matchLabel = match (true) {
-        $selectedCertificate && $plan->certificates->contains('id', $selectedCertificate->id) => 'Inclui o certificado selecionado',
+        $selectedCertificate?->is($plan) => 'Inclui o certificado selecionado',
         isset($selectedContent) && in_array($plan->id, $matchingPlanIds ?? [], true) => $selectedContent->type === 'video' ? 'Inclui a aula selecionada' : 'Inclui a apostila selecionada',
         default => null,
     };
@@ -17,7 +17,7 @@
                 <p class="mb-2 text-xs font-bold text-brand-ink">{{ $matchLabel }}</p>
             @endif
             <div class="flex min-w-0 items-center gap-2 sm:gap-3">
-                <div class="content-icon size-9 rounded-lg sm:size-11" aria-hidden="true"><i data-lucide="{{ $plan->certificates->isNotEmpty() ? 'award' : 'layers' }}"></i></div>
+                <div class="content-icon size-9 rounded-lg sm:size-11" aria-hidden="true"><i data-lucide="{{ $plan->certificate_hours ? 'award' : 'layers' }}"></i></div>
                 <div class="min-w-0">
                     <h2 id="plano-titulo-{{ $plan->id }}" class="text-base leading-tight font-bold sm:text-lg">{{ $plan->name }}</h2>
                     @if(filled($plan->subtitle))<p class="mt-1 text-sm leading-snug text-slate-600">{{ $plan->subtitle }}</p>@endif
@@ -48,7 +48,7 @@
             @endif
             @if($matchLabel)<p class="mb-3 rounded-lg bg-brand/5 px-3 py-2 text-sm font-bold text-brand-ink">{{ $matchLabel }}</p>@endif
             <div class="grid gap-1">
-                <h2 id="plano-titulo-{{ $plan->id }}" class="flex items-start gap-2 text-xl font-extrabold tracking-tight">@if($memberStudy ?? false)<i data-lucide="{{ $plan->certificates->isNotEmpty() ? 'award' : 'layers' }}" class="mt-0.5 size-6 shrink-0 text-brand-ink" aria-hidden="true"></i>@endif{{ $plan->name }}</h2>
+                <h2 id="plano-titulo-{{ $plan->id }}" class="flex items-start gap-2 text-xl font-extrabold tracking-tight">@if($memberStudy ?? false)<i data-lucide="{{ $plan->certificate_hours ? 'award' : 'layers' }}" class="mt-0.5 size-6 shrink-0 text-brand-ink" aria-hidden="true"></i>@endif{{ $plan->name }}</h2>
                 @if($plan->subtitle)<p class="text-sm leading-snug text-slate-600">{{ $plan->subtitle }}</p>@endif
             </div>
             @include('public.plan-price')

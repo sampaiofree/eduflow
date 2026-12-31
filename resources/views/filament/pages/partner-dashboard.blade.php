@@ -1,6 +1,12 @@
 <x-filament-panels::page>
 <div class="partner workspace">
     @if($errors->any())<p class="attention flex flex-wrap items-center justify-between gap-2" role="alert">{{ $errors->first() }}</p>@endif
+    @if($courses->isNotEmpty() && ! app(\App\Services\CertificateTemplateResolver::class)->configured($school))
+        <div class="attention flex flex-wrap items-center justify-between gap-2" role="status">
+            {{ \App\Services\CoursePublishing::TEMPLATE_WARNING }}
+            <a class="secondary" href="{{ \App\Filament\Resources\Schools\SchoolResource::getUrl('certificate-template', ['record' => $school]) }}">Configurar modelo <x-heroicon-m-arrow-right class="size-4" /></a>
+        </div>
+    @endif
     @if($pending)
         <div class="attention flex flex-wrap items-center justify-between gap-2">{{ $pending }} compra(s) aguardando acesso. <a class="secondary" href="{{ \App\Filament\Pages\PartnerPayments::getUrl() }}">Revisar compra <x-heroicon-m-arrow-right class="size-4" /></a></div>
     @endif
@@ -60,7 +66,6 @@
                     @else
                         <span class="badge">Rascunho</span>
                     @endif
-                    @if($course->review_count)<p>Revise o certificado.</p>@endif
                 </div>
                 <div class="flex flex-col gap-2 sm:col-span-2 sm:flex-row sm:justify-end xl:col-span-1">
                     @if($course->licensing_import_pending)

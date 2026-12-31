@@ -2,7 +2,6 @@
 
 namespace App\Services;
 
-use App\Models\Certificate;
 use App\Models\School;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
@@ -11,6 +10,34 @@ use Illuminate\Validation\ValidationException;
 class SchoolCertificateTemplateSettings
 {
     public function __construct(private CourseFiles $files, private CertificateTemplateResolver $resolver, private CertificateRenderer $renderer) {}
+
+    /** @param array<int|string, string> $created */
+    public function inherit(School $source, School $destination, array &$created): void
+    {
+        if ($destination->certificate_template_front_path || $destination->certificate_template_back_path || $destination->certificate_layout_map) {
+            return;
+        }
+
+        $template = $this->resolver->school($source);
+        if (! $this->resolver->ready($template)) {
+            return;
+        }
+
+        $storage = app(SchoolStorage::class);
+        $settings = $storage->requireBrand($destination->id);
+        $media = app(CertificateMedia::class);
+        foreach ($this->renderer->sides($template) as $side) {
+            $attribute = 'certificate_template_'.$side.'_path';
+            $bytes = $media->read($source, $source->$attribute, 'templates');
+            $path = $media->path($destination, 'templates');
+            $created[] = $path;
+            $media->write($settings, $path, $bytes);
+            $destination->$attribute = $path;
+        }
+        $destination->certificate_layout_map = $template->layout_map;
+        $this->renderer->validateConfiguration($destination, $this->resolver->school($destination));
+        $destination->save();
+    }
 
     /** @param array<string, mixed> $data */
     public function save(School $school, array $data, string $revision): School
@@ -23,7 +50,7 @@ class SchoolCertificateTemplateSettings
             if (! hash_equals($this->resolver->school($school)->revision(), $revision)) {
                 throw ValidationException::withMessages(['layout_map' => 'O modelo foi alterado. Reabra a configuração antes de salvar.']);
             }
-            $dependent = Certificate::where('school_id', $school->id)->where('template_mode', 'school_default')->exists();
+            $wasReady = $this->resolver->configured($school);
             $map = array_key_exists('layout_map', $data) ? $data['layout_map'] : $school->certificate_layout_map;
             foreach (['front', 'back'] as $side) {
                 $key = 'template_'.$side.'_path';
@@ -39,12 +66,13 @@ class SchoolCertificateTemplateSettings
                 }
                 $school->$attribute = $data[$key] === null ? null : $storeTemplate($school, $data[$key]);
             }
-            $this->renderer->validateMap($map, (bool) $school->certificate_template_back_path, false, true);
+            $this->renderer->validateMap($map, (bool) $school->certificate_template_back_path, false);
             $school->certificate_layout_map = $map;
             $template = $this->resolver->school($school);
             $ready = $this->resolver->ready($template);
-            if ($dependent && ! $ready) {
-                throw ValidationException::withMessages(['layout_map' => 'Há certificados usando o modelo padrão. Não é permitido excluir ou invalidar sua configuração.']);
+            if ($wasReady && ! $ready && ($school->courses()->where('status', 'published')->exists()
+                || $school->courses()->whereHas('plans.enrollments', fn ($query) => $query->where('status', 'active')->whereNotNull('enrollments.certificate_hours'))->exists())) {
+                throw ValidationException::withMessages(['layout_map' => 'Há cursos ou matrículas usando o modelo padrão. Não é permitido excluir ou invalidar sua configuração.']);
             }
             if ($ready) {
                 $this->renderer->validateConfiguration($school, $template);

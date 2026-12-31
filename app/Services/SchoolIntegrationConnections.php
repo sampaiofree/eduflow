@@ -121,7 +121,8 @@ class SchoolIntegrationConnections
 
     public function creditNotice(School $school, string $eventId, string $name, string $phone, int $credits, int $bonus = 0): array
     {
-        $message = $bonus > 0 ? 'Você receberá '.$credits.' créditos no total, incluindo '.$bonus.' de bônus. ' : '';
+        $message = $credits === 1 ? 'Você receberá 1 crédito' : 'Você receberá '.$credits.' créditos';
+        $message .= $bonus > 0 ? ' no total, incluindo '.$bonus.' de bônus. ' : '. ';
 
         return [
             'event' => 'school.credits_approved', 'event_id' => $eventId,
@@ -148,6 +149,7 @@ class SchoolIntegrationConnections
     public function sendChait(School $school, #[\SensitiveParameter] array $payload, bool $testing = false): ?array
     {
         try {
+            $payload['mensagem'] = ChaitMessage::forEvent($payload);
             $url = $school->chait_webhook_url;
             $host = $this->settings->chaitHost($url);
             if (! extension_loaded('curl')) {

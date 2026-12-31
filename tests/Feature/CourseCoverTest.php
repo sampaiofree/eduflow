@@ -80,6 +80,7 @@ test('the public and preview covers use the current title and only count visible
     $module = Module::factory()->for($course)->create(['type' => 'video']);
     Content::factory()->for($course)->freeVideo()->create(['module_id' => $module->id]);
     Content::factory()->for($course)->create(['type' => 'video']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $url = route('public.course', [$course->school->slug, $course->slug]);
 

@@ -39,6 +39,8 @@ test('Chait confirmation distinguishes flow start from contact updates and ignor
 
     expect($enrollment->refresh()->delivery['chait'])->toMatchArray(['status' => $status, 'reason' => $reason])
         ->not->toHaveKey('payload');
+    Http::assertSent(fn (Request $request): bool => str_contains($request['mensagem'], 'temporary-credential')
+        && str_contains($request['mensagem'], $request['login_url']) && str_contains($request['mensagem'], $request['course']));
     Http::assertSentCount(1);
 })->with([
     'flow started' => [['status' => 'processed', 'flow_result' => ['status' => 'started']], 'accepted', 'flow_started'],

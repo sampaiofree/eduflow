@@ -16,28 +16,31 @@
         @if(!$order)<p>Este convite expirou ou já foi utilizado.</p><form method="POST" action="{{ route('licensing.claim.resend', $token) }}">@csrf<button class="rounded-lg bg-blue-700 p-3 text-white" type="submit">Reenviar convite</button></form>
         @elseif($wrongAccount)<p>Saia da conta atual para continuar a ativação com a conta correspondente ao convite.</p><form method="POST" action="{{ route('filament.admin.auth.logout') }}">@csrf<button type="submit" class="button-primary w-full">Sair da conta atual</button></form>
         @elseif($needsLogin)<p>Entre com sua conta EduFlow para continuar a ativação.</p><a class="rounded-lg bg-blue-700 p-3 text-center text-white" href="{{ route('filament.admin.auth.login') }}">Entrar</a>
-        @elseif($globalCredits && $schools->isEmpty())
-            @if($canRegister)
-                <p>Cadastre sua escola com o mesmo e-mail da compra. Depois, abra novamente este convite para receber os créditos.</p>
-                <a href="{{ route('partner.create') }}" class="button-primary w-full">Cadastrar minha escola</a>
-            @else
-                <p>Para receber os créditos, o e-mail da compra precisa estar vinculado a uma escola parceira ativa. Peça à equipe do EduFlow que confira seu cadastro e depois reabra o convite.</p>
-            @endif
+        @elseif($globalCredits && $schools->isEmpty() && !$canRegister)
+            <p>Para receber os créditos, o e-mail da compra precisa estar vinculado a uma escola parceira ativa. Peça à equipe do EduFlow que confira seu cadastro e depois reabra o convite.</p>
         @else
             <form method="POST" action="{{ route('licensing.claim.activate', $token) }}" class="grid gap-4">@csrf
                 @if($globalCredits)
-                    <p>Ao confirmar, você adiciona <strong>{{ $globalCredits }} {{ $globalCredits === 1 ? 'crédito global' : 'créditos globais' }}</strong> ao saldo da escola escolhida.</p>
+                    <p>Ao confirmar, você adiciona <strong>{{ $globalCredits }} {{ $globalCredits === 1 ? 'crédito global' : 'créditos globais' }}</strong> ao saldo da {{ $canRegister ? 'sua nova escola' : 'escola escolhida' }}.</p>
                     @if($bonusCredits)
                         <p>Desse total, {{ $bonusCredits }} {{ $bonusCredits === 1 ? 'crédito é' : 'créditos são' }} de bônus.</p>
                     @endif
-                    @if($schools->count() === 1)
+                    @if($canRegister)
+                        <p>O e-mail da compra será usado para acessar sua escola.</p>
+                        <label class="grid gap-1">Nome da escola
+                            <input class="rounded-lg border border-slate-300 p-3" name="school_name" autocomplete="organization" value="{{ old('school_name') }}" maxlength="255" required>
+                        </label>
+                        @unless($existing)
+                            <p class="text-sm text-slate-600">Use uma senha de 12 a 72 caracteres com letras e números.</p>
+                        @endunless
+                    @elseif($schools->count() === 1)
                         <p class="rounded-lg bg-slate-50 p-3">Escola de destino<br><strong>{{ $schools->first()->name }}</strong> ({{ $schools->first()->slug }})</p>
                         <input type="hidden" name="school_id" value="{{ $schools->first()->id }}">
                     @endif
                 @endif
                 @if(!$existing)<label class="grid gap-1">Crie sua senha<input class="rounded-lg border border-slate-300 p-3" type="password" autocomplete="new-password" name="password" required></label><label class="grid gap-1">Confirme sua senha<input class="rounded-lg border border-slate-300 p-3" type="password" autocomplete="new-password" name="password_confirmation" required></label>@endif
                 @if($schools->count() > 1)<label class="grid gap-1">Em qual escola você quer usar estes créditos?<select name="school_id" class="rounded-lg border border-slate-300 p-3" required><option value="">Selecione</option>@foreach($schools as $school)<option value="{{ $school->id }}">{{ $school->name }} ({{ $school->slug }})</option>@endforeach</select></label>@endif
-                <button type="submit" class="button-primary w-full">{{ $globalCredits ? 'Confirmar e receber créditos' : 'Ativar licença' }}</button>
+                <button type="submit" class="button-primary w-full">{{ $canRegister ? 'Criar escola e receber créditos' : ($globalCredits ? 'Confirmar e receber créditos' : 'Ativar licença') }}</button>
             </form>
         @endif
     @endif

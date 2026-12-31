@@ -10,16 +10,14 @@ use Throwable;
 
 class OptimizeCourseCovers extends Command
 {
-    protected $signature = 'eduflow:optimize-covers {--certificates : Incluir imagens de certificados} {--course= : ID do curso a otimizar}';
+    protected $signature = 'eduflow:optimize-covers {--course= : ID do curso a otimizar}';
 
     protected $description = 'Gera versões WebP para capas de cursos existentes.';
 
     public function handle(CoverVariants $variants): int
     {
         $courses = Course::query();
-        if (! $this->option('certificates')) {
-            $courses->whereNotNull('cover_path');
-        }
+        $courses->whereNotNull('cover_path');
         if ($this->option('course') !== null) {
             $courseId = filter_var($this->option('course'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
             if ($courseId === false) {
@@ -34,7 +32,7 @@ class OptimizeCourseCovers extends Command
         $failed = false;
         foreach ($courses->lazyById() as $course) {
             try {
-                $optimized += $variants->optimizeExisting($course, (bool) $this->option('certificates'));
+                $optimized += $variants->optimizeExisting($course);
             } catch (Throwable) {
                 $failed = true;
                 $this->warn('Imagem indisponível para otimização no curso '.$course->id.'.');

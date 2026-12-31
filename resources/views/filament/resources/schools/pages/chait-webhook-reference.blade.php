@@ -1,26 +1,32 @@
 @php
+    $testPayload['mensagem'] = \App\Services\ChaitMessage::forEvent($testPayload);
     $fields = [
+        ['mensagem', 'string', 'Texto pronto para enviar pelo WhatsApp. Pode conter códigos ou senhas de uso pessoal.', 'Todos'],
         ['event', 'string', 'Tipo do evento; use para direcionar o fluxo no Chait.', 'Todos'],
         ['event_id', 'string', 'Identificador do evento.', 'Todos'],
-        ['whatsapp', 'string', 'WhatsApp normalizado do aluno; no teste, o valor é fictício.', 'Todos'],
+        ['whatsapp', 'string', 'WhatsApp normalizado do destinatário. No teste, o valor é fictício.', 'Todos'],
         ['lead_id', 'number', 'Identificador do lead.', 'Inscrição gratuita'],
         ['course_url', 'string', 'Link público do curso no qual o lead se inscreveu.', 'Inscrição gratuita'],
         ['courses', 'array', 'Lista de cursos em compras agrupadas, com enrollment_id, course e plan em cada item.', 'Matrículas agrupadas'],
-        ['code', 'string', 'Código de recuperação de senha. Preserve os zeros à esquerda.', 'Recuperação'],
-        ['expires_in_minutes', 'number', 'Validade do código de recuperação, em minutos: 10.', 'Recuperação'],
-        ['school', 'string', 'Nome da escola.', 'Inscrição gratuita e matrículas'],
+        ['code', 'string', 'Código de seis dígitos. Preserve os zeros à esquerda.', 'Recuperação e cadastro de escola'],
+        ['expires_in_minutes', 'number', 'Validade em minutos.', 'Recuperação, cadastro e créditos'],
+        ['school', 'string', 'Nome da escola.', 'Inscrição gratuita, matrículas e créditos'],
+        ['credits', 'number', 'Total de créditos, incluindo bônus.', 'Créditos aprovados'],
+        ['bonus_credits', 'number', 'Quantidade de créditos de bônus.', 'Créditos aprovados'],
         ['student_id', 'number', 'Identificador do aluno.', 'As duas matrículas'],
-        ['name', 'string', 'Nome do aluno.', 'Inscrição gratuita e matrículas'],
+        ['name', 'string', 'Nome do destinatário.', 'Inscrição gratuita, matrículas e créditos'],
         ['email', 'string ou null', 'E-mail do aluno; pode ser null quando não informado.', 'As duas matrículas'],
         ['course', 'string', 'Nome do curso.', 'Inscrição gratuita e matrículas'],
         ['plan', 'string', 'Nome do plano.', 'As duas matrículas'],
         ['login_url', 'string', 'Link de acesso ao portal do aluno.', 'As duas matrículas'],
         ['temporary_password', 'string', 'Senha temporária de seis dígitos, válida por 24 horas. Preserve os zeros à esquerda.', 'Novo acesso ou reenvio com geração de senha'],
         ['recovery_url', 'string', 'Link para recuperar o acesso e definir uma senha pessoal.', 'Envio sem geração de senha'],
-        ['access_instructions', 'string', 'Orientação para usar a senha atual ou recuperar o acesso.', 'Envio sem geração de senha'],
+        ['access_instructions', 'string', 'Orientação de acesso ou ativação dos créditos.', 'Nova matrícula e créditos'],
     ];
     $base = array_intersect_key($testPayload, array_flip(['event', 'event_id', 'school', 'student_id', 'name', 'email', 'whatsapp', 'course', 'plan', 'login_url']));
     $events = [
+        ['Cadastro de escola', 'school.registration_code', 'Após confirmar o e-mail, o responsável recebe o código de confirmação do WhatsApp.', array_replace(array_intersect_key($testPayload, array_flip(['event', 'event_id', 'whatsapp', 'code', 'expires_in_minutes'])), ['event' => 'school.registration_code'])],
+        ['Créditos aprovados', 'school.credits_approved', 'Pagamento aprovado pela escola oficial. O total de créditos inclui o bônus.', $creditPayload],
         ['Inscrição gratuita', 'lead.registered', 'Lead realizou uma inscrição gratuita. Enviado somente após o formulário válido, uma vez por lead e curso.', array_replace(array_intersect_key($testPayload, array_flip(['event', 'event_id', 'lead_id', 'school', 'name', 'whatsapp', 'course', 'course_url'])), ['event' => 'lead.registered'])],
         ['Novo acesso', 'student.enrolled', 'Novo acesso ou reenvio com geração de senha temporária. Exige criação de senha pessoal no próximo acesso.', array_replace($base, ['event' => 'student.enrolled', 'temporary_password' => $testPayload['temporary_password']])],
         ['Nova matrícula', 'student.enrollment_added', 'Nova matrícula de aluno existente ou reenvio sem alteração da senha atual.', array_replace($base, ['event' => 'student.enrollment_added', 'recovery_url' => $testPayload['recovery_url'], 'access_instructions' => $testPayload['access_instructions']])],
@@ -35,16 +41,17 @@
             <li>Cole a URL do Chait no EduFlow e clique em <strong>Salvar webhook</strong>. O teste usa a URL salva.</li>
             <li>Coloque o webhook em modo <strong>Teste</strong> no Chait.</li>
             <li>Clique em <strong>Testar webhook</strong> no EduFlow.</li>
-            <li>Use a captura no Chait para mapear os 18 campos e configure condições pelo campo <code>event</code> para direcionar cada fluxo.</li>
+            <li>Crie um único fluxo no Chait. Mapeie <code>whatsapp</code> como destinatário e <code>mensagem</code> como texto da mensagem.</li>
         </ol>
-        <p>O teste reúne todos os campos em um único envio com dados fictícios. Mesmo usando <code>event: student.password_reset</code>, esse exemplo completo serve somente para mapeamento e não representa um evento real de recuperação. Nenhuma matrícula ou credencial de acesso é criada.</p>
+        <p>O teste usa dados fictícios. Os campos adicionais de créditos estão no teste da página de venda de créditos. Mesmo usando <code>event: student.password_reset</code>, esse exemplo completo serve somente para mapeamento e não representa um evento real de recuperação. Nenhuma matrícula ou credencial de acesso é criada.</p>
         <p>O teste pode ser enviado com a integração desativada. Há um limite de três testes por minuto por escola. O EduFlow confirma o teste quando o Chait responde com HTTP 200 e <code>status: received</code>.</p>
     </section>
 
     <section class="space-y-3" aria-labelledby="chait-events-heading">
         <h3 id="chait-events-heading" class="font-semibold text-gray-950 dark:text-white">Eventos reais</h3>
-        <p>Utilize o campo <code>event</code> para direcionar suas automações no Chait.</p>
+        <p>Todos os eventos já incluem o texto pronto. Use <code>event</code> apenas se quiser separar os fluxos.</p>
         @foreach ($events as [$title, $event, $description, $payload])
+            @php($payload['mensagem'] = \App\Services\ChaitMessage::forEvent($payload))
             <section class="min-w-0 space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
                 <h4 class="font-semibold text-gray-950 dark:text-white">{{ $title }}</h4>
                 <p>{{ count($payload) }} campos básicos</p>
@@ -66,11 +73,11 @@
                 </details>
             </section>
         @endforeach
-        <p>Campos exclusivos de outros eventos estarão ausentes nos envios reais. Configure cada mensagem usando apenas os campos do evento correspondente.</p>
+        <p>Campos exclusivos de outros eventos estarão ausentes nos envios reais.</p>
     </section>
 
     <section class="min-w-0 space-y-3" aria-labelledby="chait-fields-heading">
-        <h3 id="chait-fields-heading" class="font-semibold text-gray-950 dark:text-white">Legenda dos 18 campos</h3>
+        <h3 id="chait-fields-heading" class="font-semibold text-gray-950 dark:text-white">Legenda dos campos</h3>
         <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700" role="region" aria-labelledby="chait-fields-heading" tabindex="0">
             <table class="w-full min-w-2xl text-start text-sm">
                 <thead class="bg-gray-50 text-gray-950 dark:bg-gray-800 dark:text-white">

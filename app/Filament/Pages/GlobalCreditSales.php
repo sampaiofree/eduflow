@@ -7,6 +7,7 @@ use App\Services\GlobalCreditPlans;
 use App\Services\LicensingOfferWriter;
 use App\Services\LicensingSettings;
 use App\Services\PartnerCatalog;
+use App\Services\PartnerPlatform;
 use App\Services\SchoolContext;
 use App\Services\SchoolIntegrationConnections;
 use Filament\Notifications\Notification;
@@ -159,6 +160,7 @@ class GlobalCreditSales extends Page
 
         return compact('school', 'checks', 'count', 'packages') + [
             'drafts' => $plans->drafts(),
+            'publicRegistration' => app(PartnerPlatform::class)->open(),
             'mappings' => $writer->globalMappings($school, $packages->modelKeys()),
             'chaitReady' => $school->chait_enabled && $school->chait_verified_at,
             'integrations' => SchoolResource::getUrl('integrations', ['record' => $school]),

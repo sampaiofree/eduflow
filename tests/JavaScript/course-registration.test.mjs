@@ -11,11 +11,11 @@ test('registration opens the selected lesson or booklet and otherwise starts wit
         { href: '/apostilas/4', label: 'Abrir apostila' });
 });
 
-test('certificate registration preserves the selected certificate even without free materials', () => {
+test('certificate registration preserves the selected plan even without free materials', () => {
     const result = { start_url: null, unlocked: { video: 0, pdf: 0 } };
     assert.equal(registrationDestination(result), null);
-    assert.deepEqual(registrationDestination(result, { certificatePlans: '/planos?certificado=3' }),
-        { href: '/planos?certificado=3', label: 'Ver planos com este certificado' });
+    assert.deepEqual(registrationDestination(result, { certificatePlans: '/planos?certificado=3#plano-3' }),
+        { href: '/planos?certificado=3#plano-3', label: 'Ver plano selecionado' });
 });
 
 function phoneField() {

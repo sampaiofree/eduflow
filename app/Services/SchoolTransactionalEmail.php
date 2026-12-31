@@ -48,6 +48,19 @@ class SchoolTransactionalEmail
         ], student: true);
     }
 
+    public function partnerRegistration(SchoolIntegrationConnections $connections, School $school, string $recipient, #[SensitiveParameter] string $code): void
+    {
+        $this->send($connections, $school, $recipient, [
+            'subject' => 'Confirme seu e-mail no EduFlow',
+            'preheader' => 'Use o código para continuar o cadastro da escola.',
+            'title' => 'Confirme seu e-mail',
+            'intro' => 'Digite o código abaixo na tela de cadastro da escola. Depois, você receberá outro código pelo WhatsApp.',
+            'code' => $code,
+            'warning' => 'O código vale por 10 minutos. Não compartilhe este código.',
+            'note' => 'Se você não iniciou o cadastro, ignore esta mensagem.',
+        ]);
+    }
+
     public function recovery(SchoolIntegrationConnections $connections, School $school, string $recipient, #[SensitiveParameter] string $code): void
     {
         $this->send($connections, $school, $recipient, [
@@ -82,7 +95,7 @@ class SchoolTransactionalEmail
                 'subject' => 'Ative seus créditos globais — '.$school->name,
                 'preheader' => 'Pagamento aprovado. Confirme a escola que receberá o saldo.',
                 'title' => 'Pagamento aprovado',
-                'intro' => "Sua compra de {$quantity} foi aprovada. Entre com o e-mail da compra e confirme a escola parceira que receberá o saldo.",
+                'intro' => "Sua compra de {$quantity} foi aprovada. Abra o link para confirmar a escola que receberá o saldo. Se já tiver conta, entre com o e-mail da compra. Se o cadastro estiver aberto, você também poderá criar sua primeira escola.",
                 'action' => 'ATIVAR CRÉDITOS', 'url' => $url,
                 'warning' => 'Este link vale por 30 minutos. Se expirar, abra o link para solicitar outro.',
                 'note' => 'Depois da confirmação, consulte o saldo e o extrato em Financeiro → Créditos.',

@@ -350,7 +350,9 @@ test('writes, authorized page reads and pruning are scoped to the current bucket
     $second = Course::factory()->create();
     $firstPdf = Content::factory()->for($first)->freeVisual()->create();
     $secondPdf = Content::factory()->for($second)->freeVisual()->create();
+    configureSchoolCertificate($first->school);
     app(CoursePublishing::class)->publish($first);
+    configureSchoolCertificate($second->school);
     app(CoursePublishing::class)->publish($second);
     $firstDisk = schoolMediaDisk($first);
     $secondDisk = schoolMediaDisk($second);
@@ -382,6 +384,7 @@ test('an R2 outage leaves the public offer available and returns a sanitized med
     [$course] = managedCourse();
     $pdf = Content::factory()->for($course)->freeVisual()->create();
     $plan = Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $failing = Mockery::mock(schoolMediaDisk($course));
     $page = $pdf->pages()->sole();

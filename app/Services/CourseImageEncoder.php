@@ -10,11 +10,11 @@ class CourseImageEncoder
     public const int INTERMEDIATE_COVER_SIZE = 720;
 
     /** @return array<int, string> WebP bytes keyed by actual display width. */
-    public function encode(string $bytes, bool $certificate, bool $intermediateCoverOnly = false): array
+    public function encode(string $bytes, bool $intermediateCoverOnly = false): array
     {
         [$image] = $this->decode($bytes, 12_000_000);
-        $sizes = $certificate ? [480 => 78, 1600 => 82] : [480 => 78, 960 => 82];
-        if (! $certificate && max(imagesx($image), imagesy($image)) > self::INTERMEDIATE_COVER_SIZE) {
+        $sizes = [480 => 78, 960 => 82];
+        if (max(imagesx($image), imagesy($image)) > self::INTERMEDIATE_COVER_SIZE) {
             $sizes = [480 => 78, self::INTERMEDIATE_COVER_SIZE => 80, 960 => 82];
         }
         if ($intermediateCoverOnly) {

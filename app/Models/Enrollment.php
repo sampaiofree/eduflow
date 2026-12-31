@@ -19,15 +19,22 @@ class Enrollment extends Model
 
     protected function casts(): array
     {
-        return ['revoked_at' => 'immutable_datetime', 'cancelled_at' => 'immutable_datetime', 'delivery' => 'array'];
+        return ['certificate_hours' => 'integer', 'revoked_at' => 'immutable_datetime', 'cancelled_at' => 'immutable_datetime', 'delivery' => 'array'];
     }
 
     protected static function booted(): void
     {
+        static::creating(function (Enrollment $enrollment): void {
+            $enrollment->certificate_hours = $enrollment->plan()->where('school_id', $enrollment->school_id)
+                ->where('course_id', $enrollment->course_id)->value('certificate_hours');
+        });
         static::created(function (Enrollment $enrollment): void {
             DB::table('courses')->where('id', $enrollment->course_id)->where('school_id', $enrollment->school_id)->whereNull('first_enrolled_at')->update(['first_enrolled_at' => $enrollment->created_at]);
         });
         static::saving(function (Enrollment $enrollment): void {
+            if ($enrollment->exists && $enrollment->isDirty('certificate_hours')) {
+                throw ValidationException::withMessages(['certificate_hours' => 'A carga horária contratada é definitiva.']);
+            }
             if ($enrollment->exists && $enrollment->getOriginal('status') === 'cancelled' && $enrollment->isDirty('status')) {
                 throw ValidationException::withMessages(['enrollment' => 'Uma matrícula cancelada é definitiva.']);
             }

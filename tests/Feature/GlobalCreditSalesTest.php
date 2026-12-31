@@ -260,7 +260,7 @@ test('a package created in the admin delivers a single activation by official em
     Http::assertSentCount(1);
     Http::assertSent(fn (Request $request): bool => $request->url() === $school->chait_webhook_url
         && $request['event'] === 'school.credits_approved' && $request['whatsapp'] === '5527999999011'
-        && $request['credits'] === $total && $request['bonus_credits'] === $bonus && ! str_contains($request->body(), $token)
+        && $request['mensagem'] === $request['access_instructions'] && $request['credits'] === $total && $request['bonus_credits'] === $bonus && ! str_contains($request->body(), $token)
         && str_contains($request['access_instructions'], 'de bônus') === ($bonus > 0));
     $this->assertDatabaseCount('school_credit_lots', 0);
     $this->actingAs($buyer)->get(route('licensing.claim.show', $token))->assertOk()->assertSeeText($total.' créditos globais');
@@ -325,22 +325,34 @@ test('the financial test mode checks signatures and global plan prices without p
 });
 
 test('registration from the public sales page returns the verified owner to the packages', function (): void {
-    globalSalesCatalog();
+    [$official] = globalSalesCatalog();
     Livewire::test(PartnerSettings::class)->set('options.mode', 'public')->call('configure')->assertHasNoErrors();
     auth()->logout();
-    $this->mock(SchoolIntegrationConnections::class)->shouldReceive('sendEmail')->once()
-        ->withArgs(function (School $sender, string $recipient, string $subject, string $body) use (&$token): bool {
-            preg_match('~/confirmar/([a-zA-Z0-9]+)~', $body, $matches);
-            $token = $matches[1];
+    Http::preventStrayRequests();
+    Http::fake([$official->chait_webhook_url => Http::response(['status' => 'processed', 'flow_result' => ['status' => 'started']])]);
+    $connections = Mockery::mock(SchoolIntegrationConnections::class, [app(SchoolIntegrationSettings::class)])->makePartial()->shouldAllowMockingProtectedMethods();
+    $connections->shouldReceive('resolveAddresses')->once()->with('chait.example.test')->andReturn(['8.8.8.8']);
+    $connections->shouldReceive('sendEmail')->once()
+        ->withArgs(function (School $sender, string $recipient, string $subject, string $body) use (&$emailCode): bool {
+            preg_match('/Seu código: ([0-9]{6})/', $body, $matches);
+            $emailCode = $matches[1];
 
             return $recipient === 'owner@example.test';
         });
+    app()->instance(SchoolIntegrationConnections::class, $connections);
     $start = route('partner.create', ['origem' => 'creditos']);
     $this->get(route('global-credits.show'))->assertOk()->assertSee($start);
     $this->get($start)->assertOk();
-    $this->post(route('partner.store'), ['name' => 'Lia', 'school_name' => 'Escola Horizonte', 'email' => 'owner@example.test', 'password' => 'MinhaEscola123'])
+    $this->post(route('partner.store'), ['name' => 'Lia', 'school_name' => 'Escola Horizonte', 'email' => 'owner@example.test', 'password' => 'MinhaEscola123', 'whatsapp' => '11999991234'])
         ->assertRedirectToRoute('partner.check');
-    $this->post(route('partner.activate', $token))->assertRedirect(route('global-credits.show').'#planos');
+    Http::assertNothingSent();
+    $this->post(route('partner.verify'), ['code' => $emailCode])->assertRedirectToRoute('partner.check');
+    Http::assertSentCount(1);
+    $payload = Http::recorded()->sole()[0]->data();
+    expect($payload)->toMatchArray(['event' => 'school.registration_code', 'whatsapp' => '5511999991234']);
+    expect($payload['mensagem'])->toContain($payload['code'], 'WhatsApp', '10 minutos');
+    expect($payload['code'])->not->toBe($emailCode);
+    $this->post(route('partner.verify'), ['code' => $payload['code']])->assertRedirect(route('global-credits.show').'#planos');
     expect(auth()->user()->email_verified_at)->not->toBeNull();
     $this->assertDatabaseCount('school_credit_lots', 0);
 });

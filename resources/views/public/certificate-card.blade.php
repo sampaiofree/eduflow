@@ -1,50 +1,50 @@
-@php($sideBySide = false)
-<article class="min-w-0 {{ $memberStudy ? 'student-panel' : '' }}" data-certificate-layout="unico">
-    <header class="mb-4 flex items-start gap-3">
-        @unless($sideBySide)
-            <div class="content-icon" aria-hidden="true"><i data-lucide="award"></i></div>
-        @endunless
-        <div class="min-w-0">
-            <h2 class="text-lg leading-tight font-bold">{{ $certificate->title }}</h2>
-            <p class="mt-2 text-sm font-semibold text-brand-ink {{ $sideBySide ? 'inline-block rounded-md bg-brand/10 px-2 py-1' : '' }}">{{ $certificate->hours }} horas</p>
-        </div>
-    </header>
-
-    <div @class(['grid gap-4', 'sm:grid-cols-2 sm:gap-6' => $sideBySide])>
-        @if(! $memberStudy || $certificate->status === 'published')
-            @include('public.certificate-gallery', ['certificate' => $certificate, 'sideBySide' => $sideBySide, 'prioritizeImage' => $prioritizeImage])
-        @endif
-
-        @if(filled($certificate->description))
-            <p class="min-w-0 text-sm leading-relaxed whitespace-pre-line text-slate-600">{{ $certificate->description }}</p>
-        @endif
-    </div>
-
-    @if(filled($certificate->requirements))
-        <p class="mt-3 text-sm leading-relaxed whitespace-pre-line text-slate-600">{{ $certificate->requirements }}</p>
-    @endif
-
-    @php($certificatePlanUrl = ($presentation ?? false) ? $url('apresentacao', null, ['certificado' => $certificate->id]).'#planos' : $url('planos', null, ['certificado' => $certificate->id]))
-    @php($certificateClass = 'button-primary mt-5 w-full'.($sideBySide ? '' : ' min-h-14 rounded-xl text-base'))
-    @if($memberStudy)
-        @if(isset($issuedCertificateIds[$certificate->id]))
-            @if(in_array($certificate->id, $disabledCertificateIds, true))
-                <p class="mt-5 text-sm text-slate-600">Certificado desativado. As imagens e os downloads estão indisponíveis.</p>
+<div class="grid gap-4" data-certificate-layout="unico">
+    @forelse($issuedCertificates as $issued)
+        <article class="student-panel grid min-w-0 gap-4">
+            <header class="flex items-start gap-3">
+                <div class="content-icon" aria-hidden="true"><i data-lucide="award"></i></div>
+                <div class="min-w-0">
+                    <h2 class="text-lg leading-tight font-bold wrap-anywhere">{{ $issued->certificate_title_snapshot ?? $issued->course_title_snapshot }}</h2>
+                    <p class="mt-1 text-sm text-slate-600">
+                        @if($issued->hours_snapshot){{ $issued->hours_snapshot }} {{ $issued->hours_snapshot === 1 ? 'hora' : 'horas' }} · @endif
+                        Emitido @if($issued->issued_at)em {{ $issued->issued_at->timezone(config('app.timezone'))->format('d/m/Y') }}@endif
+                    </p>
+                </div>
+            </header>
+            @if($issued->status === 'disabled')
+                <p class="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">Certificado desativado. As imagens e os downloads estão indisponíveis. Fale com a escola para saber mais.</p>
+            @elseif($certificateEnrollment && $issued->hours_snapshot && $certificateEnrollment->certificate_hours > $issued->hours_snapshot)
+                <p class="text-sm leading-relaxed text-slate-700">Você já emitiu o certificado deste curso. Uma nova matrícula não altera a carga horária do documento emitido.</p>
             @endif
-            <a href="{{ route('student.certificates.show', ['studentSchool' => $school->slug, 'issuedCertificate' => $issuedCertificateIds[$certificate->id]]) }}" class="{{ $certificateClass }}">Visualizar certificado</a>
-        @elseif(in_array($certificate->id, $acquiredCertificateIds, true))
-            @if($canIssueCertificate($certificate))
-                <a href="{{ route('student.study.certificates.conference', ['studentSchool' => $school->slug, 'course' => $course->slug, 'certificate' => $certificate->id]) }}" class="{{ $certificateClass }}">Gerar certificado</a>
+            <a href="{{ route('student.certificates.show', ['studentSchool' => $school->slug, 'issuedCertificate' => $issued->id]) }}" class="button-primary w-full sm:w-fit">
+                {{ $issued->status === 'disabled' ? 'Consultar detalhes' : 'Visualizar certificado' }}
+            </a>
+        </article>
+    @empty
+        <article class="student-panel grid min-w-0 gap-4">
+            <header class="flex items-start gap-3">
+                <div class="content-icon" aria-hidden="true"><i data-lucide="award"></i></div>
+                <div class="min-w-0">
+                    <h2 class="font-bold wrap-anywhere">{{ $course->effectiveCertificateTitle() }}</h2>
+                    @if($certificateEnrollment)
+                        <p class="mt-1 text-2xl font-extrabold tracking-tight text-brand-ink">{{ $certificateEnrollment->certificate_hours }} {{ $certificateEnrollment->certificate_hours === 1 ? 'hora' : 'horas' }}</p>
+                    @endif
+                </div>
+            </header>
+            @if($certificateEnrollment)
+                @if($canIssueCertificate)
+                    <p class="text-sm leading-relaxed text-slate-700">Você pode emitir um único certificado para este curso. Usamos a maior carga horária entre suas matrículas ativas.</p>
+                    <p class="rounded-xl bg-brand/5 p-3 text-sm leading-relaxed text-brand-ink">Na próxima tela, confira seu nome, as datas e a prévia antes de confirmar a emissão.</p>
+                    <a href="{{ route('student.study.certificates.conference', ['studentSchool' => $school->slug, 'course' => $course->slug]) }}" class="button-primary w-full sm:w-fit">Gerar certificado <i data-lucide="arrow-right" class="size-4" aria-hidden="true"></i></a>
+                @else
+                    <p class="rounded-xl bg-amber-50 p-3 text-sm text-amber-950">Emissão temporariamente indisponível. Entre em contato com a escola para solicitar ajuda.</p>
+                @endif
+            @elseif($plans->whereNotIn('id', $memberPlanIds)->whereIn('id', $certificatePlans->pluck('id'))->isNotEmpty())
+                <p class="text-sm text-slate-700">Disponível em outro plano. Sua matrícula atual não inclui certificado.</p>
+                <a href="{{ $url('planos') }}" class="button-primary w-full sm:w-fit">Ver planos</a>
             @else
-                <p class="mt-5 text-sm text-slate-600">Emissão temporariamente indisponível.</p>
+                <p class="text-sm text-slate-700">Sua matrícula atual não inclui certificado.</p>
             @endif
-        @elseif($plans->contains(fn ($plan) => $plan->status === 'active' && ($plan->checkout_mode === 'manual' || filled($plan->checkout_url)) && $plan->certificates->contains('id', $certificate->id)))
-            <p class="mt-5 text-sm text-slate-600">Disponível em outro plano.</p>
-            <a href="{{ $certificatePlanUrl }}" class="{{ $certificateClass }}">Ver planos</a>
-        @endif
-    @elseif($offers && (!($presentation ?? false) || $plans->isNotEmpty()))
-        <a href="{{ $certificatePlanUrl }}" class="{{ $certificateClass }}" data-event="certificate_click" data-subject="{{ $certificate->id }}">{{ $course->conversionText('certificate') }} <i data-lucide="arrow-right" class="size-4 shrink-0" aria-hidden="true"></i></a>
-    @elseif(!($presentation ?? false))
-        <button type="button" class="{{ $certificateClass }}" data-register data-event="certificate_click" data-subject="{{ $certificate->id }}">{{ $course->conversionText('certificate') }} <i data-lucide="arrow-right" class="size-4 shrink-0" aria-hidden="true"></i></button>
-    @endif
-</article>
+        </article>
+    @endforelse
+</div>

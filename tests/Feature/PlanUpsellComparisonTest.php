@@ -1,10 +1,7 @@
 <?php
 
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Plan;
-use App\Services\CourseFiles;
-use Illuminate\Http\UploadedFile;
 
 test('upsell exposes published comparison data for both plans', function (): void {
     fakeSchoolStorage();
@@ -21,20 +18,12 @@ test('upsell exposes published comparison data for both plans', function (): voi
         $target->contents()->attach($content, ['school_id' => $course->school_id, 'course_id' => $course->id]);
     }
     Content::factory()->freeVideo()->create();
-    $image = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
-    $certificates = Certificate::factory()->for($course)->state(['model_image_path' => $image, 'requirements' => 'Concluir o curso.'])->createMany([
-        ['title' => 'Formação', 'hours' => 40, 'status' => 'published', 'sort_order' => 1],
-        ['title' => 'Especialização', 'hours' => 80, 'status' => 'published', 'sort_order' => 2],
-        ['title' => 'Rascunho', 'hours' => 20, 'status' => 'draft'],
-    ]);
-    foreach ($certificates as $certificate) {
-        $target->certificates()->attach($certificate, ['school_id' => $course->school_id, 'course_id' => $course->id]);
-    }
+    $target->update(['certificate_hours' => 80]);
 
     $this->getJson(route('public.upsell', ['school' => $course->school->slug, 'course' => $course->slug, 'plan' => $source->id]))
         ->assertOk()
-        ->assertJsonPath('offer.source_comparison', ['totals' => ['video' => 2, 'pdf' => 0], 'benefits' => ['Acesso básico'], 'certificates' => []])
-        ->assertJsonPath('offer.target_comparison', ['totals' => ['video' => 3, 'pdf' => 1], 'benefits' => ['Material adicional'], 'certificates' => [['title' => 'Formação', 'hours' => 40], ['title' => 'Especialização', 'hours' => 80]]])
+        ->assertJsonPath('offer.source_comparison', ['totals' => ['video' => 2, 'pdf' => 0], 'benefits' => ['Acesso básico'], 'certificate_hours' => null])
+        ->assertJsonPath('offer.target_comparison', ['totals' => ['video' => 3, 'pdf' => 1], 'benefits' => ['Material adicional'], 'certificate_hours' => 80])
         ->assertJsonMissingPath('offer.source_checkout')
         ->assertJsonMissingPath('offer.target_checkout');
 });

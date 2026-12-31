@@ -2,19 +2,14 @@
 
 use App\Filament\Resources\Courses\Pages\CreateCourse;
 use App\Filament\Resources\Courses\Pages\EditCourse;
-use App\Filament\Resources\Courses\RelationManagers\CertificatesRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
-use App\Models\Certificate;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
-use App\Services\CourseFiles;
 use App\Services\CoursePublishing;
-use App\Services\CourseRecordWriter;
-use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 
-test('the empty tabs of a new course offer prefilled page introductions', function (): void {
+test('a new course uses the default certificate introduction and editable plan introduction', function (): void {
     $school = School::factory()->create(['name' => 'CR Cursos']);
     $admin = User::factory()->create();
     $admin->schools()->attach($school);
@@ -35,79 +30,66 @@ test('the empty tabs of a new course offer prefilled page introductions', functi
             'title' => 'Escolha o plano para você',
             'description' => 'A compra e o acesso ao conteúdo pago acontecem na plataforma externa indicada pela CR Cursos.',
         ]);
-    Livewire::test(CertificatesRelationManager::class, $parameters)
-        ->assertSee('Editar texto da página')
-        ->mountTableAction('editPageIntroduction')
-        ->assertSchemaStateSet([
-            'title' => 'Escolha o seu certificado',
-            'description' => 'Conheça as certificações incluídas nos planos.',
-        ]);
+    expect($course->certificatePageIntroduction())->toBe([
+        'title' => 'Conheça seu certificado',
+        'description' => 'Confira a carga horária e o modelo de conclusão do curso.',
+    ]);
 });
 
-test('the saved page introduction appears in public and preview layouts and its description can be hidden', function (
-    string $tab,
-    string $manager,
-    string $columnPrefix,
-    string $layoutAttribute,
-    string $publicLayout,
-    string $previewLayout,
-    string $defaultTitle,
-    string $defaultDescription,
-): void {
+test('the saved plans introduction appears in public and preview layouts and its description can be hidden', function (string $layout): void {
     fakeSchoolStorage();
     [$course] = managedCourse();
     $course->school->update(['plan_purchase_notice' => 'Aviso de compra da escola.']);
-    $course->update([$layoutAttribute => $publicLayout]);
-    $plan = Plan::factory()->for($course)->active()->create();
-    if ($tab === 'certificados') {
-        $path = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
-        app(CourseRecordWriter::class)->save($course, Certificate::class, [
-            'title' => 'Formação', 'hours' => 40, 'model_image_path' => $path, 'requirements' => 'Concluir o curso.',
-            'status' => 'published', 'plan_ids' => [$plan->id],
-        ]);
-    }
+    $course->update(['plans_layout' => $layout]);
+    Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     setAdminPanel();
     $parameters = ['ownerRecord' => $course, 'pageClass' => EditCourse::class];
-    $public = route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => $tab]);
-    $preview = route('preview.course', ['course' => $course, 'tab' => $tab, $tab => $previewLayout]);
+    $public = route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos']);
+    $preview = route('preview.course', ['course' => $course, 'tab' => 'planos']);
     $title = 'Ofertas <da formação>';
     $description = 'Confira as opções <deste curso>.';
 
-    $this->get($public)->assertOk()->assertSeeText([$defaultTitle, $defaultDescription]);
+    $this->get($public)->assertOk()->assertSeeText(['Escolha o plano para você', 'Aviso de compra da escola.']);
 
-    Livewire::test($manager, $parameters)
+    Livewire::test(PlansRelationManager::class, $parameters)
         ->callTableAction('editPageIntroduction', data: ['title' => $title, 'description' => $description])
         ->assertHasNoTableActionErrors();
 
-    $this->assertDatabaseHas('courses', ['id' => $course->id, $columnPrefix.'_title' => $title, $columnPrefix.'_description' => $description]);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'plan_page_title' => $title, 'plan_page_description' => $description]);
     foreach ([$public, $preview] as $url) {
         $this->get($url)->assertOk()->assertSee([$title, $description])
             ->assertDontSee([$title, $description], false)
-            ->assertDontSeeText([$defaultTitle, $defaultDescription]);
+            ->assertDontSeeText(['Escolha o plano para você', 'Aviso de compra da escola.']);
     }
 
-    Livewire::test($manager, $parameters)
+    Livewire::test(PlansRelationManager::class, $parameters)
         ->mountTableAction('editPageIntroduction')
         ->assertSchemaStateSet(['title' => $title, 'description' => $description])
         ->setTableActionData(['description' => '   '])
         ->callMountedTableAction()
         ->assertHasNoTableActionErrors();
 
-    $this->assertDatabaseHas('courses', ['id' => $course->id, $columnPrefix.'_title' => $title, $columnPrefix.'_description' => '']);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'plan_page_title' => $title, 'plan_page_description' => '']);
     foreach ([$public, $preview] as $url) {
-        $this->get($url)->assertOk()->assertSee($title)->assertDontSee([$description, $defaultDescription]);
+        $this->get($url)->assertOk()->assertSee($title)->assertDontSee([$description, 'Aviso de compra da escola.']);
     }
-})->with([
-    'full plans and compact preview' => [
-        'planos', PlansRelationManager::class, 'plan_page', 'default_plan_variant', 'completos', 'compactos',
-        'Escolha o plano para você', 'Aviso de compra da escola.',
-    ],
-    'side-by-side certificates and grid preview' => [
-        'certificados', CertificatesRelationManager::class, 'certificate_page', 'default_plan_variant', 'completos', 'compactos',
-        'Escolha o seu certificado', 'Conheça as certificações incluídas nos planos.',
-    ],
-]);
+})->with(['vertical', 'carousel']);
+
+test('saved certificate page texts remain escaped in public and preview pages after the course editor is retired', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    configureSchoolCertificate($course->school);
+    Plan::factory()->for($course)->active()->create(['certificate_hours' => 80]);
+    $course->update(['certificate_page_title' => 'Formação <especial>', 'certificate_page_description' => 'Confira as <condições>.']);
+    app(CoursePublishing::class)->publish($course);
+
+    foreach ([route('public.course', [$course->school->slug, $course->slug, 'certificados']), route('preview.course', [$course, 'certificados'])] as $url) {
+        $this->get($url)->assertOk()->assertSee(['Formação <especial>', 'Confira as <condições>.'])
+            ->assertDontSee(['Formação <especial>', 'Confira as <condições>.'], false);
+    }
+});
 
 test('changing only the plans title preserves the school notice and the defaults on another course', function (): void {
     fakeSchoolStorage();
@@ -117,6 +99,7 @@ test('changing only the plans title preserves the school notice and the defaults
     $other = $school->courses()->create(['title' => 'Outra formação', 'slug' => 'outra-formacao']);
     foreach ([$course, $other] as $record) {
         Plan::factory()->for($record)->active()->create();
+        configureSchoolCertificate($record->school);
         app(CoursePublishing::class)->publish($record);
     }
     setAdminPanel();
@@ -139,7 +122,7 @@ test('changing only the plans title preserves the school notice and the defaults
 test('the introduction editor rejects a missing title and values that exceed the limits', function (): void {
     [$course] = managedCourse();
     setAdminPanel();
-    $editor = Livewire::test(CertificatesRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class]);
+    $editor = Livewire::test(PlansRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class]);
 
     $editor->callTableAction('editPageIntroduction', data: ['title' => '   '])
         ->assertHasTableActionErrors(['title' => 'required']);
@@ -147,7 +130,7 @@ test('the introduction editor rejects a missing title and values that exceed the
         ->callMountedTableAction()
         ->assertHasTableActionErrors(['title' => 'max', 'description' => 'max']);
 
-    $this->assertDatabaseHas('courses', ['id' => $course->id, 'certificate_page_title' => null, 'certificate_page_description' => null]);
+    $this->assertDatabaseHas('courses', ['id' => $course->id, 'plan_page_title' => null, 'plan_page_description' => null]);
 });
 
 test('an administrator who loses access to the school cannot submit a mounted introduction edit', function (): void {

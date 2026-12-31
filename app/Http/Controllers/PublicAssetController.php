@@ -2,12 +2,12 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\LicensingOffer;
 use App\Models\School;
 use App\Models\SchoolStorageSetting;
+use App\Services\CertificateShowcase;
 use App\Services\CourseAccess;
 use App\Services\CourseFiles;
 use App\Services\CoverVariants;
@@ -103,20 +103,6 @@ class PublicAssetController extends Controller
         abort_unless($request->user()?->can('update', $course), 404);
 
         return $this->fileResponse($request, $course, $kind, (int) $id, true);
-    }
-
-    public function memberCertificateModel(Request $request, School $studentSchool, string $course, int $certificate): Response
-    {
-        $access = app(CourseAccess::class);
-        $lead = $access->member($request, $studentSchool) ?? abort(404);
-        $record = $access->memberCourse($studentSchool, $course);
-        $plans = $access->memberPlans($lead, $record);
-        $cert = $record->certificates()->where('school_id', $studentSchool->id)->where('status', 'published')->findOrFail($certificate);
-        abort_unless($plans !== [] && (in_array($cert->id, $access->memberCertificateIds($record, $plans), true)
-            || $cert->plans()->where('status', 'active')->exists()
-            || $cert->issuedCertificates()->issued()->where('school_id', $studentSchool->id)->where('lead_id', $lead->id)->exists()), 404);
-
-        return $this->fileResponse($request, $record, 'certificate', $certificate, true);
     }
 
     public function publicMaterialPage(Request $request, string $school, string $course, string $content, string $page): Response
@@ -216,7 +202,7 @@ class PublicAssetController extends Controller
 
                 return response($request->isMethod('HEAD') ? '' : $bytes, 200, $headers + ['Cache-Control' => 'private, no-store']);
             }
-            $disk = $this->storage->disk($settings);
+            $disk = $this->storage->diskForPath($settings, $path);
             if ($request->isMethod('HEAD')) {
                 abort_unless($this->storage->perform(fn () => $disk->fileExists($path)), 404, '', self::RESPONSE_HEADERS);
 
@@ -266,16 +252,7 @@ class PublicAssetController extends Controller
             $name = (Str::slug($item->title) ?: 'apostila').'.pdf';
         }
         if ($kind === 'certificate') {
-            $query = $course->certificates()->whereKey($id);
-            if (! $preview) {
-                $query->where('status', 'published')->whereHas('plans', fn ($q) => $q->where('status', 'active')->where('plans.course_id', $course->id));
-            }
-            $position = filter_var($request->query('imagem', '1'), FILTER_VALIDATE_INT, [
-                'options' => ['min_range' => 1, 'max_range' => Certificate::MAX_MODEL_IMAGES],
-            ]);
-            abort_if($position === false, 404, '', self::RESPONSE_HEADERS);
-            $image = $query->first()?->modelImages()[$position - 1] ?? [];
-            $path = $request->query('tamanho') === 'miniatura' ? ($image['thumbnail'] ?? null) : ($image['path'] ?? null);
+            return app(CertificateShowcase::class)->preview($request, $course, $id);
         }
         if ($kind === 'testimonial') {
             $testimonial = $course->presentation_testimonials[$id] ?? [];
@@ -307,7 +284,10 @@ class PublicAssetController extends Controller
 
                 return $this->image($request, $settings, $path, $version);
             }
-            $disk = $this->storage->disk($settings);
+            $disk = $this->storage->diskForPath($settings, $path);
+            if (! $disk->providesTemporaryUrls()) {
+                return $this->image($request, $settings, $path, $this->files->publicImageVersion($path, $settings));
+            }
             abort_unless($this->storage->perform(fn () => $disk->fileExists($path)), 404, 'Arquivo indisponível.', self::RESPONSE_HEADERS);
 
             $url = $this->storage->perform(fn () => $disk->temporaryUrl($path, $expiresAt, $options));
@@ -338,7 +318,7 @@ class PublicAssetController extends Controller
             }
         }
 
-        $disk = $this->storage->disk($settings);
+        $disk = $this->storage->diskForPath($settings, $path);
         try {
             $stream = $this->storage->perform(fn () => $disk->readStream($path));
         } catch (MediaUnavailable $exception) {

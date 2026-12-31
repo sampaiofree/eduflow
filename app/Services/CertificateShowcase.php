@@ -2,46 +2,46 @@
 
 namespace App\Services;
 
-use App\Models\Certificate;
 use App\Models\Course;
-use App\Models\Plan;
-use Illuminate\Support\Collection;
+use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Validation\ValidationException;
 
 class CertificateShowcase
 {
-    public function __construct(private CertificateCurriculum $curriculum) {}
+    public function __construct(private CertificateCurriculum $curriculum, private CertificateTemplateResolver $templates, private CertificateRenderer $renderer) {}
 
-    /**
-     * @param  Collection<int, Certificate>  $certificates
-     * @param  Collection<int, Plan>  $plans
-     * @return Collection<int, array{certificate: Certificate, label: string, plans: Collection, curricula: array}>
-     */
-    public function options(Course $course, Collection $certificates, Collection $plans): Collection
+    public function preview(Request $request, Course $course, int $planId): Response
     {
-        $plans = $plans->filter(fn (Plan $plan): bool => $plan->status === 'active'
-            && (int) $plan->school_id === (int) $course->school_id && (int) $plan->course_id === (int) $course->id);
-        $certificates = $certificates->filter(fn (Certificate $certificate): bool => $certificate->status === 'published'
-            && (int) $certificate->school_id === (int) $course->school_id && (int) $certificate->course_id === (int) $course->id
-            && $plans->contains(fn (Plan $plan): bool => $plan->certificates->contains('id', $certificate->id)));
-        $grades = $certificates->contains('template_mode', 'school_default')
-            ? $this->curriculum->forPlans($course, $plans->pluck('id')->all()) : [];
+        $plan = $course->plans()->where('school_id', $course->school_id)->where('status', 'active')
+            ->where('certificate_hours', '>', 0)->find($planId);
+        abort_unless($plan, 404, '', ['Cache-Control' => 'private, no-store']);
+        $template = $this->templates->school($course->school);
+        $side = $request->query('side', 'front');
+        abort_unless(app(LicensedCourseComposition::class)->planEligible($plan)
+            && $this->templates->ready($template) && in_array($side, $this->renderer->sides($template), true), 404, '', ['Cache-Control' => 'private, no-store']);
 
-        $certificates = $certificates->sortBy([['sort_order', 'asc'], ['id', 'asc']]);
+        $text = [
+            'course_title' => $course->title,
+            'course_certificate_title' => $course->effectiveCertificateTitle(),
+            'certificate_title' => $course->effectiveCertificateTitle(),
+            'hours' => (string) $plan->certificate_hours,
+            'curriculum' => $side === 'back' && isset($template->layout_map['curriculum'])
+                ? $this->curriculum->text($course, $plan->id) : null,
+        ] + CertificateRenderer::EXAMPLE;
+        $revision = hash('sha256', json_encode([$template->revision(), $course->id, $plan->id, $side, $text], JSON_THROW_ON_ERROR));
+        $response = response('', 200, ['Cache-Control' => 'private, no-cache'] + CertificateMedia::RESPONSE_HEADERS)->setEtag($revision);
+        if ($response->isNotModified($request)) {
+            return $response;
+        }
 
-        $plans = $plans->sortBy([['sort_order', 'asc'], ['id', 'asc']]);
+        try {
+            $bytes = Cache::remember('certificate-preview:'.$revision, 3600, fn (): string => $this->renderer->render($course, $template, $side, $text, preview: true, showcase: true));
+        } catch (MediaUnavailable|ValidationException) {
+            abort(503, 'Prévia do certificado indisponível.', ['Cache-Control' => 'private, no-store']);
+        }
 
-        return $certificates->map(function (Certificate $certificate) use ($certificates, $plans, $grades): array {
-            $matchingPlans = $plans->filter(fn (Plan $plan): bool => $plan->certificates->contains('id', $certificate->id))->values();
-            $curricula = $certificate->template_mode === 'school_default'
-                ? $matchingPlans->filter(fn (Plan $plan): bool => filled($grades[$plan->id] ?? ''))
-                    ->map(fn (Plan $plan): array => ['plan' => $plan->name, 'text' => $grades[$plan->id]])->values()->all()
-                : (filled($certificate->curriculum_text) ? [['plan' => null, 'text' => $certificate->curriculum_text]] : []);
-            $label = $certificate->hours.' horas';
-            if ($certificates->where('hours', $certificate->hours)->count() > 1) {
-                $label = $certificate->title.' — '.$label;
-            }
-
-            return ['certificate' => $certificate, 'label' => $label, 'plans' => $matchingPlans, 'curricula' => $curricula];
-        })->values();
+        return $response->setContent($bytes);
     }
 }

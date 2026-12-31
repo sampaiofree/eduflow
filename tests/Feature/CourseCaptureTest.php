@@ -33,6 +33,7 @@ test('capture prioritizes registration while keeping plans public and remembers 
     Content::factory()->for($course)->freeVisual()->create(['access_level' => 'registered']);
     Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered', 'status' => 'draft']);
     $plan = Plan::factory()->for($course)->active()->create(['name' => 'Oferta reservada']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $list = captureRoute($course, 'course', ['tab' => 'apostilas']);
@@ -84,10 +85,12 @@ test('hybrid shows checkout with reserved materials and publication accepts the 
     [$course] = managedCourse();
     $course->update(['capture_enabled' => true, 'offers_visibility' => 'immediate']);
     $plan = Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $pdf = Content::factory()->for($course)->freeVisual()->create();
     $pdf->update(['access_level' => 'registered']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $checkout = captureRoute($course, 'checkout', ['plan' => $plan->id]);
     $asset = visualPageUrl($course, $pdf, $pdf->pages()->sole());
@@ -103,6 +106,7 @@ test('public plans record visits and checkout clicks before registration', funct
     $course->update(['capture_enabled' => true, 'offers_visibility' => 'after_register']);
     Content::factory()->for($course)->freeVisual()->create(['access_level' => 'registered']);
     $plan = Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $this->get(captureRoute($course, 'course', ['tab' => 'planos']))->assertOk()
@@ -139,6 +143,7 @@ test('tracking waits for the configured choice and Meta receives only new lead j
     $course->update(['capture_enabled' => true]);
     $pdf = Content::factory()->for($course)->freeVisual()->create();
     $pdf->update(['access_level' => 'registered']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $page = captureRoute($course, 'course', ['tab' => 'apostilas']);
     $event = ['session' => (string) Str::uuid(), 'event_id' => (string) Str::uuid(), 'event_type' => 'page_view'];
@@ -169,6 +174,7 @@ test('campaign links survive the pending tracking choice and attribution respect
     $plan = Plan::factory()->for($course)->active()->create([
         'checkout_url' => 'https://checkout.example.test/offer?utm_medium=fixo#payment',
     ]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $campaign = ['utm_source' => 'newsletter', 'utm_medium' => 'email', 'utm_campaign' => 'piloto'];
@@ -253,6 +259,7 @@ test('course preview simulates both access states and capture can be saved in th
     $pdf = Content::factory()->for($course)->freeVisual()->create();
     $pdf->update(['access_level' => 'registered']);
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     setAdminPanel();
     $unlockedLabel = 'Seu acesso foi liberado';
@@ -281,6 +288,7 @@ test('an optional registration bar headline is saved, escaped and removable', fu
     $course->update(['capture_enabled' => true]);
     Content::factory()->for($course)->freeVideo()->create(['access_level' => 'registered']);
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     setAdminPanel();
 

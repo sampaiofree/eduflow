@@ -1,14 +1,11 @@
 <?php
 
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\ContentPage;
 use App\Models\Course;
 use App\Models\Plan;
 use App\Services\CourseData;
-use App\Services\CourseFiles;
 use Dom\HTMLDocument;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 
 function attachPlanContent(Plan $plan, Content $content): void
@@ -135,15 +132,7 @@ test('plan layouts display totals certificates and a single recommended badge', 
     $course->update(['recommended_plan_id' => $recommended->id]);
     Content::factory()->for($course)->freeVideo()->create();
     Content::factory()->for($course)->create(['type' => 'video']);
-    $imagePath = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
-    $certificates = Certificate::factory()->for($course)->state(['model_image_path' => $imagePath, 'requirements' => 'Concluir o curso.'])->createMany([
-        ['title' => 'Auxiliar Administrativo', 'hours' => 40, 'status' => 'published'],
-        ['title' => 'Informática', 'hours' => 200, 'status' => 'published'],
-        ['title' => 'Certificado em rascunho', 'hours' => 400],
-    ]);
-    foreach ($certificates as $certificate) {
-        $recommended->certificates()->attach($certificate, ['school_id' => $course->school_id, 'course_id' => $course->id]);
-    }
+    $recommended->update(['certificate_hours' => 200]);
 
     $response = $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos']))
         ->assertOk()->assertSeeText(['200h', 'Sem certificado', 'R$ 49,90'])

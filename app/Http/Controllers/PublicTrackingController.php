@@ -72,7 +72,9 @@ class PublicTrackingController extends Controller
 
                 return $content?->type === ($data['event_type'] === 'pdf_open' ? 'pdf' : 'video') && $access->material($content, $record, $registered);
             })(),
-            'certificate_click', 'certificate_content_view' => ($presentation ? $offers : true) && $record->certificates()->where('school_id', $record->school_id)->where('status', 'published')->whereHas('plans', fn ($plans) => $plans->where('status', 'active')->where('plans.school_id', $record->school_id)->where('plans.course_id', $record->id)->where('certificate_plan.school_id', $record->school_id)->where('certificate_plan.course_id', $record->id))->whereKey($subject)->exists(),
+            'certificate_click', 'certificate_content_view' => ($presentation ? $offers : true) && $record->plans()->where('school_id', $record->school_id)
+                ->where('status', 'active')->where('certificate_hours', '>', 0)->whereKey($subject)
+                ->whereIn('id', app(LicensedCourseComposition::class)->eligiblePlanIds($record))->exists(),
             'checkout_click' => $record->plans()->where('status', 'active')->whereNotNull('checkout_url')->whereKey($subject)->exists(),
             'plans_view' => $record->plans()->where('status', 'active')->exists(),
             'registration_open' => $record->acceptsRegistration() && ! $registered,

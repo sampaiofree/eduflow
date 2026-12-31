@@ -26,7 +26,7 @@ class CourseDuplication
                 $source = Course::lockForUpdate()->findOrFail($source->id);
                 Gate::authorize('update', $source);
                 abort_unless(app(SchoolCapabilities::class)->duplicateCourse(auth()->user(), $source), 403);
-                $source->load(['modules', 'contents.pages', 'contents.plans', 'certificates', 'plans.certificates']);
+                $source->load(['modules', 'contents.pages', 'contents.plans', 'plans']);
                 $copy = $source->replicate(['bar_plan_id', 'recommended_plan_id', 'cover_variants', 'meta_access_token', 'presentation_testimonials', 'first_enrolled_at', 'first_published_at', 'licensing_import_pending']);
                 $copy->title = $source->title.' (cópia)';
                 $copy->title = Str::limit($copy->title, 255, '');
@@ -61,7 +61,7 @@ class CourseDuplication
                         return $files->prefix($copy).substr($path, strlen($files->prefix($source)));
                     }
                     $settings = $ownMaterial ? $storage->requireSettings($source->school_id) : $storage->requireBrand($source->school_id);
-                    $disk = $storage->disk($settings);
+                    $disk = $storage->diskForPath($settings, $path);
                     if ($optional && ! $storage->perform(fn () => $disk->fileExists($path))) {
                         return null;
                     }
@@ -79,7 +79,6 @@ class CourseDuplication
                     return $new;
                 };
                 $moduleIds = [];
-                $certificateIds = [];
                 $planIds = [];
                 $contentCopies = [];
                 foreach ($source->modules as $module) {
@@ -112,40 +111,11 @@ class CourseDuplication
                         $item->update(['status' => $content->status]);
                     }
                 }
-                foreach ($source->certificates as $certificate) {
-                    $item = $certificate->replicate();
-                    $item->course_id = $copy->id;
-                    $item->model_images = array_map(function (array $image) use ($copyFile): array {
-                        $primary = $copyFile($image['path']);
-                        if (isset($image['thumbnail'])) {
-                            $image['thumbnail'] = $image['thumbnail'] === $image['path'] ? $primary : $copyFile($image['thumbnail']);
-                        }
-                        $image['path'] = $primary;
-
-                        return $image;
-                    }, $certificate->modelImages());
-                    $item->issue_enabled = false;
-                    if ($item->partner_review !== null) {
-                        $item->partner_review = 'pending';
-                    }
-                    $item->template_front_path = $copyFile($certificate->template_front_path, folder: 'certificate-issuance/templates');
-                    $item->template_back_path = $copyFile($certificate->template_back_path, folder: 'certificate-issuance/templates');
-                    if ($item->template_front_path || $item->template_back_path) {
-                        $item->status = 'draft';
-                    }
-                    $item->save();
-                    $certificateIds[$certificate->id] = $item->id;
-                }
                 foreach ($source->plans as $plan) {
                     $item = $plan->replicate(['upsell_enabled', 'upsell_plan_id']);
                     $item->course_id = $copy->id;
                     $item->save();
                     $planIds[$plan->id] = $item->id;
-                    $links = [];
-                    foreach ($plan->certificates as $certificate) {
-                        $links[$certificateIds[$certificate->id]] = ['school_id' => $copy->school_id, 'course_id' => $copy->id];
-                    }
-                    $item->certificates()->sync($links);
                 }
                 foreach ($source->plans as $plan) {
                     if (isset($planIds[$plan->upsell_plan_id])) {

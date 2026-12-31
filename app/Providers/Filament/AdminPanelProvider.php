@@ -42,7 +42,7 @@ class AdminPanelProvider extends PanelProvider
             ->maxContentWidth(Width::Full)
             ->login()
             ->passwordReset()
-            ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER, fn () => view('filament.partner-login', ['open' => app(PartnerPlatform::class)->registrationAvailable()]))
+            ->renderHook(PanelsRenderHook::AUTH_LOGIN_FORM_AFTER, fn () => view('filament.partner-login', ['open' => app(PartnerPlatform::class)->publicRegistrationAvailable()]))
             ->brandName('EduFlow')
             ->profile()
             ->navigation(AdminNavigation::build(...))

@@ -98,24 +98,20 @@
         <p class="mb-4"><button type="button" class="button-primary px-4" data-register data-return="{{ $registrationTarget }}" data-media="{{ $tab === 'aulas' ? 'video' : 'pdf' }}" aria-haspopup="dialog">{{ $course->conversionText('bar') }}</button></p>
     @endif
     @if($tab === 'certificados')
-        <section aria-labelledby="section-title" class="mx-auto max-w-4xl">
+        <section aria-labelledby="section-title" @class(['mx-auto', 'max-w-2xl' => $memberStudy, 'max-w-5xl' => !$memberStudy])>
             @unless($memberStudy)@include('public.course-label')@endunless
-            @include('public.offer-heading', ['title' => $emptyPreviewSection ? 'Certificados' : $certificatePageIntroduction['title'], 'compact' => $compactPlans, 'hasCourseCover' => $hasCourseCover && $memberStudy])
+            @include('public.offer-heading', ['title' => $memberStudy ? 'Meu certificado' : ($emptyPreviewSection ? 'Certificado' : $certificatePageIntroduction['title']), 'compact' => $compactPlans, 'hasCourseCover' => $hasCourseCover && $memberStudy])
             @if($emptyPreviewSection)
-                <div class="empty-state mt-3"><p>Vincule um certificado a um plano ativo para conferir este layout.</p></div>
-            @else
+                <div class="empty-state mt-3"><p>Informe a carga horária do certificado em um plano ativo para conferir esta página.</p></div>
+            @elseif($memberStudy)
+                <div class="mt-4">@include('public.certificate-card')</div>
+            @elseif($certificatePlans->isNotEmpty())
                 @if(filled($certificatePageIntroduction['description']))
-                    <p class="mt-1 mb-3 text-sm leading-relaxed text-slate-600">{{ $certificatePageIntroduction['description'] }}</p>
+                    <p class="mt-2 max-w-2xl text-sm leading-relaxed whitespace-pre-line text-slate-600 sm:text-base">{{ $certificatePageIntroduction['description'] }}</p>
                 @endif
-                @if($memberStudy)
-                    <div class="grid items-start gap-6">
-                        @foreach($certificates as $certificateEntry)
-                            @include('public.certificate-card', ['certificate' => $certificateEntry, 'prioritizeImage' => $loop->first])
-                        @endforeach
-                    </div>
-                @elseif($certificateOptions->isNotEmpty())
-                    @include('public.certificate-showcase', ['prioritizeImage' => true])
-                @endif
+                <div class="mt-4 sm:mt-6">@include('public.certificate-showcase')</div>
+            @else
+                <p class="empty-state mt-4">Nenhum plano com certificado disponível no momento.</p>
             @endif
         </section>
     @elseif($emptyPreviewSection)
@@ -196,7 +192,7 @@
                 @elseif(!$compactPlans && filled($planPageIntroduction['description']))
                     <p class="mt-2 mb-4 max-w-2xl text-sm leading-relaxed text-slate-600 md:mt-3 md:mb-7">{{ $planPageIntroduction['description'] }}</p>
                 @endif
-                @if($selectedCertificate)<p class="mb-5 rounded-xl border border-brand/20 bg-brand/5 p-4 text-sm text-brand-ink" role="status">Destacamos os planos que incluem <strong>{{ $selectedCertificate->title }}</strong>. {{ $memberStudy ? 'Exibimos os planos adquiridos e as opções de maior valor.' : 'Todas as opções continuam disponíveis.' }}</p>@endif
+                @if($selectedCertificate)<p class="mb-5 rounded-xl border border-brand/20 bg-brand/5 p-4 text-sm text-brand-ink" role="status">Destacamos o plano <strong>{{ $selectedCertificate->name }}</strong> com certificado de {{ $selectedCertificate->certificate_hours }} {{ $selectedCertificate->certificate_hours === 1 ? 'hora' : 'horas' }}. {{ $memberStudy ? 'Exibimos os planos adquiridos e as opções de maior valor.' : 'Todas as opções continuam disponíveis.' }}</p>@endif
                 @if($selectedContent)
                     <p role="status" @class(['mb-5 rounded-xl border p-4 text-sm', 'border-brand/20 bg-brand/5 text-brand-ink' => $matchingPlanIds, 'border-amber-200 bg-amber-50 text-amber-950' => !$matchingPlanIds])>
                         @if($matchingPlanIds)

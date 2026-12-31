@@ -27,6 +27,11 @@ test('publishing through the editor enforces the domain validation', function ()
     Livewire::test(EditCourse::class, ['record' => $course->id])->callAction('publish')->assertNotified('Confira os dados antes de continuar');
     expect($course->fresh()->status)->toBe('draft');
     Plan::factory()->for($course)->active()->create();
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->assertSee('Configure o modelo de certificado da escola')
+        ->callAction('publish')->assertNotified('Confira os dados antes de continuar');
+    expect($course->refresh()->status)->toBe('draft');
+    configureSchoolCertificate($course->school);
     Livewire::test(EditCourse::class, ['record' => $course->id])->callAction('publish')->assertNotified('Curso publicado');
     expect($course->fresh()->status)->toBe('published');
 });
@@ -36,6 +41,7 @@ test('the published course editor offers both public models in new tabs', functi
     [$course] = managedCourse();
     setAdminPanel();
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     $routeParameters = ['school' => $course->school->slug, 'course' => $course->slug];
 
     Livewire::test(EditCourse::class, ['record' => $course->id])
@@ -113,6 +119,7 @@ test('variants remain available only in authenticated preview', function (): voi
     fakeSchoolStorage();
     [$course] = managedCourse();
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $this->get(route('preview.course', ['course' => $course, 'tab' => 'planos', 'inicio' => 'comercial', 'planos' => 'compactos']))->assertOk()->assertSee('Ver benefícios')->assertSee('inicio=comercial');
     $this->get(route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos', 'planos' => 'compactos']))->assertOk()->assertDontSee('Ver benefícios');

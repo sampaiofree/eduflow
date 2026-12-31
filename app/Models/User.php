@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 #[Fillable(['name', 'email', 'password', 'is_superadmin', 'status'])]
-#[Hidden(['password', 'remember_token'])]
+#[Hidden(['password', 'remember_token', 'whatsapp', 'whatsapp_verified_at'])]
 class User extends Authenticatable implements FilamentUser
 {
     use HasFactory, Notifiable;
@@ -25,7 +25,7 @@ class User extends Authenticatable implements FilamentUser
 
     protected function casts(): array
     {
-        return ['email_verified_at' => 'datetime', 'password' => 'hashed', 'is_superadmin' => 'boolean'];
+        return ['email_verified_at' => 'datetime', 'whatsapp_verified_at' => 'datetime', 'password' => 'hashed', 'is_superadmin' => 'boolean'];
     }
 
     protected static function booted(): void

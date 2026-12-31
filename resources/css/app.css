@@ -107,9 +107,6 @@ body[data-course-key] :is(a, button:not(:disabled)):is(.nav-item, .content-row, 
     .empty-state h2 { @apply mb-2 text-base font-bold text-slate-900; }
     .model-dialog { @apply m-auto w-[94vw] max-w-4xl border-0 bg-transparent p-0; }
     .model-dialog::backdrop { background: #0f172acc; }
-    .certificate-slides { display: flex; }
-    .certificate-slides:not(:has(> :not([hidden]))),
-    .certificate-slides:has(> :not([hidden])) + p { display: none; }
     .preview-info { @apply border-b border-amber-200 bg-amber-50 text-amber-900; }
     .preview-option { @apply rounded-md border border-amber-300 px-2 py-1; }
     .preview-option[aria-current="true"] { @apply border-amber-600 bg-amber-200 font-bold; }

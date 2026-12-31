@@ -2,13 +2,11 @@
 
 namespace App\Services;
 
-use App\Models\Certificate;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\IssuedCertificate;
 use App\Models\Lead;
 use App\Models\School;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -21,44 +19,42 @@ class CertificateIssuer
 {
     public function __construct(private SchoolStorage $storage, private CertificateMedia $media, private CertificateRenderer $renderer, private CertificateTemplateResolver $templates, private CertificateCurriculum $curriculum) {}
 
-    public function reference(Lead $lead, Course $course, Certificate $certificate): ?Enrollment
+    public function reference(Lead $lead, Course $course): ?Enrollment
     {
-        return $lead->enrollments()->where('enrollments.school_id', $course->school_id)->where('enrollments.course_id', $course->id)
-            ->where('enrollments.status', 'active')->whereExists(fn (QueryBuilder $query): QueryBuilder => $query
-            ->selectRaw('1')->from('certificate_plan')->where('certificate_plan.school_id', $course->school_id)
-            ->where('certificate_plan.course_id', $course->id)->where('certificate_plan.certificate_id', $certificate->id)
-            ->whereColumn('certificate_plan.plan_id', 'enrollments.plan_id'))
-            ->addSelect(['eligible_video_count' => $this->curriculum->enrollmentCount($course)])->orderByDesc('eligible_video_count')
-            ->with('plan')->oldest('enrollments.created_at')->orderBy('enrollments.id')->first();
+        abort_unless($lead->school_id === $course->school_id, 404);
+
+        return Enrollment::where('lead_id', $lead->id)->where('school_id', $course->school_id)
+            ->where('course_id', $course->id)->where('status', 'active')->where('certificate_hours', '>', 0)
+            ->whereHas('plan', fn ($query) => $query->where('school_id', $course->school_id)->where('course_id', $course->id))
+            ->orderByDesc('certificate_hours')->oldest()->orderBy('id')->first();
     }
 
-    public function record(Lead $lead, Course $course, Certificate $certificate): ?IssuedCertificate
+    public function record(Lead $lead, Course $course): ?IssuedCertificate
     {
         return $lead->issuedCertificates()->where('school_id', $course->school_id)
-            ->where('course_id', $course->id)->where('certificate_id', $certificate->id)->first();
+            ->where('course_id', $course->id)->orderByRaw("case when status = 'issued' then 0 when status = 'disabled' then 1 else 2 end")
+            ->orderByDesc('issued_at')->latest('id')->first();
     }
 
-    /** @return array{certificate: Certificate, enrollment: Enrollment, record: IssuedCertificate, start: string, completion: string, revision: string} */
-    public function conference(Lead $lead, Course $course, Certificate $certificate): array
+    /** @return array{enrollment: Enrollment, record: IssuedCertificate, start: string, completion: string, revision: string} */
+    public function conference(Lead $lead, Course $course): array
     {
-        abort_unless($lead->school_id === $course->school_id && $certificate->school_id === $course->school_id
-            && $certificate->course_id === $course->id && $certificate->status === 'published', 404);
+        $enrollment = $this->reference($lead, $course) ?? abort(404);
 
-        abort_if($this->record($lead, $course, $certificate)?->status === 'disabled', 409);
-        $enrollment = $this->reference($lead, $course, $certificate) ?? abort(404);
-        if (! $this->configured($certificate) || ! $this->storage->brand($course->school_id)) {
+        $record = $this->record($lead, $course) ?? new IssuedCertificate;
+        abort_if($record->status === 'disabled', 409);
+        if (! $this->templates->configured($course->school) || ! $this->storage->brand($course->school_id)) {
             throw ValidationException::withMessages(['certificate' => 'A emissão deste certificado está temporariamente indisponível.']);
         }
 
-        $template = $this->templates->resolve($certificate);
+        $template = $this->templates->school($course->school);
         $curriculum = array_key_exists('curriculum', $template->layout_map)
-            ? ($template->mode === 'school_default' ? $this->curriculum->text($course, $enrollment->plan_id) : trim($certificate->curriculum_text ?? ''))
+            ? $this->curriculum->text($course, $enrollment->plan_id)
             : null;
         if ($curriculum === '') {
             throw ValidationException::withMessages(['certificate' => 'O conteúdo programático deste certificado está indisponível. Entre em contato com a escola para ajustar a grade.']);
         }
         $issueDate = $this->today();
-        $record = $this->record($lead, $course, $certificate) ?? new IssuedCertificate;
         if (! $record->name_changed_once && $record->status === 'draft') {
             $record->student_name = Str::squish($lead->name);
         }
@@ -69,28 +65,16 @@ class CertificateIssuer
             $start, $completion, $record->start_date?->toDateString(), $record->completion_date?->toDateString(),
             $lead->password, $enrollment->id, $enrollment->plan_id, $template->revision(), $curriculum,
             array_key_exists('issue_date', $template->layout_map) ? $issueDate : null,
-            $certificate->title, $certificate->hours, $course->title, $course->effectiveCertificateTitle(), $course->school->name,
+            $enrollment->certificate_hours, $course->title, $course->effectiveCertificateTitle(), $course->school->name,
         ], JSON_THROW_ON_ERROR), config('app.key'));
 
-        return compact('certificate', 'enrollment', 'record', 'start', 'completion', 'revision', 'template', 'curriculum', 'issueDate', 'course');
+        return compact('enrollment', 'record', 'start', 'completion', 'revision', 'template', 'curriculum', 'issueDate', 'course');
     }
 
-    public function configured(Certificate $certificate): bool
-    {
-        return $certificate->issue_enabled && ($certificate->partner_review === null || $certificate->partner_review === $certificate->reviewRevision()) && $this->templates->ready($this->templates->resolve($certificate));
-    }
-
-    public function hasAcquiredRight(Course $course, Certificate $certificate): bool
-    {
-        return $certificate->plans()->wherePivot('school_id', $course->school_id)->wherePivot('course_id', $course->id)
-            ->whereHas('enrollments', fn ($query) => $query->where('status', 'active')
-                ->where('school_id', $course->school_id)->where('course_id', $course->id))->exists();
-    }
-
-    public function save(Lead $lead, Course $course, Certificate $certificate, #[SensitiveParameter] array $input): void
+    public function save(Lead $lead, Course $course, #[SensitiveParameter] array $input): void
     {
         $data = $this->validatedDates($input);
-        $this->changeDraft($lead, $course, $certificate, function (array $state) use ($data): void {
+        $this->changeDraft($lead, $course, function (array $state) use ($data): void {
             $record = $state['record'];
             $record->forceFill([
                 'start_date' => $record->start_date === null && $data['start_date'] === $state['start'] ? null : $data['start_date'],
@@ -101,7 +85,7 @@ class CertificateIssuer
         });
     }
 
-    public function changeName(Lead $lead, Course $course, Certificate $certificate, #[SensitiveParameter] array $input): void
+    public function changeName(Lead $lead, Course $course, #[SensitiveParameter] array $input): void
     {
         $data = Validator::make([
             'student_name' => is_string($input['student_name'] ?? null) ? Str::squish($input['student_name']) : null,
@@ -114,7 +98,7 @@ class CertificateIssuer
             'name_acknowledged.accepted' => 'Confirme que está ciente da alteração única de nome.',
         ])->validate();
 
-        $this->changeDraft($lead, $course, $certificate, function (array $state) use ($data): void {
+        $this->changeDraft($lead, $course, function (array $state) use ($data): void {
             $record = $state['record'];
             if ($record->student_name === $data['student_name']) {
                 return;
@@ -126,27 +110,27 @@ class CertificateIssuer
         });
     }
 
-    public function studentPreview(Lead $lead, Course $course, Certificate $certificate, string $side): string
+    public function studentPreview(Lead $lead, Course $course, string $side): string
     {
-        $state = $this->conference($lead, $course, $certificate);
+        $state = $this->conference($lead, $course);
         abort_unless($state['record']->status === 'draft' && in_array($side, $this->renderer->sides($state['template']), true), 404);
         $this->templates->validate($state['template']);
 
         return $this->render($state, $side, preview: true);
     }
 
-    public function issue(Lead $lead, Course $course, Certificate $certificate, string $revision): IssuedCertificate
+    public function issue(Lead $lead, Course $course, string $revision): IssuedCertificate
     {
-        $lock = Cache::lock('certificate-issuance:'.$certificate->id.':'.$lead->id, 120);
+        $lock = Cache::lock('certificate-issuance:'.$course->id.':'.$lead->id, 120);
 
-        return $lock->block(35, function () use ($lead, $course, $certificate, $revision): IssuedCertificate {
-            $state = $this->locked($lead, $course, $certificate, function (Lead $currentLead, Course $currentCourse, Certificate $currentCertificate) use ($revision): array {
-                $existing = $this->record($currentLead, $currentCourse, $currentCertificate);
+        return $lock->block(35, function () use ($lead, $course, $revision): IssuedCertificate {
+            $state = $this->locked($lead, $course, function (Lead $currentLead, Course $currentCourse) use ($revision): array {
+                $existing = $this->record($currentLead, $currentCourse);
                 if ($existing?->status === 'issued') {
                     return ['record' => $existing];
                 }
 
-                $state = $this->conference($currentLead, $currentCourse, $currentCertificate);
+                $state = $this->conference($currentLead, $currentCourse);
                 $this->assertRevision($state['revision'], $revision);
                 $this->validatedDates([
                     'start_date' => $state['start'], 'completion_date' => $state['completion'],
@@ -162,7 +146,7 @@ class CertificateIssuer
 
             $record = $state['record'];
             $record->forceFill([
-                'school_id' => $course->school_id, 'course_id' => $course->id, 'certificate_id' => $certificate->id, 'lead_id' => $lead->id,
+                'school_id' => $course->school_id, 'course_id' => $course->id, 'lead_id' => $lead->id,
                 'verification_token' => bin2hex(random_bytes(32)),
             ]);
             $this->assertVerificationOrigin();
@@ -174,27 +158,27 @@ class CertificateIssuer
                 unset($png);
             }
 
-            return $this->locked($lead, $course, $certificate, function (Lead $currentLead, Course $currentCourse, Certificate $currentCertificate) use ($revision, $record, $paths, $state): IssuedCertificate {
-                $existing = $this->record($currentLead, $currentCourse, $currentCertificate);
+            return $this->locked($lead, $course, function (Lead $currentLead, Course $currentCourse) use ($revision, $record, $paths, $state): IssuedCertificate {
+                $existing = $this->record($currentLead, $currentCourse);
                 if ($existing?->status === 'issued') {
                     return $existing;
                 }
-                $current = $this->conference($currentLead, $currentCourse, $currentCertificate);
+                $current = $this->conference($currentLead, $currentCourse);
                 $this->assertRevision($current['revision'], $revision);
                 if ($this->storage->brand($currentCourse->school_id)?->version !== $state['settings']->version) {
                     throw ValidationException::withMessages(['certificate' => 'O armazenamento foi alterado. Confira os dados e tente novamente.']);
                 }
 
                 $final = $current['record']->forceFill([
-                    'school_id' => $record->school_id, 'course_id' => $record->course_id, 'certificate_id' => $record->certificate_id,
+                    'school_id' => $record->school_id, 'course_id' => $record->course_id,
                     'lead_id' => $record->lead_id, 'verification_token' => $record->verification_token,
                     'enrollment_id' => $current['enrollment']->id, 'plan_id' => $current['enrollment']->plan_id,
                     'status' => 'issued', 'start_date' => $current['start'], 'completion_date' => $current['completion'],
                     'school_name_snapshot' => $currentCourse->school->name, 'course_title_snapshot' => $currentCourse->title,
                     'course_certificate_title_snapshot' => $currentCourse->effectiveCertificateTitle(),
-                    'curriculum_snapshot' => $current['curriculum'], 'template_mode_snapshot' => $current['template']->mode,
+                    'curriculum_snapshot' => $current['curriculum'], 'template_mode_snapshot' => 'school_default',
                     'template_revision_snapshot' => $current['template']->revision(),
-                    'certificate_title_snapshot' => $currentCertificate->title, 'hours_snapshot' => $currentCertificate->hours,
+                    'certificate_title_snapshot' => $currentCourse->effectiveCertificateTitle(), 'hours_snapshot' => $current['enrollment']->certificate_hours,
                     'front_image_path' => $paths['front'], 'back_image_path' => $paths['back'] ?? null, 'issued_at' => now('UTC'),
                 ]);
                 $final->save();
@@ -213,8 +197,8 @@ class CertificateIssuer
             return $this->renderer->render($state['course'], $state['template'], $side, $this->text($state), $url, $preview, $state['settings'] ?? null);
         } catch (ValidationException $exception) {
             Log::warning('Configuração de certificado impede renderização', [
-                'school_id' => $state['course']->school_id, 'certificate_id' => $state['certificate']->id,
-                'template_mode' => $state['template']->mode, 'reason' => $exception->errors()['layout_map'][0] ?? 'Confira a configuração do modelo.',
+                'school_id' => $state['course']->school_id, 'enrollment_id' => $state['enrollment']->id,
+                'reason' => $exception->errors()['layout_map'][0] ?? 'Confira a configuração do modelo.',
             ]);
 
             throw ValidationException::withMessages(['certificate' => 'Não foi possível ajustar os dados ao certificado. Entre em contato com a escola para revisar o modelo.']);
@@ -233,8 +217,8 @@ class CertificateIssuer
         return [
             'course_title' => $state['course']->title,
             'course_certificate_title' => $state['course']->effectiveCertificateTitle(),
-            'certificate_title' => $state['certificate']->title,
-            'hours' => (string) $state['certificate']->hours,
+            'certificate_title' => $state['course']->effectiveCertificateTitle(),
+            'hours' => (string) $state['enrollment']->certificate_hours,
             'issue_date' => Carbon::parse($state['issueDate'])->format('d/m/Y'),
             'curriculum' => $state['curriculum'],
             'student_name' => $record->student_name,
@@ -244,30 +228,29 @@ class CertificateIssuer
         ];
     }
 
-    private function changeDraft(Lead $lead, Course $course, Certificate $certificate, callable $change): void
+    private function changeDraft(Lead $lead, Course $course, callable $change): void
     {
-        $this->locked($lead, $course, $certificate, function (Lead $currentLead, Course $currentCourse, Certificate $currentCertificate) use ($change): void {
-            abort_if(in_array($this->record($currentLead, $currentCourse, $currentCertificate)?->status, ['issued', 'disabled'], true), 409);
-            $state = $this->conference($currentLead, $currentCourse, $currentCertificate);
+        $this->locked($lead, $course, function (Lead $currentLead, Course $currentCourse) use ($change): void {
+            abort_if(in_array($this->record($currentLead, $currentCourse)?->status, ['issued', 'disabled'], true), 409);
+            $state = $this->conference($currentLead, $currentCourse);
             $state['record']->forceFill([
                 'school_id' => $currentCourse->school_id, 'course_id' => $currentCourse->id,
-                'certificate_id' => $currentCertificate->id, 'lead_id' => $currentLead->id,
+                'lead_id' => $currentLead->id,
             ]);
             $change($state);
         });
     }
 
-    private function locked(Lead $lead, Course $course, Certificate $certificate, callable $callback): mixed
+    private function locked(Lead $lead, Course $course, callable $callback): mixed
     {
-        return $this->storage->serialized($course->school_id, function () use ($lead, $course, $certificate, $callback): mixed {
+        return $this->storage->serialized($course->school_id, function () use ($lead, $course, $callback): mixed {
             $school = School::where('status', 'active')->findOrFail($course->school_id);
             $currentCourse = $school->courses()->publiclyVisible()->lockForUpdate()->findOrFail($course->id)->setRelation('school', $school);
             $currentLead = Lead::where('school_id', $school->id)->lockForUpdate()->findOrFail($lead->id);
             abort_unless(! $currentLead->must_change_password && $currentLead->password
                 && hash_equals($currentLead->password, (string) $lead->password), 403);
-            $currentCertificate = $currentCourse->certificates()->where('school_id', $school->id)->lockForUpdate()->findOrFail($certificate->id);
 
-            return $callback($currentLead, $currentCourse, $currentCertificate);
+            return $callback($currentLead, $currentCourse);
         });
     }
 

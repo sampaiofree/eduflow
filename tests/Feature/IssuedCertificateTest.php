@@ -1,12 +1,11 @@
 <?php
 
 use App\Filament\Resources\Courses\Pages\EditCourse;
-use App\Filament\Resources\Courses\RelationManagers\CertificatesRelationManager;
+use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
 use App\Filament\Resources\IssuedCertificates\IssuedCertificateResource;
 use App\Filament\Resources\IssuedCertificates\Pages\ListIssuedCertificates;
 use App\Filament\Resources\Leads\Pages\ViewLead;
 use App\Filament\Resources\Leads\RelationManagers\IssuedCertificatesRelationManager;
-use App\Models\Certificate;
 use App\Models\Course;
 use App\Models\Enrollment;
 use App\Models\IssuedCertificate;
@@ -14,11 +13,11 @@ use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
 use App\Services\CertificateIssuer;
+use App\Services\CertificateTemplateResolver;
 use App\Services\CourseAccess;
 use App\Services\CourseDuplication;
-use App\Services\CourseFiles;
-use App\Services\CourseRecordWriter;
 use App\Services\IssuedCertificateStatus;
+use App\Services\SchoolCertificateTemplateSettings;
 use chillerlan\QRCode\QRCode;
 use Filament\Actions\Exceptions\ActionNotResolvableException;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -38,8 +37,10 @@ function certificateMap(bool $hasBack = false): array
     $text = ['page' => 'front', 'x' => 0.08, 'width' => 0.65, 'font_ratio' => 0.025, 'align' => 'left', 'color' => '#172033'];
 
     return [
-        'student_name' => $text + ['y' => 0.2],
-        'cpf' => $text + ['y' => 0.4],
+        'student_name' => $text + ['y' => 0.08],
+        'course_certificate_title' => $text + ['y' => 0.20],
+        'hours' => $text + ['y' => 0.32],
+        'cpf' => $text + ['y' => 0.44],
         'start_date' => array_replace($text + ['y' => 0.55], ['page' => $hasBack ? 'back' : 'front']),
         'completion_date' => array_replace($text + ['y' => 0.70], ['page' => $hasBack ? 'back' : 'front']),
         'qr_code' => ['page' => 'front', 'x' => 0.76, 'y' => 0.3, 'size' => 0.23],
@@ -70,38 +71,34 @@ function decodeCertificateQr(string $bytes): string
     return (new QRCode)->readFromBlob(ob_get_clean())->data;
 }
 
+function saveIssuanceTemplate(School $school, array $data): School
+{
+    return app(SchoolCertificateTemplateSettings::class)->save($school, $data,
+        app(CertificateTemplateResolver::class)->school($school->fresh())->revision());
+}
+
 function issuanceFixture(bool $back = false, bool $enable = true): array
 {
     $storage = fakeSchoolStorage();
     [$course, $admin] = managedCourse();
-    $course->update(['status' => 'published', 'presentation_enabled' => true]);
-    $school = $course->school;
+    $png = blankCertificatePng();
+    $school = saveIssuanceTemplate($course->school, [
+        'template_front_path' => UploadedFile::fake()->createWithContent('frente.png', $png),
+        'template_back_path' => $back ? UploadedFile::fake()->createWithContent('verso.png', $png) : null,
+        'reviewed_template' => true,
+        'layout_map' => $enable ? certificateMap($back) : [],
+    ]);
     $school->storageSetting()->update(['public_url' => 'https://media.example.test']);
-    $plan = Plan::factory()->for($course)->active()->create(['price_cents' => 4990]);
+    $course->setRelation('school', $school)->update(['status' => 'published', 'presentation_enabled' => true, 'certificate_title' => 'Certificado de Gestão']);
+    $plan = Plan::factory()->for($course)->active()->create(['price_cents' => 4990, 'certificate_hours' => 40]);
     $enrollment = Enrollment::factory()->for($course)->for($plan)->create(['created_at' => '2026-12-01 09:00:00']);
     $lead = $enrollment->lead;
     $lead->forceFill(['name' => 'João de Araújo', 'email' => 'aluno@example.test', 'password' => Hash::make('Inicial123456')])->save();
 
-    $writer = app(CourseRecordWriter::class);
-    $png = blankCertificatePng();
-    $fields = [
-        'title' => 'Certificado de Gestão', 'hours' => 40, 'requirements' => 'Declarar a conclusão da formação.',
-        'status' => 'published', 'plan_ids' => [$plan->id],
-        'model_image_path' => app(CourseFiles::class)->store(UploadedFile::fake()->image('demonstrativo.png'), $course, 'certificates'),
-        'template_front_path' => UploadedFile::fake()->createWithContent('frente.png', $png),
-    ];
-    if ($back) {
-        $fields['template_back_path'] = UploadedFile::fake()->createWithContent('verso.png', $png);
-    }
-    $certificate = $writer->save($course, Certificate::class, $fields);
-    if ($enable) {
-        $certificate = $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => certificateMap($back)], $certificate);
-    }
-
-    $params = ['studentSchool' => $school->slug, 'course' => $course->slug, 'certificate' => $certificate->id];
+    $params = ['studentSchool' => $school->slug, 'course' => $course->slug];
     $routes = fn (string $action, array $query = []): string => route('student.study.certificates.'.$action, $params + $query);
 
-    return [$course, $certificate, $enrollment, $lead, $routes, $admin, $storage];
+    return [$course, $enrollment, $lead, $routes, $admin, $storage];
 }
 
 function logInForCertificate(School $school, string $email = 'aluno@example.test'): void
@@ -116,8 +113,9 @@ beforeEach(function (): void {
 });
 
 test('only the enrolled student can confer and issue an immutable PNG with a public QR', function (): void {
-    [$course, $certificate, $enrollment, $lead, $route] = issuanceFixture(back: true);
+    [$course, $enrollment, $lead, $route] = issuanceFixture(back: true);
     $school = $course->school;
+    $course->update(['capture_enabled' => true]);
     $access = app(CourseAccess::class);
     $registration = $access->register($course, ['name' => $lead->name, 'whatsapp' => '+'.$lead->whatsapp_normalized], []);
     $this->withCookie($access->cookieName($course), $registration['token'])->get($route('conference'))->assertForbidden();
@@ -125,7 +123,7 @@ test('only the enrolled student can confer and issue an immutable PNG with a pub
     logInForCertificate($school);
 
     $this->get(route('student.study.course', ['studentSchool' => $school->slug, 'course' => $course->slug, 'tab' => 'certificados']))
-        ->assertOk()->assertSee('Gerar certificado')->assertDontSee($certificate->template_front_path);
+        ->assertOk()->assertSee('Gerar certificado')->assertDontSee($course->school->certificate_template_front_path);
     $conference = $this->get($route('conference'))->assertOk()->assertSee('João de Araújo')
         ->assertSee('2026-12-01')->assertSee('2026-12-10')->assertSee('R$ 49,90')
         ->assertSeeTextInOrder(['1. Confira seus dados', 'Salvar e atualizar prévia', '2. Confira seu certificado', 'Frente', 'Verso', 'Gerar meu certificado'])
@@ -150,7 +148,12 @@ test('only the enrolled student can confer and issue an immutable PNG with a pub
     $history = ['studentSchool' => $school->slug, 'issuedCertificate' => $issued->id];
     $show = route('student.certificates.show', $history);
     $this->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])->assertRedirect($show);
+    $upgrade = Plan::factory()->for($course)->active()->create(['certificate_hours' => 240]);
+    Enrollment::factory()->for($course)->for($upgrade, 'plan')->for($lead)->create();
+    $this->get($route('conference'))->assertRedirect($show);
+    $this->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])->assertRedirect($show);
     $this->assertDatabaseCount('issued_certificates', 1);
+    expect($issued->refresh()->hours_snapshot)->toBe(40);
     expect($issued->enrollment_id)->toBe($enrollment->id)
         ->and($issued->getRawOriginal('issued_at'))->toBe('2026-12-10 15:00:00')
         ->and($issued->start_date->toDateString())->toBe('2026-11-27');
@@ -163,9 +166,10 @@ test('only the enrolled student can confer and issue an immutable PNG with a pub
     expect($disk->get($issued->front_image_path))->not->toStartWith("\x89PNG")
         ->and(Crypt::decryptString($disk->get($issued->front_image_path)))->toBe($front);
 
-    app(CourseRecordWriter::class)->save($course, Certificate::class, [
+    saveIssuanceTemplate($school, [
         'template_front_path' => UploadedFile::fake()->createWithContent('outra-arte.png', blankCertificatePng()),
-    ], $certificate);
+        'reviewed_template' => true,
+    ]);
     expect($this->get($frontUrl)->assertOk()->getContent())->toBe($front);
     $enrollment->forceFill(['status' => 'revoked'])->save();
     $course->update(['title' => 'Curso renomeado', 'status' => 'archived']);
@@ -185,7 +189,7 @@ test('only the enrolled student can confer and issue an immutable PNG with a pub
 });
 
 test('name changes once with acknowledgment, and an unselected CPF is discarded', function (): void {
-    [$course, $certificate, $enrollment, $lead, $route] = issuanceFixture();
+    [$course, , $lead, $route] = issuanceFixture();
     logInForCertificate($course->school);
     $this->from($route('conference'))->post($route('name'), ['student_name' => 'João Araújo'])
         ->assertSessionHasErrors('name_acknowledged');
@@ -209,18 +213,42 @@ test('name changes once with acknowledgment, and an unselected CPF is discarded'
         ->and($draft->student_name)->toBe('João Luiz de Araújo');
 });
 
-test('eligibility follows the union of plans and a changed reference or default date needs confirmation', function (): void {
-    [$course, $certificate, $first, $lead, $route] = issuanceFixture();
+test('an upgrade before issuance requires confirmation of the new highest hours and keeps a single draft', function (): void {
+    [$course, $first, $lead, $route] = issuanceFixture();
+    logInForCertificate($course->school);
+    $this->post($route('name'), ['student_name' => 'João Luiz de Araújo', 'name_acknowledged' => 1])->assertRedirect($route('conference'));
+    $revision = $this->get($route('conference'))->assertOk()->assertSee('40 horas')->viewData('revision');
+    $upgrade = Plan::factory()->for($course)->active()->create(['certificate_hours' => 120]);
+    $second = Enrollment::factory()->for($course)->for($upgrade, 'plan')->for($lead)->create();
+
+    $this->from($route('conference'))->post($route('issue'), ['confirmed' => 1, 'revision' => $revision])
+        ->assertSessionHasErrors('certificate');
+    $this->assertDatabaseCount('issued_certificates', 1);
+    $this->assertDatabaseHas('issued_certificates', ['status' => 'draft', 'student_name' => 'João Luiz de Araújo']);
+
+    $view = $this->get($route('conference'))->assertOk()->assertSee('120 horas')->assertSee('João Luiz de Araújo');
+    $this->post($route('issue'), [
+        'confirmed' => 1, 'revision' => $view->viewData('revision'), 'enrollment_id' => $first->id, 'certificate_hours' => 999,
+    ])->assertRedirect();
+    $issued = IssuedCertificate::sole();
+    expect($issued->enrollment_id)->toBe($second->id);
+    expect($issued->hours_snapshot)->toBe(120);
+});
+
+test('only active enrollments with hours at purchase confer a certificate and changed dates require confirmation', function (): void {
+    [$course, $first, $lead, $route] = issuanceFixture();
     $school = $course->school;
     $first->plan->update(['status' => 'inactive']);
-    $secondPlan = Plan::factory()->for($course)->active()->create();
-    $second = Enrollment::factory()->for($course)->for($secondPlan, 'plan')->for($lead)->create(['created_at' => '2026-12-05 09:00:00']);
+    $noCertificate = Plan::factory()->for($course)->active()->create();
+    Enrollment::factory()->for($course)->for($noCertificate, 'plan')->for($lead)->create();
+    $noCertificate->update(['certificate_hours' => 200]);
     logInForCertificate($school);
 
     $this->get($route('conference'))->assertOk()->assertSee('2026-12-01');
     $first->forceFill(['status' => 'revoked'])->save();
     $this->get($route('conference'))->assertNotFound();
-    $certificate->plans()->attach($secondPlan, ['school_id' => $school->id, 'course_id' => $course->id]);
+    $secondPlan = Plan::factory()->for($course)->active()->create(['certificate_hours' => 60]);
+    $second = Enrollment::factory()->for($course)->for($secondPlan, 'plan')->for($lead)->create(['created_at' => '2026-12-05 09:00:00']);
     $revision = $this->get($route('conference'))->assertOk()->assertSee('2026-12-05')->viewData('revision');
     $this->travel(1)->days();
     $this->from($route('conference'))->post($route('issue'), ['confirmed' => '1', 'revision' => $revision])->assertSessionHasErrors('certificate');
@@ -239,7 +267,7 @@ test('eligibility follows the union of plans and a changed reference or default 
 });
 
 test('a failed second image leaves the draft retryable and another student cannot download the result', function (): void {
-    [$course, $certificate, $enrollment, $lead, $route, , $storage] = issuanceFixture(back: true);
+    [$course, $enrollment, , $route, , $storage] = issuanceFixture(back: true);
     logInForCertificate($course->school);
     $this->post($route('save'), ['start_date' => '2026-12-02', 'completion_date' => '2026-12-09'])->assertRedirect();
     $revision = $this->get($route('conference'))->viewData('revision');
@@ -265,44 +293,43 @@ test('a failed second image leaves the draft retryable and another student canno
         ->assertNotFound();
 });
 
-test('admin validates, previews and copies encrypted templates separately from commercial images', function (): void {
-    [$course, $certificate, $enrollment, $lead, $route, $admin] = issuanceFixture(enable: false);
-    $writer = app(CourseRecordWriter::class);
+test('admin validates and previews the encrypted school template and course copies inherit the original plan hours', function (): void {
+    [$course, $enrollment, $lead] = issuanceFixture(enable: false);
+    $school = $course->school;
     $disk = schoolMediaDisk($course);
-    $draftTemplate = $certificate->template_front_path;
-    expect($certificate->issue_enabled)->toBeFalse()
-        ->and($disk->get($draftTemplate))->not->toStartWith("\x89PNG")
+    $draftTemplate = $school->certificate_template_front_path;
+    expect(app(CertificateTemplateResolver::class)->configured($school))->toBeFalse();
+    expect($disk->get($draftTemplate))->not->toStartWith("\x89PNG")
         ->and(Crypt::decryptString($disk->get($draftTemplate)))->toBe(blankCertificatePng());
-    expect(fn () => $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => []], $certificate))
-        ->toThrow(ValidationException::class);
     $invalid = array_replace(certificateMap(), ['qr_code' => ['page' => 'front', 'x' => 0.95, 'y' => 0.3, 'size' => 0.23]]);
-    expect(fn () => $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => $invalid], $certificate))
-        ->toThrow(ValidationException::class);
-    $certificate = $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => certificateMap()], $certificate);
-    $preview = $this->get(route('preview.certificate.test', [$course, $certificate, 'front']))->assertOk()->getContent();
+    expect(fn () => saveIssuanceTemplate($school, ['layout_map' => $invalid]))->toThrow(ValidationException::class);
+    $school = saveIssuanceTemplate($school, ['layout_map' => certificateMap()]);
+    expect(fn () => saveIssuanceTemplate($school, ['layout_map' => []]))->toThrow(ValidationException::class);
+    $preview = $this->get(route('preview.school-certificate.test', [$school, 'front']))->assertOk()->getContent();
     expect(decodeCertificateQr($preview))->toContain('sem validade');
     $this->assertDatabaseCount('issued_certificates', 0);
 
     setAdminPanel();
-    Livewire::test(CertificatesRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
-        ->mountTableAction('edit', $certificate)->assertSet('mountedActions.0.name', 'edit')
-        ->assertTableActionDataSet(['issue_enabled' => true, 'layout_map' => certificateMap()]);
+    Livewire::test(PlansRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
+        ->mountTableAction('edit', $enrollment->plan)->assertSet('mountedActions.0.name', 'edit')
+        ->assertTableActionDataSet(['certificate_hours' => 40]);
     Livewire::test(IssuedCertificatesRelationManager::class, ['ownerRecord' => $lead, 'pageClass' => ViewLead::class])
         ->assertSee('Nenhum certificado emitido');
 
-    $copyCourse = app(CourseDuplication::class)->duplicate($course);
-    $copy = $copyCourse->certificates()->sole();
-    expect($copy->status)->toBe('draft')->and($copy->issue_enabled)->toBeFalse()->and($copy->template_front_path)->not->toBe($draftTemplate)
-        ->and($disk->get($copy->template_front_path))->toBe($disk->get($draftTemplate));
-    $certificate = $writer->save($course, Certificate::class, [
+    $copy = app(CourseDuplication::class)->duplicate($course);
+    expect($copy->status)->toBe('draft');
+    expect($copy->plans()->sole()->certificate_hours)->toBe(40);
+    expect($copy->school->certificate_template_front_path)->toBe($draftTemplate);
+    $school = saveIssuanceTemplate($school, [
         'template_front_path' => UploadedFile::fake()->createWithContent('frente.png', blankCertificatePng()),
-    ], $certificate);
-    expect($certificate->issue_enabled)->toBeFalse()->and($certificate->layout_map)->toBe([]);
+        'reviewed_template' => true,
+    ]);
+    expect($copy->school->fresh()->certificate_template_front_path)->toBe($school->certificate_template_front_path)->not->toBe($draftTemplate);
 });
 
 test('a newly purchased plan exposes its certificate after the first access password change', function (): void {
     Queue::fake();
-    [$course, $certificate, $existing, , $route] = issuanceFixture();
+    [$course, $existing, , $route] = issuanceFixture();
     $school = $course->school;
     $token = 'ef_'.str_repeat('a', 64);
     $school->forceFill(['enrollment_api_token_hash' => hash('sha256', $token)])->save();
@@ -311,6 +338,7 @@ test('a newly purchased plan exposes its certificate after the first access pass
         'course_id' => $course->id, 'plan_id' => $existing->plan_id, 'source' => 'gateway', 'external_reference' => 'VENDA-CERT',
     ])->assertCreated();
     $enrollment = Enrollment::findOrFail($response->json('enrollment_id'));
+    expect($enrollment->certificate_hours)->toBe(40);
     $enrollment->lead->forceFill(['password' => Hash::make('Inicial123456')])->save();
     $this->get($route('conference'))->assertForbidden();
     $this->post(route('student.login.submit', $school->slug), ['identifier' => 'cecilia@example.test', 'password' => 'Inicial123456'])
@@ -323,7 +351,7 @@ test('a newly purchased plan exposes its certificate after the first access pass
 });
 
 test('an enrollment lost while the files are being written prevents publication and keeps them eligible for cleanup', function (): void {
-    [$course, $certificate, $enrollment, , $route, , $storage] = issuanceFixture();
+    [$course, $enrollment, , $route, , $storage] = issuanceFixture();
     logInForCertificate($course->school);
     $revision = $this->get($route('conference'))->assertOk()->viewData('revision');
     $settings = $course->school->storageSetting()->firstOrFail();
@@ -344,11 +372,11 @@ test('an enrollment lost while the files are being written prevents publication 
     touch($disk->path($paths[0]), now()->subDays(2)->timestamp);
     $this->artisan('eduflow:prune-files', ['--no-interaction' => true])->assertSuccessful();
     $disk->assertMissing($paths[0]);
-    $disk->assertExists($certificate->template_front_path);
+    $disk->assertExists($course->school->certificate_template_front_path);
 });
 
 test('a concurrent request waits for the same issued certificate', function (): void {
-    [$course, $certificate, , $lead, , , $storage] = issuanceFixture();
+    [$course, , $lead, , , $storage] = issuanceFixture();
     $settings = $course->school->storageSetting()->firstOrFail();
     $disk = schoolMediaDisk($course);
     $paused = Mockery::mock(FilesystemAdapter::class);
@@ -360,8 +388,8 @@ test('a concurrent request waits for the same issued certificate', function (): 
     });
     $storage->replaceDisk($settings, $paused);
     $issuer = app(CertificateIssuer::class);
-    $revision = $issuer->conference($lead, $course, $certificate)['revision'];
-    $issue = fn (): IssuedCertificate => $issuer->issue($lead, $course, $certificate, $revision);
+    $revision = $issuer->conference($lead, $course)['revision'];
+    $issue = fn (): IssuedCertificate => $issuer->issue($lead, $course, $revision);
     $first = new Fiber($issue);
     $first->start();
 
@@ -379,12 +407,11 @@ test('a concurrent request waits for the same issued certificate', function (): 
 });
 
 test('an A4 size certificate keeps its original resolution and renders accented names and the QR', function (): void {
-    [$course, $certificate, , $lead, $route] = issuanceFixture();
-    $writer = app(CourseRecordWriter::class);
-    $certificate = $writer->save($course, Certificate::class, [
+    [$course, , $lead, $route] = issuanceFixture();
+    saveIssuanceTemplate($course->school, [
         'template_front_path' => UploadedFile::fake()->createWithContent('frente-a4.png', blankCertificatePng(3508, 2480)),
-    ], $certificate);
-    $writer->save($course, Certificate::class, ['issue_enabled' => true, 'layout_map' => certificateMap()], $certificate);
+        'reviewed_template' => true,
+    ]);
     $lead->forceFill(['name' => 'João Luiz de Araújo e Maria Aparecida Gonçalves de Albuquerque'])->save();
     logInForCertificate($course->school);
     $revision = $this->get($route('conference'))->assertOk()->viewData('revision');
@@ -397,22 +424,19 @@ test('an A4 size certificate keeps its original resolution and renders accented 
         ->and(decodeCertificateQr($png))->toBe($issued->verificationUrl());
 });
 
-test('the member tab distinguishes a missing template from a certificate offered through another plan', function (): void {
-    [$course, $certificate] = issuanceFixture(enable: false);
-    $otherPlan = Plan::factory()->for($course)->active()->create(['price_cents' => 7990]);
-    app(CourseRecordWriter::class)->save($course, Certificate::class, [
-        'title' => 'Certificado de Informática', 'hours' => 40, 'requirements' => 'Declarar a conclusão.',
-        'status' => 'published', 'plan_ids' => [$otherPlan->id], 'model_image_path' => $certificate->model_image_path,
-    ]);
+test('a missing school template prevents issuance even if the student has a right to a certificate', function (): void {
+    [$course, , , $route] = issuanceFixture(enable: false);
     logInForCertificate($course->school);
+
     $this->get(route('student.study.course', [
         'studentSchool' => $course->school->slug, 'course' => $course->slug, 'tab' => 'certificados',
-    ]))->assertOk()->assertSee('Emissão temporariamente indisponível.')->assertSee('Disponível em outro plano.')
-        ->assertSee('Ver planos')->assertDontSee('Gerar certificado');
+    ]))->assertOk()->assertSee('Emissão temporariamente indisponível.')->assertDontSee('Gerar certificado');
+    $this->get($route('conference'))->assertUnprocessable()->assertSee('temporariamente indisponível');
+    $this->assertDatabaseCount('issued_certificates', 0);
 });
 
 test('administrators can disable and reactivate the same certificate without losing its files or history', function (): void {
-    [$course, $certificate, $enrollment, $lead, $route, $admin] = issuanceFixture(back: true);
+    [$course, $enrollment, $lead, $route] = issuanceFixture(back: true);
     logInForCertificate($course->school);
     $revision = $this->get($route('conference'))->viewData('revision');
     $this->post($route('issue'), ['confirmed' => 1, 'revision' => $revision])->assertRedirect();
@@ -442,9 +466,9 @@ test('administrators can disable and reactivate the same certificate without los
     $this->post($route('save'), ['start_date' => '2026-12-01', 'completion_date' => '2026-12-10'])->assertConflict();
     $this->post($route('name'), ['student_name' => 'Outro nome', 'name_acknowledged' => 1])->assertConflict();
     $this->get($route('preview', ['side' => 'front']))->assertConflict();
-    expect(fn () => app(CertificateIssuer::class)->issue($lead, $course, $certificate, $revision))
+    expect(fn () => app(CertificateIssuer::class)->issue($lead, $course, $revision))
         ->toThrow(HttpException::class);
-    expect(fn () => app(CourseRecordWriter::class)->delete($course, $certificate))->toThrow(ValidationException::class);
+    expect(fn () => saveIssuanceTemplate($course->school, ['template_front_path' => null]))->toThrow(ValidationException::class);
 
     $disk = schoolMediaDisk($course);
     foreach ([$issued->front_image_path, $issued->back_image_path] as $path) {
@@ -469,17 +493,15 @@ test('administrators can disable and reactivate the same certificate without los
 });
 
 test('the administrative list searches identities, filters records and isolates the selected school', function (): void {
-    [$course, $certificate, $enrollment, $lead] = issuanceFixture();
+    [$course, $enrollment, $lead] = issuanceFixture();
     $lead->forceFill(['name' => 'Aluno Atual', 'email' => 'busca@example.test', 'whatsapp_normalized' => '5527991234567'])->save();
     $active = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create([
-        'certificate_id' => $certificate->id, 'status' => 'issued', 'student_name' => 'Nome Original',
+        'status' => 'issued', 'student_name' => 'Nome Original',
         'certificate_title_snapshot' => 'Gestão', 'course_title_snapshot' => $course->title, 'issued_at' => now('UTC'),
         'verification_token' => str_repeat('b', 64),
     ]);
     $disabled = IssuedCertificate::factory()->create(['status' => 'disabled', 'issued_at' => now('UTC'), 'verification_token' => str_repeat('c', 64)]);
-    $draft = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create([
-        'certificate_id' => Certificate::factory()->for($course)->create()->id,
-    ]);
+    $draft = IssuedCertificate::factory()->state(['enrollment_id' => Enrollment::factory()->for($course)])->create();
     $otherCourse = Course::factory()->for($course->school)->create();
     $otherEnrollment = Enrollment::factory()->for($otherCourse)->create();
     $sameSchool = IssuedCertificate::factory()->state(['enrollment_id' => $otherEnrollment->id])->create([
@@ -502,8 +524,8 @@ test('the administrative list searches identities, filters records and isolates 
 });
 
 test('certificate status changes enforce school permissions, exclude drafts and are idempotent', function (): void {
-    [$course, $certificate, $enrollment, , $route, $admin] = issuanceFixture();
-    $issued = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create(['certificate_id' => $certificate->id, 'status' => 'issued']);
+    [$course, $enrollment, , , $admin] = issuanceFixture();
+    $issued = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create(['status' => 'issued']);
     $service = app(IssuedCertificateStatus::class);
     $other = User::factory()->create();
     $inactive = User::factory()->create(['is_superadmin' => true, 'status' => 'inactive']);
@@ -517,7 +539,7 @@ test('certificate status changes enforce school permissions, exclude drafts and 
     $this->assertDatabaseHas('issued_certificates', ['id' => $issued->id, 'status' => 'issued']);
     $this->assertDatabaseHas('issued_certificates', ['id' => $foreign->id, 'status' => 'issued']);
 
-    $draft = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create(['certificate_id' => Certificate::factory()->for($course)->create()->id]);
+    $draft = IssuedCertificate::factory()->state(['enrollment_id' => Enrollment::factory()->for($course)])->create();
     expect(fn () => $service->setActive($admin, $draft, false))->toThrow(HttpException::class);
     $service->setActive($admin, $issued, false);
     $updated = $issued->fresh()->updated_at;
@@ -530,9 +552,9 @@ test('certificate status changes enforce school permissions, exclude drafts and 
 });
 
 test('administrators can permanently delete a finalized certificate after seeing the warning', function (string $status): void {
-    [$course, $certificate, $enrollment] = issuanceFixture();
+    [$course, $enrollment] = issuanceFixture();
     $issued = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create([
-        'certificate_id' => $certificate->id, 'status' => $status,
+        'status' => $status,
         'verification_token' => str_repeat('e', 64), 'issued_at' => now('UTC'),
     ]);
     $this->withSession(['school_context_id' => $course->school_id]);
@@ -544,14 +566,14 @@ test('administrators can permanently delete a finalized certificate after seeing
     $page->callMountedTableAction()->assertNotified()->assertCanNotSeeTableRecords([$issued]);
 
     $this->assertModelMissing($issued);
-    $this->assertModelExists($certificate);
+    $this->assertModelExists($enrollment->plan);
     $this->assertModelExists($enrollment);
     $this->get($issued->verificationUrl())->assertNotFound();
 })->with(['issued', 'disabled']);
 
 test('certificate deletion rejects drafts, inactive administrators and records outside the selected school', function (): void {
-    [$course, $certificate, $enrollment, , , $admin] = issuanceFixture();
-    $draft = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create(['certificate_id' => $certificate->id]);
+    [$course, $enrollment, , , $admin] = issuanceFixture();
+    $draft = IssuedCertificate::factory()->state(['enrollment_id' => $enrollment->id])->create();
     $foreign = IssuedCertificate::factory()->create(['status' => 'issued']);
     $inactive = User::factory()->create(['is_superadmin' => true, 'status' => 'inactive']);
     $outsider = User::factory()->create();

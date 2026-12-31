@@ -1,4 +1,6 @@
 @php
+    $maximumHours = $certificatePlans->max('certificate_hours');
+    $hoursLabel = ($certificatePlans->pluck('certificate_hours')->unique()->count() > 1 ? 'até ' : '').$maximumHours.'h';
     $video = app(\App\Services\VideoUrl::class)->embed($course->presentation_video_url);
     $description = $course->presentation_description ?: $course->description;
     $hasLearningSection = filled($course->learning_description) || ! empty($course->presentation_benefits);
@@ -69,7 +71,7 @@
     </section>
 
     <div class="page-width grid grid-cols-1 gap-7 lg:gap-10">
-        @if($presentationContents->isNotEmpty() || $certificates->isNotEmpty())
+        @if($presentationContents->isNotEmpty() || $certificatePlans->isNotEmpty())
             <dl class="grid grid-flow-col auto-cols-fr divide-x divide-slate-200 rounded-2xl border border-slate-200 bg-white py-3 sm:py-5">
                 @foreach(['pdf' => ['Apostilas', 'book-open'], 'video' => ['Aulas', 'circle-play']] as $type => [$label, $icon])
                     @php($items = $presentationContents->where('type', $type))
@@ -80,10 +82,10 @@
                         </div>
                     @endif
                 @endforeach
-                @if($certificates->isNotEmpty())
+                @if($certificatePlans->isNotEmpty())
                     <div class="flex min-w-0 flex-col items-center gap-1 px-1 text-center">
-                        <dt class="contents"><span aria-hidden="true" class="grid size-7 place-items-center text-brand-ink"><i data-lucide="award" class="size-5" aria-hidden="true"></i></span><span class="sr-only">Certificações</span></dt>
-                        <dd class="contents"><span class="text-xl leading-none font-extrabold">{{ $certificates->count() }}</span><span aria-hidden="true" class="text-xs font-semibold">{{ $certificates->count() === 1 ? 'Certificação' : 'Certificações' }}</span></dd>
+                        <dt class="contents"><span aria-hidden="true" class="grid size-7 place-items-center text-brand-ink"><i data-lucide="award" class="size-5" aria-hidden="true"></i></span><span class="sr-only">Certificado</span></dt>
+                        <dd class="contents"><span class="text-xl leading-none font-extrabold">{{ $hoursLabel }}</span><span aria-hidden="true" class="text-xs font-semibold">Certificado</span></dd>
                     </div>
                 @endif
             </dl>
@@ -124,20 +126,19 @@
             </section>
         @endif
 
-        @if($certificates->isNotEmpty())
-            @php($sample = $certificates->first())
-            @php($model = $sample->modelImages()[0] ?? null)
+        @if($certificatePlans->isNotEmpty())
+            @php($sample = $certificatePlans->firstWhere('certificate_hours', $maximumHours))
             <a href="{{ $url('certificados') }}" class="flex min-h-16 items-center gap-3 rounded-2xl border border-brand/15 bg-white p-4 shadow-sm hover:border-brand sm:p-5">
-                <span class="relative grid aspect-[1.414] w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-brand/5 text-brand-ink sm:w-32" @if($model) x-data="courseImage" @endif>
+                <span class="relative grid aspect-[1.414] w-20 shrink-0 place-items-center overflow-hidden rounded-lg bg-brand/5 text-brand-ink sm:w-32" @if($canIssueCertificate) x-data="courseImage" @endif>
                     <i data-lucide="award" class="size-7" aria-hidden="true"></i>
-                    @if($model)
-                        <img src="{{ $certificateUrls($sample, 0, $model)['url'] }}" alt="" loading="lazy" class="absolute inset-0 size-full bg-white object-contain"
+                    @if($canIssueCertificate)
+                        <img src="{{ $asset('certificate', $sample->id, ['side' => 'front']) }}" alt="" loading="lazy" class="absolute inset-0 size-full bg-white object-contain"
                             x-ref="image" x-on:load="imageLoaded()" x-on:error="imageFailed()" x-show="imageState === 'ready'" x-cloak>
                     @endif
                 </span>
                 <div class="grid min-w-0 flex-1 gap-1">
-                    <h2 class="text-base font-bold sm:text-lg">{{ $certificates->count() === 1 ? 'Certificado de '.$sample->hours.'h' : 'Certificados de até '.$certificates->max('hours').'h' }}</h2>
-                    <p class="text-sm text-brand-ink">{{ $model ? 'Ver modelo e requisitos' : 'Ver detalhes e requisitos' }}</p>
+                    <h2 class="text-base font-bold sm:text-lg">Certificado de {{ $hoursLabel }}</h2>
+                    <p class="text-sm text-brand-ink">{{ $canIssueCertificate ? 'Ver modelo e carga horária' : 'Ver carga horária por plano' }}</p>
                 </div>
                 <i data-lucide="chevron-right" class="size-5 shrink-0 text-brand-ink" aria-hidden="true"></i>
             </a>

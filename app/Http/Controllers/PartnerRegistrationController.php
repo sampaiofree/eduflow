@@ -7,10 +7,12 @@ use App\Models\School;
 use App\Models\User;
 use App\Services\PartnerPlatform;
 use App\Services\PartnerRegistration;
+use App\Services\PartnerRegistrationCodes;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class PartnerRegistrationController extends Controller
@@ -29,36 +31,60 @@ class PartnerRegistrationController extends Controller
 
         return view('filament.partner-registration', [
             'autoConfirm' => $this->platform->autoConfirmRegistration(),
-            'canSend' => $this->platform->sender() !== null,
+            'canSend' => $this->platform->registrationSender() !== null,
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
         abort_unless($this->platform->open(), 404);
-        $data = $request->validate(['school_name' => 'required|string|max:255', ...($request->user() ? [] : [
-            'name' => 'required|string|max:255', 'email' => 'required|email:rfc|max:255', 'password' => ['required', 'string', 'max:72', Password::min(12)->letters()->numbers()],
-        ])]);
+        $autoConfirm = $this->platform->autoConfirmRegistration();
+        if (! $autoConfirm && ! $this->platform->registrationSender()) {
+            throw ValidationException::withMessages(['email' => 'O envio de confirmações está temporariamente indisponível. Tente novamente mais tarde.']);
+        }
+        $data = $request->validate([
+            'whatsapp' => $autoConfirm ? 'exclude' : 'required|string|max:40',
+            'school_name' => 'required|string|max:255',
+            ...($request->user() ? [] : [
+                'name' => 'required|string|max:255',
+                'email' => 'required|email:rfc|max:255',
+                'password' => ['required', 'string', 'max:72', Password::min(12)->letters()->numbers()],
+            ]),
+        ], ['whatsapp.required' => 'Informe seu WhatsApp com DDD.']);
         $activated = $this->registration->start($data, $request->user());
         if ($activated !== null) {
             return $this->enterSchool($request, ...$activated);
         }
 
-        return redirect()->route('partner.check')->with('masked', Str::mask($request->user()?->email ?? $data['email'], '*', 1, -4));
+        return redirect()->route('partner.check');
     }
 
-    public function check(): View
+    public function check(PartnerRegistrationCodes $codes): View
     {
-        abort_unless(session('partner_request'), 404);
-        session()->keep('masked');
+        $row = $codes->current();
+        $viaWhatsApp = $row->email_verified_at !== null;
 
-        return view('filament.partner-registration', ['sent' => true]);
+        return view('filament.partner-registration', [
+            'viaWhatsApp' => $viaWhatsApp,
+            'masked' => $viaWhatsApp ? Str::mask($row->whatsapp, '*', 0, -4) : Str::mask($row->email, '*', 1, -4),
+            'schoolName' => $row->school_name,
+            'expired' => $codes->expired($row),
+        ]);
     }
 
-    public function resend(): RedirectResponse
+    public function verify(Request $request): RedirectResponse
     {
-        $this->registration->resend((string) session('partner_request'));
-        session()->keep('masked');
+        $input = $request->validate(['code' => ['required', 'string', 'regex:/\A[0-9]{6}\z/']], [
+            'code.*' => 'Digite os seis dígitos do código.',
+        ]);
+        $activated = $this->registration->verifyCode($input['code'], $request->user());
+
+        return $activated ? $this->enterSchool($request, ...$activated) : redirect()->route('partner.check');
+    }
+
+    public function resend(PartnerRegistrationCodes $codes): RedirectResponse
+    {
+        $codes->send($codes->current());
 
         return redirect()->route('partner.check')->with('resent', true);
     }

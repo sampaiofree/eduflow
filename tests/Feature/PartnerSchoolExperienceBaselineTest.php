@@ -125,6 +125,7 @@ test('the current two-course partner journey requires acquired rights, private s
     Queue::assertNotPushed(SendEnrollmentNotice::class);
 
     SchoolStorageSetting::factory()->for($partner)->create();
+    configureSchoolCertificate($videoDraft->school);
     $publishing->publish($videoDraft);
     $this->get(route('public.course', [$partner->slug, $videoDraft->slug]))->assertOk();
     expect($materialDraft->fresh()->status)->toBe('draft');

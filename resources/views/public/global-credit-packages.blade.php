@@ -9,6 +9,9 @@
             @if($packages->isNotEmpty())
                 <p class="mt-5 leading-relaxed text-slate-600">Para cursos individuais, conte um crédito por matrícula. Para combos, multiplique as matrículas pelo número de cursos oficiais diferentes em cada combo.</p>
             @endif
+            @if($directCheckout && $salesOpen)
+                <p class="mt-4 leading-relaxed text-brand-ink">Pague direto na Kavoo. Após a aprovação, você receberá um link por e-mail para criar ou escolher sua escola. <strong>Já tem conta? Use o mesmo e-mail na compra.</strong></p>
+            @endif
         </div>
 
         <div class="mt-10 flex flex-wrap justify-center gap-5">
@@ -64,7 +67,12 @@
                         </button>
                     @elseif($package->demo || ($package->available && $canBuy && $package->checkout_url))
                         <a href="{{ $package->demo ? '#demonstracao-'.$package->quantity : $package->checkout_url }}" class="button-primary" rel="noopener noreferrer">
-                            Comprar {{ $quantityLabel }} <x-heroicon-m-arrow-up-right class="size-4 shrink-0" aria-hidden="true" />
+                            @if($directCheckout && !$package->demo)
+                                Comprar agora <span class="sr-only">{{ $quantityLabel }}</span>
+                            @else
+                                Comprar {{ $quantityLabel }}
+                            @endif
+                            <x-heroicon-m-arrow-up-right class="size-4 shrink-0" aria-hidden="true" />
                         </a>
                         @if($package->demo)
                             <div id="demonstracao-{{ $package->quantity }}" class="mt-4 hidden scroll-mt-64 rounded-xl bg-blue-50 p-4 text-sm leading-relaxed target:block">
@@ -92,15 +100,13 @@
             @if($packages->contains(fn ($package) => $package->bonus_credits > 0))
                 <p>O bônus entra no saldo junto com os créditos comprados e segue a mesma validade e as mesmas regras de uso e recuperação.</p>
             @endif
-            @if($preview || $hasDemo || ($salesOpen && (!$loggedIn || $canBuy)))
+            @if($preview || $hasDemo || (!$directCheckout && $salesOpen && (!$loggedIn || $canBuy)))
                 <p>Na Kavoo, pague com o <strong>mesmo e-mail da sua conta {{ $brand }}</strong>. Depois da aprovação, abra o link recebido por e-mail e confirme a escola que receberá os créditos.</p>
             @endif
-            @if(!$preview && !$canBuy)
-                @if($registrationOpen)
-                    <p>Ainda não tem uma escola parceira? <a class="font-semibold text-brand-ink underline underline-offset-4" href="{{ route('partner.create', ['origem' => 'creditos']) }}">Crie sua escola grátis</a></p>
-                @elseif($salesOpen)
-                    <p>A compra requer uma conta habilitada para administrar uma escola parceira.</p>
-                @endif
+            @if(!$preview && $registrationOpen)
+                <p>Prefere se cadastrar primeiro? <a class="font-semibold text-brand-ink underline underline-offset-4" href="{{ route('partner.create', ['origem' => 'creditos']) }}">Crie sua escola grátis</a></p>
+            @elseif(!$preview && !$canBuy && $salesOpen)
+                <p>A compra requer uma conta habilitada para administrar uma escola parceira.</p>
             @endif
         </div>
     </div>

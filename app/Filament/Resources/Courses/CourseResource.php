@@ -8,7 +8,6 @@ use App\Filament\Resources\Courses\Pages\EditMaterial;
 use App\Filament\Resources\Courses\Pages\ImportContents;
 use App\Filament\Resources\Courses\Pages\ListCourses;
 use App\Filament\Resources\Courses\Pages\ManageLicensing;
-use App\Filament\Resources\Courses\RelationManagers\CertificatesRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\PdfsRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\PlansRelationManager;
 use App\Filament\Resources\Courses\RelationManagers\VideosRelationManager;
@@ -56,7 +55,6 @@ class CourseResource extends Resource
     private const RELATION_ICONS = [
         PdfsRelationManager::class => Heroicon::OutlinedBookOpen,
         VideosRelationManager::class => Heroicon::OutlinedPlayCircle,
-        CertificatesRelationManager::class => Heroicon::OutlinedAcademicCap,
         PlansRelationManager::class => Heroicon::OutlinedBanknotes,
     ];
 
@@ -93,7 +91,7 @@ class CourseResource extends Resource
                 ->description(fn (CreateCourse|EditCourse $livewire): string => match (true) {
                     $livewire instanceof CreateCourse => 'O curso já começa com as frases recomendadas. Você pode personalizá-las abaixo.',
                     $livewire->applySalesTextsOnSave => 'Textos preenchidos. Salve o curso para atualizar também os títulos das páginas e os botões e destaques de todos os planos.',
-                    default => 'Personalize o cadastro e os botões abaixo. Nas abas Planos e Certificados, use “Editar texto da página” para ajustar os títulos e as descrições.',
+                    default => 'Personalize o cadastro e os botões abaixo. Na aba Planos, use “Editar texto da página” para ajustar os títulos e as descrições.',
                 })
                 ->schema([
                     Action::make('applyRecommendedTexts')
@@ -102,7 +100,7 @@ class CourseResource extends Resource
                         ->modalHeading('Usar textos recomendados?')
                         ->modalDescription(fn (string $operation): string => $operation === 'create'
                             ? 'Vamos preencher novamente os botões, os rótulos e as mensagens de cadastro. Você pode ajustar as frases antes de criar o curso.'
-                            : 'Ao salvar, você substituirá as mensagens de cadastro, os rótulos, a barra comercial, o título da seção de benefícios, os textos das páginas de planos e certificados e os botões e destaques de todos os planos. O aviso de compra volta a seguir o padrão da escola. Preços, links e condições de entrega serão mantidos.')
+                            : 'Ao salvar, você substituirá as mensagens de cadastro, os rótulos, a barra comercial, o título da seção de benefícios, os textos das páginas de planos e certificado e os botões e destaques de todos os planos. O aviso de compra volta a seguir o padrão da escola. Preços, links e condições de entrega serão mantidos.')
                         ->modalSubmitActionLabel('Preencher textos')
                         ->action(function (CreateCourse|EditCourse $livewire): void {
                             $livewire->data = array_replace($livewire->data, Course::RECOMMENDED_SALES_TEXTS);
@@ -322,7 +320,7 @@ class CourseResource extends Resource
                 ->icon(self::RELATION_ICONS[$manager])
                 ->activeWhen(fn (): bool => $active === $manager)
                 ->url(static::getUrl('edit', ['record' => $course, 'relation' => $key]));
-            if ($platform && in_array($manager, [PlansRelationManager::class, CertificatesRelationManager::class], true)) {
+            if ($platform && $manager === PlansRelationManager::class) {
                 $commercial[] = $item;
             } else {
                 $items[] = $item;

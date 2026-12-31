@@ -8,12 +8,12 @@
             </dd>
         </div>
     @endforeach
-    <div @class(['flex min-w-0 items-center gap-1 rounded-xl px-2 @min-[15rem]:flex-col @min-[15rem]:px-1', 'bg-cta/7 text-cta-ink' => $plan->certificates->isNotEmpty(), 'bg-slate-100 text-slate-600' => $plan->certificates->isEmpty(), 'py-2' => $compact, 'py-1.5 @min-[18rem]:py-3' => ! $compact])>
-        <dt class="order-2 text-[0.6875rem] font-medium @min-[18rem]:text-xs">{{ match ($plan->certificates->count()) { 0 => 'Sem certificado', 1 => 'Certificado', default => $plan->certificates->count().' certificados' } }}</dt>
+    <div @class(['flex min-w-0 items-center gap-1 rounded-xl px-2 @min-[15rem]:flex-col @min-[15rem]:px-1', 'bg-cta/7 text-cta-ink' => $plan->certificate_hours !== null, 'bg-slate-100 text-slate-600' => $plan->certificate_hours === null, 'py-2' => $compact, 'py-1.5 @min-[18rem]:py-3' => ! $compact])>
+        <dt class="order-2 text-[0.6875rem] font-medium @min-[18rem]:text-xs">{{ $plan->certificate_hours ? 'Certificado' : 'Sem certificado' }}</dt>
         <dd class="flex items-center gap-1 text-xl font-extrabold tracking-tight" data-plan-content-type="certificate">
-            <i data-lucide="{{ $plan->certificates->isNotEmpty() ? 'award' : 'circle-x' }}" class="size-4 shrink-0" aria-hidden="true"></i>
-            @if($plan->certificates->isNotEmpty())
-                <span class="whitespace-nowrap">{{ $plan->certificates->max('hours') }}h</span>
+            <i data-lucide="{{ $plan->certificate_hours !== null ? 'award' : 'circle-x' }}" class="size-4 shrink-0" aria-hidden="true"></i>
+            @if($plan->certificate_hours !== null)
+                <span class="whitespace-nowrap">{{ $plan->certificate_hours }}h</span>
             @else
                 <span aria-hidden="true">—</span>
             @endif

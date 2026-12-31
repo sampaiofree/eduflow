@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\LicenseActivation;
 use App\Services\LicensingOfferWriter;
 use App\Services\SchoolCapabilities;
+use App\Services\SchoolIntegrationConnections;
 use App\Services\SchoolWallet;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -178,7 +179,111 @@ test('unconfirmed Kavoo events never create access or release credit', function 
     'missing buyer' => ['customer.email', null],
 ]);
 
-test('a global package cannot create an account or assign a wallet without a partner school', function (): void {
+test('public checkout lets a new buyer create the first school from the emailed claim exactly once', function (): void {
+    [$hook, $body, $package] = kavooCreditPurchase();
+    $package->forceFill(['bonus_credits' => 3])->save();
+    DB::table('platform_settings')->where('id', 1)->update(['partner_options' => '{"mode":"public"}']);
+    $this->get(route('global-credits.show'))->assertOk()->assertSeeText('Comprar agora')
+        ->assertSee('href="'.$package->checkout_url.'"', false)->assertDontSeeText('Entrar para comprar');
+    $this->mock(SchoolIntegrationConnections::class)->shouldReceive('sendEmail')->once()
+        ->withArgs(function (School $sender, string $email, string $subject, string $text) use (&$token): bool {
+            preg_match('~/ativar/([a-zA-Z0-9]{64})~', $text, $matches);
+            $token = $matches[1] ?? null;
+
+            return $token && $email === 'buyer@example.test' && str_contains($text, '23 créditos globais');
+        });
+    postKavooCreditPayment($hook, $body)->assertAccepted();
+    $this->get(route('licensing.claim.show', $token))->assertOk()->assertSeeText('Nome da escola')
+        ->assertSeeText('Crie sua senha')->assertSeeText('23 créditos globais')->assertDontSee('name="email"', false);
+    $activate = route('licensing.claim.activate', $token);
+    $this->post($activate, ['password' => 'curta'])->assertSessionHasErrors(['school_name', 'password']);
+    $input = ['school_name' => 'Escola Horizonte', 'password' => 'SenhaSegura123', 'password_confirmation' => 'SenhaSegura123',
+        'email' => 'outro@example.test', 'is_superadmin' => true];
+    $this->post($activate, $input + ['school_id' => $hook->school_id])->assertForbidden();
+    $this->assertDatabaseCount('users', 0);
+    $this->assertDatabaseCount('schools', 1);
+    $this->assertDatabaseCount('school_credit_lots', 0);
+    $this->post($activate, $input)->assertRedirect(PartnerCredits::getUrl(panel: 'admin'));
+    $user = User::sole();
+    $school = $user->schools()->sole();
+    $this->assertAuthenticatedAs($user);
+    expect($user->email)->toBe('buyer@example.test')->and($user->is_superadmin)->toBeFalse()
+        ->and($user->email_verified_at)->not->toBeNull()->and($school->partner_since)->not->toBeNull()
+        ->and($school->name)->toBe('Escola Horizonte')->and($school->operating_mode)->toBe('licensed')
+        ->and(app(SchoolWallet::class)->balance($school->id))->toBe(23);
+    $this->post($activate, $input)->assertNotFound();
+    $this->assertDatabaseCount('schools', 2);
+    $this->assertDatabaseCount('school_credit_lots', 1);
+});
+
+test('public registration never exposes an unavailable checkout or sells to the super admin', function (): void {
+    [, , $package] = kavooCreditPurchase();
+    DB::table('platform_settings')->where('id', 1)->update(['partner_options' => '{"mode":"public"}']);
+    $this->actingAs(User::factory()->create(['is_superadmin' => true]))
+        ->get(route('global-credits.show'))->assertOk()->assertDontSee($package->checkout_url);
+    auth()->logout();
+    config(['eduflow.licensing.paid_provider_verified' => false]);
+    $this->get(route('global-credits.show'))->assertOk()->assertSeeText('Vendas em breve')
+        ->assertDontSee($package->checkout_url)->assertDontSeeText('Comprar agora');
+});
+
+test('an account without a school can activate a public purchase after login without replacing its password', function (): void {
+    Queue::fake([SendLicensingClaim::class]);
+    [$hook, $body] = kavooCreditPurchase();
+    DB::table('platform_settings')->where('id', 1)->update(['partner_options' => '{"mode":"public"}']);
+    $buyer = User::factory()->create(['email' => 'buyer@example.test']);
+    postKavooCreditPayment($hook, $body)->assertAccepted();
+    $token = app(LicenseActivation::class)->issue(DB::table('licensing_orders')->sole()->id);
+    $this->get(route('licensing.claim.show', $token))->assertSeeText('Entre com sua conta')
+        ->assertSessionHas('url.intended', route('licensing.claim.show', $token));
+    $this->actingAs($buyer)->get(route('licensing.claim.show', $token))
+        ->assertSeeText('Nome da escola')->assertDontSeeText('Crie sua senha');
+    $this->post(route('licensing.claim.activate', $token), ['school_name' => 'Nova escola', 'password' => 'OutraSenha123'])
+        ->assertRedirect(PartnerCredits::getUrl(panel: 'admin'));
+    expect(User::sole()->password)->toBe($buyer->password)
+        ->and(app(SchoolWallet::class)->balance($buyer->schools()->sole()->id))->toBe(20);
+});
+
+test('guest checkout and school creation respect restrictions that change during payment', function (string $mode, ?string $pilot): void {
+    Queue::fake([SendLicensingClaim::class]);
+    [$hook, $body, $package] = kavooCreditPurchase();
+    DB::table('platform_settings')->where('id', 1)->update(['partner_options' => '{"mode":"public"}']);
+    postKavooCreditPayment($hook, $body)->assertAccepted();
+    $token = app(LicenseActivation::class)->issue(DB::table('licensing_orders')->sole()->id);
+    $this->get(route('licensing.claim.show', $token))->assertOk()->assertSeeText('Nome da escola');
+
+    DB::table('platform_settings')->where('id', 1)->update(['partner_options' => json_encode(['mode' => $mode])]);
+    config(['eduflow.licensing.pilot_emails' => $pilot]);
+    $this->get(route('global-credits.show'))->assertOk()->assertDontSee($package->checkout_url)->assertSeeText('Entrar para comprar');
+    $this->get(route('licensing.claim.show', $token))->assertDontSeeText('Nome da escola');
+    $this->post(route('licensing.claim.activate', $token), ['school_name' => 'Escola', 'password' => 'SenhaSegura123', 'password_confirmation' => 'SenhaSegura123'])->assertForbidden();
+    $this->assertDatabaseCount('users', 0);
+    $this->assertDatabaseCount('school_credit_lots', 0);
+    expect(app(LicenseActivation::class)->pending($token))->not->toBeNull();
+})->with([['invite', null], ['admin', null], ['public', 'pilot@example.test']]);
+
+test('an existing buyer must sign in and select the destination without creating another school', function (): void {
+    Queue::fake([SendLicensingClaim::class]);
+    [$hook, $body] = kavooCreditPurchase();
+    DB::table('platform_settings')->where('id', 1)->update(['partner_options' => '{"mode":"public"}']);
+    $schools = School::factory()->count(2)->create(['partner_since' => now()]);
+    $buyer = User::factory()->hasAttached($schools)->create(['email' => 'buyer@example.test']);
+    postKavooCreditPayment($hook, $body)->assertAccepted();
+    $token = app(LicenseActivation::class)->issue(DB::table('licensing_orders')->sole()->id);
+    $activate = route('licensing.claim.activate', $token);
+    $this->get(route('licensing.claim.show', $token))->assertSeeText('Entre com sua conta')->assertDontSee($schools[0]->name);
+    $this->post($activate, ['school_name' => 'Outra'])->assertForbidden();
+    $this->actingAs(User::factory()->create())->post($activate, ['school_id' => $schools[0]->id])->assertForbidden();
+    $this->actingAs($buyer)->get(route('licensing.claim.show', $token))->assertSee($schools[0]->name)
+        ->assertSee($schools[1]->name)->assertDontSeeText('Nome da escola');
+    $this->post($activate, ['school_name' => 'Outra'])->assertSessionHasErrors('school_id');
+    $this->post($activate, ['school_id' => $schools[1]->id])->assertRedirect(PartnerCredits::getUrl(panel: 'admin'));
+    expect(app(SchoolWallet::class)->balance($schools[1]->id))->toBe(20)
+        ->and(app(SchoolWallet::class)->balance($schools[0]->id))->toBe(0);
+    $this->assertDatabaseCount('schools', 3);
+});
+
+test('a global package cannot create an account or assign a wallet without a partner school in invitation mode', function (): void {
     Queue::fake([SendLicensingClaim::class]);
     [$hook, $body] = kavooCreditPurchase();
     postKavooCreditPayment($hook, $body)->assertAccepted();

@@ -148,6 +148,7 @@ test('a licensed course needs a paid official item per active plan and rejects r
     $publishing = app(CoursePublishing::class);
     expect(fn () => $publishing->publish($course))->toThrow(ValidationException::class, 'Plano B');
     $writer->updateContentPlans($course, [$licensed->id], [$planB->id]);
+    configureSchoolCertificate($course->school);
     $publishing->publish($course);
     expect(fn () => $writer->updateContentPlans($course, [$licensed->id], [$planB->id], true))->toThrow(ValidationException::class, 'Plano B');
     expect($licensed->plans()->pluck('plans.id')->sort()->values()->all())->toBe([$planA->id, $planB->id]);
@@ -208,6 +209,7 @@ test('a public licensed sample permits a storefront and staging a first paid pla
     $writer->save($course, Content::class, ['type' => 'video', 'title' => 'Amostra própria', 'video_url' => 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'access_level' => 'public', 'status' => 'published']);
     expect(fn () => app(CoursePublishing::class)->publish($course))->toThrow(ValidationException::class);
     $writer->save($course, Content::class, ['status' => 'published'], $sample);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     expect($course->fresh()->first_published_at)->not->toBeNull();
     $plan = $writer->save($course, Plan::class, ['name' => 'Primeiro plano', 'price_cents' => 4900, 'checkout_mode' => 'manual', 'delivery_info' => 'Matrícula pela escola', 'status' => 'inactive']);
@@ -250,6 +252,7 @@ test('two official origins share credits and every enrollment debits all license
     $plans = collect([$a, $b])->map(function (Course $course) use ($writer): Plan {
         $plan = Plan::factory()->for($course)->active()->create();
         $writer->updateContentPlans($course, [$course->contents()->orderBy('id')->firstOrFail()->id], [$plan->id]);
+        configureSchoolCertificate($course->school);
         app(CoursePublishing::class)->publish($course);
 
         return $plan;

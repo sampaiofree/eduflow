@@ -4,20 +4,20 @@
     $isIssued = isset($issued);
     $title = $isIssued ? $issued->certificate_title_snapshot : 'Gerar certificado';
     $study = $isIssued ? [] : ['studentSchool' => $school->slug, 'course' => $course->slug];
-    $parameters = $isIssued ? ['studentSchool' => $school->slug, 'issuedCertificate' => $issued->id] : $study + ['certificate' => $certificate->id];
+    $parameters = $isIssued ? ['studentSchool' => $school->slug, 'issuedCertificate' => $issued->id] : $study;
 @endphp
 
 @section('content')
     <div class="grid gap-6">
         <a class="student-secondary w-fit justify-start px-0" href="{{ $isIssued ? route('student.courses', $school->slug) : route('student.study.course', $study + ['tab' => 'certificados']) }}">
-            {{ $isIssued ? '← Meus Cursos' : '← Certificados' }}
+            {{ $isIssued ? '← Meus Cursos' : '← Certificado' }}
         </a>
         <header class="student-welcome"><span class="student-welcome-icon" aria-hidden="true"><i data-lucide="award"></i></span><div class="grid gap-2">
             @if($isIssued && $issued->status === 'issued')
                 <p class="font-semibold text-brand-ink">Seu certificado foi emitido!</p>
             @endif
             <h1 class="text-2xl font-extrabold sm:text-3xl">{{ $title }}</h1>
-            <p class="text-sm text-slate-600">{{ $isIssued ? 'Emitido em '.$issued->issued_at->timezone(config('app.timezone'))->format('d/m/Y') : $certificate->title }}</p>
+            <p class="text-sm text-slate-600">{{ $isIssued ? 'Emitido em '.$issued->issued_at->timezone(config('app.timezone'))->format('d/m/Y') : $course->effectiveCertificateTitle().(isset($enrollment) ? ' · '.$enrollment->certificate_hours.($enrollment->certificate_hours === 1 ? ' hora' : ' horas') : '') }}</p>
         </div></header>
         @if($isIssued && $issued->status === 'disabled')
             <p role="status" class="student-panel">Certificado desativado. As imagens e os downloads estão indisponíveis.</p>
@@ -114,7 +114,7 @@
                         <p>Após a emissão, os dados ficam definitivos. Qualquer pessoa com o link de verificação poderá ver seu nome e os dados de certificação.</p>
                         <div id="certificate-issuance-warning" class="grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
                             <p class="font-bold">Confira tudo antes de gerar: a emissão é única.</p>
-                            <p>Revise seu nome completo, o nome do certificado, as datas e os demais dados na prévia. Após gerar, você não poderá alterar os dados nem gerar outro certificado com esta compra. Se precisar de uma nova emissão, será necessário pagar novamente.</p>
+                            <p>Revise seu nome completo, o nome do certificado, as datas e os demais dados na prévia. Cada aluno pode emitir um único certificado por curso. Após a emissão, os dados e a carga horária são definitivos, mesmo se você adquirir outro plano.</p>
                         </div>
                         <p x-cloak x-show="dirty" role="status" class="font-medium text-brand-ink">Salve e atualize a prévia para confirmar os dados alterados.</p>
                         <label class="flex items-start gap-2">

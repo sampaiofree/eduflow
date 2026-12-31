@@ -69,6 +69,11 @@
                 </div>
                 <p role="status" x-text="feedback" x-show="feedback"></p>
             </div>
+        @elseif(!$autoConfirm && $emailReady && (!$official->chait_enabled || !$official->chait_verified_at))
+            <p class="attention" wire:show="options.mode === 'public'">
+                Para confirmar o WhatsApp no cadastro público,
+                <a href="{{ \App\Filament\Resources\Schools\SchoolResource::getUrl('integrations', ['record' => $official]) }}">ative e teste o Chait da escola oficial</a>.
+            </p>
         @elseif($emailReady || $autoConfirm)
             <p class="notice text-sm" wire:show="options.mode === 'public'">Salve as configurações para ativar o link de cadastro.</p>
         @endif

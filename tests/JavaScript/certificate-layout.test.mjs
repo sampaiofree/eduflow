@@ -11,7 +11,7 @@ function editor() {
         .replace('@js($fields)', '{ student_name: "Nome", qr_code: "QR", curriculum: "Grade" }')
         .replace('@js(array_key_first($templates))', '"front"')
         .replace('@js(\\App\\Services\\CertificateRenderer::EXAMPLE)', '{}')
-        .replace("@js($isSchool ? ['student_name', 'qr_code', 'hours'] : ['student_name', 'qr_code'])", '["student_name", "qr_code"]')
+        .replace("@js(['student_name', 'qr_code', 'hours'])", '["student_name", "qr_code"]')
         .replaceAll('&amp;', '&');
     const state = vm.runInNewContext(`(${expression})`);
     state.$refs = { stage: { getBoundingClientRect: () => ({ width: 500, height: 350 }) } };

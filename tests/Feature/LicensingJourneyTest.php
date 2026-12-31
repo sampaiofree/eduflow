@@ -80,6 +80,7 @@ test('a new school claims five credits imports a private workbook and cancels an
     $course = Course::findOrFail($import->course_id);
     $plan = app(CourseRecordWriter::class)->save($course, Plan::class, ['name' => 'Plano manual', 'price_cents' => 4900, 'status' => 'active', 'checkout_mode' => 'manual', 'delivery_info' => 'Acesso concedido pela escola']);
     app(CourseRecordWriter::class)->updateContentPlans($course, $course->contents()->pluck('id')->all(), [$plan->id]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $data = ['name' => 'Aluno Fictício', 'email' => 'student@example.test', 'whatsapp' => '27999990001', 'plan_id' => $plan->id, 'course_id' => $course->id, 'command_id' => 'journey-enrollment'];
     $enrollments = app(EnrollmentWriter::class);

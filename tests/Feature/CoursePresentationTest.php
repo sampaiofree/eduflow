@@ -43,6 +43,7 @@ test('the saved model controls the public course URL and explicit models still o
     schoolMediaDisk($course)->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
     $course->update(['cover_path' => $path, 'description' => 'Descrição pública do curso']);
     $course->school->update(['whatsapp' => '5511999999999']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $homeUrl = route('public.course', ['school' => $course->school->slug, 'course' => $course->slug]);
     $lessonsUrl = presentationUrl($course);
@@ -131,6 +132,7 @@ test('the course editor can override the school plans and later inherit them aga
     setAdminPanel();
     $course->school->update(['default_plan_variant' => 'compactos']);
     $plan = Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $url = presentationUrl($course, 'planos');
 
@@ -155,6 +157,7 @@ test('the minimal home uses the school logo above the title and falls back to th
     [$course] = managedCourse();
     Content::factory()->for($course)->freeVideo()->create();
     $course->school->update(['default_home_variant' => 'minimalista']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $url = presentationUrl($course);
     $logoUrl = route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'logo', 'id' => 0]);
@@ -190,6 +193,7 @@ test('the course editor trims texts and clearing them restores public defaults',
     setAdminPanel();
     Content::factory()->for($course)->freeVideo()->create();
     Plan::factory()->for($course)->active()->create(['price_cents' => 990]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     Livewire::test(EditCourse::class, ['record' => $course->id])->fillForm([
@@ -253,6 +257,7 @@ test('the bar escapes custom text and keeps selected price and the plans destina
     Plan::factory()->for($course)->active()->create(['price_cents' => 990, 'sort_order' => 1]);
     $selected = Plan::factory()->for($course)->active()->create(['name' => 'Nome interno do plano', 'price_cents' => 2490, 'sort_order' => 2]);
     $course->update(['bar_plan_id' => $selected->id, 'bar_headline' => '<script>alert(1)</script>', 'bar_button_text' => '<b>Quero aprender</b>']);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $response = $this->get(presentationUrl($course))->assertOk()
         ->assertSee('<script>alert(1)</script>')->assertDontSee('<script>alert(1)</script>', false)
@@ -272,6 +277,7 @@ test('the bar is absent without active plans and remains available in both reade
     [$course] = managedCourse();
     $video = Content::factory()->for($course)->freeVideo()->create();
     $pdf = Content::factory()->for($course)->freeVisual()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $this->get(presentationUrl($course))->assertOk()->assertDontSee('aria-label="Oferta do curso"', false);
     Plan::factory()->for($course)->active()->create();
@@ -294,6 +300,7 @@ test('the commercial banner overlays the course details and WhatsApp support on 
         ? route('preview.asset', ['course' => $course, 'kind' => 'cover', 'id' => 0])
         : route('public.asset', ['school' => $course->school->slug, 'course' => $course->slug, 'kind' => 'cover', 'id' => 0]);
     if (! $preview) {
+        configureSchoolCertificate($course->school);
         app(CoursePublishing::class)->publish($course);
     }
 
@@ -321,6 +328,7 @@ test('a commercial course without a cover starts with its title and omits unconf
     fakeSchoolStorage();
     [$course] = managedCourse();
     Content::factory()->for($course)->freeVideo()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $response = $this->get(presentationUrl($course).'?inicio=comercial')->assertOk()
@@ -341,6 +349,7 @@ test('the public cover shares one versioned URL with mandatory browser revalidat
     $disk = schoolMediaDisk($course);
     $disk->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
     $course->update(['cover_path' => $path]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $coverUrl = function (string $tab) use ($course): string {
@@ -386,6 +395,7 @@ test('an unavailable image response cannot be cached by the browser', function (
     $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/banner.png';
     $disk->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
     $course->update(['cover_path' => $path]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $html = $this->get(presentationUrl($course).'?inicio=comercial')->assertOk()->getContent();
     $url = presentationDocument($html)->evaluate('string(//picture/img/@src)');
@@ -406,6 +416,7 @@ test('the public domain serves responsive covers and logos directly after updati
     $course->school->update(['logo_path' => $logo, 'default_home_variant' => 'comercial']);
     $cover = $files->withUploads($course, fn (callable $store, callable $optimize): array => $optimize(UploadedFile::fake()->image('capa.png', 960, 540), 'covers'));
     $course->forceFill(['cover_path' => $cover['path'], 'cover_variants' => $cover['cover_variants']])->save();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $settings = $storage->requireSettings($course->school_id);
 
@@ -429,6 +440,7 @@ test('the video player returns to its course section without displaying the cove
     $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/banner.png';
     schoolMediaDisk($course)->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
     $course->update(['cover_path' => $path]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $response = $this->get(presentationUrl($course, 'aulas', $item->id).'?inicio=comercial')->assertOk()
@@ -443,6 +455,7 @@ test('the PDF reader shows only the fixed commercial footer when an offer exists
     fakeSchoolStorage();
     [$course] = managedCourse();
     $pdf = Content::factory()->for($course)->freeVisual()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $url = $preview
         ? route('preview.course', ['course' => $course, 'tab' => 'apostilas', 'content' => $pdf->id])
@@ -534,6 +547,7 @@ test('existing covers are optimized once and served through the appropriate asse
     $path = 'schools/'.$course->school_id.'/courses/'.$course->id.'/covers/existing.png';
     $disk->put($path, file_get_contents(database_path('seeders/fixtures/auxiliar-administrativo/cover.png')));
     $course->update(['cover_path' => $path]);
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $this->artisan('eduflow:optimize-covers', ['--course' => $course->id])->assertSuccessful();

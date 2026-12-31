@@ -9,18 +9,13 @@
         @php
             $comparisonTotals = [];
             $comparisonBenefits = [];
-            $compareCertificates = $plans->contains(fn (\App\Models\Plan $option): bool => $option->certificates->isNotEmpty());
+            $compareCertificates = $plans->contains(fn (\App\Models\Plan $option): bool => $option->certificate_hours !== null);
             foreach ($plans as $option) {
                 $totals = $planContentTotals[$option->id];
-                $optionCertificates = $option->certificates;
                 $comparisonTotals[$option->id] = array_filter([
                     'video' => $totals['video'] ? $totals['video'].($totals['video'] === 1 ? ' aula' : ' aulas') : null,
                     'pdf' => $totals['pdf'] ? $totals['pdf'].($totals['pdf'] === 1 ? ' apostila' : ' apostilas') : null,
-                    'certificates-'.implode('-', $optionCertificates->modelKeys()) => match ($optionCertificates->count()) {
-                        0 => $compareCertificates ? 'Sem certificado' : null,
-                        1 => 'Certificado de '.$optionCertificates->first()->hours.'h',
-                        default => $optionCertificates->count().' certificados de até '.$optionCertificates->max('hours').'h',
-                    },
+                    'certificate' => $option->certificate_hours ? 'Certificado de '.$option->certificate_hours.'h' : ($compareCertificates ? 'Sem certificado' : null),
                 ]);
                 $comparisonBenefits[$option->id] = array_unique($option->benefits ?? []);
             }

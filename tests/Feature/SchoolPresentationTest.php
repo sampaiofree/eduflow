@@ -35,6 +35,7 @@ test('school defaults apply to the selected scope and leave other schools and la
 
     $newCourse = Course::factory()->for($school)->create();
     Plan::factory()->for($newCourse)->active()->create();
+    configureSchoolCertificate($newCourse->school);
     app(CoursePublishing::class)->publish($newCourse);
     $this->get(route('public.course', ['school' => $school->slug, 'course' => $newCourse->slug, 'tab' => 'planos']))
         ->assertOk()->assertSee('Ver benefícios');
@@ -59,6 +60,7 @@ test('school administrators can add or clear both optional footer texts', functi
     [$course] = managedCourse();
     setAdminPanel();
     Plan::factory()->for($course)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
     $url = route('public.course', ['school' => $course->school->slug, 'course' => $course->slug, 'tab' => 'planos']);
 
@@ -139,7 +141,9 @@ test('a school administrator can replace and hide the purchase notice in both pl
     $compactCourse = Course::factory()->for($school)->create(['default_plan_variant' => 'compactos']);
     $fullPlan = Plan::factory()->for($fullCourse)->active()->create();
     $compactPlan = Plan::factory()->for($compactCourse)->active()->create();
+    configureSchoolCertificate($fullCourse->school);
     app(CoursePublishing::class)->publish($fullCourse);
+    configureSchoolCertificate($compactCourse->school);
     app(CoursePublishing::class)->publish($compactCourse);
 
     $fullUrl = route('public.course', ['school' => $school->slug, 'course' => $fullCourse->slug, 'tab' => 'planos']);
@@ -186,6 +190,7 @@ test('the default purchase notice follows a school rename and other schools keep
     $otherCourse = Course::factory()->for($other)->create(['status' => 'published']);
     Plan::factory()->for($course)->active()->create();
     Plan::factory()->for($otherCourse)->active()->create();
+    configureSchoolCertificate($course->school);
     app(CoursePublishing::class)->publish($course);
 
     $notice = 'A compra e o acesso ao conteúdo pago acontecem na plataforma externa indicada pela Novo nome.';

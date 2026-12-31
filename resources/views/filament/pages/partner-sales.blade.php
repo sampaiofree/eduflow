@@ -47,7 +47,12 @@
                             <input inputmode="decimal" wire:model.blur="rows.{{ $plan->id }}.price">
                             @error("rows.$plan->id.price")<small>{{ $message }}</small>@enderror
                         </label>
-                        <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center" x-data="{ link: $wire.entangle('rows.{{ $plan->id }}.url') }">
+                        <label>Horas do certificado
+                            <input type="number" min="1" max="100000" step="1" placeholder="Sem certificado" wire:model.blur="rows.{{ $plan->id }}.certificate_hours">
+                            <small>Deixe em branco para não oferecer certificado. Vale para novas matrículas.</small>
+                            @error("rows.$plan->id.certificate_hours")<small>{{ $message }}</small>@enderror
+                        </label>
+                        <div class="sm:col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center" x-data="{ link: $wire.entangle('rows.{{ $plan->id }}.url') }">
                             <label class="col-span-2 mb-1.5" for="payment-url-{{ $plan->id }}">Link de pagamento</label>
                             <input id="payment-url-{{ $plan->id }}" type="url" placeholder="https://" x-model="link">
                             <a class="secondary ml-2" x-cloak x-show="/^https:\/\/[^@\s\\/?#]+(\/[^\s\\]*)?$/i.test(link)" :href="/^https:\/\/[^@\s\\/?#]+(\/[^\s\\]*)?$/i.test(link) ? link : null" target="_blank" rel="noopener noreferrer">Testar <x-heroicon-m-arrow-top-right-on-square class="size-4" /></a>
@@ -60,7 +65,12 @@
                     </div>
                 </section>
             @endforeach
-            <a @class(['max-sm:w-full', 'primary' => $course->plans->isEmpty(), 'secondary' => $course->plans->isNotEmpty()]) href="{{ \App\Filament\Resources\Courses\CourseResource::plansUrl($course) }}"><x-heroicon-o-pencil-square class="size-5" />{{ $course->plans->isEmpty()?'Criar primeiro plano':'Editar planos e certificados' }}</a>
+            @unless(app(\App\Services\CertificateTemplateResolver::class)->configured($course->school))
+                <p class="attention">{{ \App\Services\CoursePublishing::TEMPLATE_WARNING }}
+                    <a class="underline" href="{{ \App\Filament\Resources\Schools\SchoolResource::getUrl('certificate-template', ['record' => $course->school]) }}">Configurar modelo</a>
+                </p>
+            @endunless
+            <a @class(['max-sm:w-full', 'primary' => $course->plans->isEmpty(), 'secondary' => $course->plans->isNotEmpty()]) href="{{ \App\Filament\Resources\Courses\CourseResource::plansUrl($course) }}"><x-heroicon-o-pencil-square class="size-5" />{{ $course->plans->isEmpty()?'Criar primeiro plano':'Editar planos' }}</a>
             @if($versions->isNotEmpty())
                 <details class="group"><summary>Versões anteriores <x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" /></summary>
                 @foreach($versions as $version)
@@ -71,7 +81,6 @@
             @if($plans->isNotEmpty())
                 <p class="notice flex gap-2"><x-heroicon-o-information-circle class="mt-0.5 size-5 shrink-0" />Confira se o preço é o mesmo na página de pagamento. Editar aqui não altera o valor externo.</p>
             @endif
-            @if($course->certificates->where('partner_review','pending')->isNotEmpty())<p class="attention">Confira o emissor e a arte do certificado antes de habilitar a emissão.</p>@endif
             @if($errors->has('duplicates') || $duplicates)<label class="flex items-center gap-2"><input type="checkbox" wire:model="duplicates"> Conferi os links repetidos.</label>@endif
             @if($reviewed)
                 <h2>Confira antes de publicar</h2>

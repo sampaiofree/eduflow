@@ -2,7 +2,6 @@
 
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Schools\Pages\EditSchool;
-use App\Models\Certificate;
 use App\Models\Content;
 use App\Models\Course;
 use App\Models\Lead;
@@ -35,12 +34,7 @@ test('the showcase ignores legacy registration displays while rendering publishe
     $video = Content::factory()->for($course)->freeVideo()->create(['title' => 'Aula publicada']);
     Content::factory()->for($course)->create(['type' => 'video', 'title' => 'Aula rascunho']);
     $plan = Plan::factory()->for($course)->active()->create();
-    $image = app(CourseFiles::class)->store(UploadedFile::fake()->image('modelo.png'), $course, 'certificates');
-    $certificate = Certificate::factory()->for($course)->create([
-        'status' => 'published', 'title' => 'Certificado especial', 'model_image_path' => $image,
-        'requirements' => 'Concluir o curso.',
-    ]);
-    $plan->certificates()->attach($certificate->id, ['school_id' => $course->school_id, 'course_id' => $course->id]);
+    $plan->update(['certificate_hours' => 40]);
 
     $response = $this->get(showcaseUrl($course))->assertOk()
         ->assertSee('data-presentation="vitrine"', false)
@@ -48,7 +42,7 @@ test('the showcase ignores legacy registration displays while rendering publishe
         ->assertDontSee('courseDescription(true)', false)
         ->assertDontSee('data-inline="no"', false)
         ->assertDontSee('Continuar sem cadastro')->assertSee('Organize documentos profissionais')
-        ->assertDontSee($video->title)->assertDontSee($certificate->title)->assertDontSee('Aula rascunho')->assertDontSee('bottom-navigation')
+        ->assertDontSee($video->title)->assertDontSee('Requisitos para obtenção')->assertDontSee('Aula rascunho')->assertDontSee('bottom-navigation')
         ->assertSee('aria-label="Oferta do curso"', false)
         ->assertDontSee(['id="conteudo"', 'id="certificacoes"', 'id="planos"', 'data-presentation-nav'], false);
     $checkout = showcaseUrl($course, ['plan' => $plan->id], 'public.presentation.checkout');

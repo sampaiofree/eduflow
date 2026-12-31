@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Certificate;
 use App\Models\Course;
 use App\Models\IssuedCertificate;
 use App\Models\Lead;
@@ -21,18 +20,18 @@ class StudentCertificateController extends Controller
 {
     public function __construct(private CourseAccess $access, private CertificateIssuer $issuer, private CertificateMedia $media) {}
 
-    public function conference(Request $request, School $studentSchool, string $course, int $certificate): Response|RedirectResponse
+    public function conference(Request $request, School $studentSchool, string $course): Response|RedirectResponse
     {
-        [$lead, $record, $cert] = $this->context($request, $studentSchool, $course, $certificate);
-        if (($issued = $this->issuer->record($lead, $record, $cert))?->isFinalized()) {
+        [$lead, $record] = $this->context($request, $studentSchool, $course);
+        if (($issued = $this->issuer->record($lead, $record))?->isFinalized()) {
             return $this->issuedRedirect($studentSchool, $issued);
         }
 
         try {
-            $state = $this->issuer->conference($lead, $record, $cert);
+            $state = $this->issuer->conference($lead, $record);
         } catch (ValidationException $exception) {
             return response()->view('public.student-certificate', [
-                'school' => $studentSchool, 'course' => $record, 'certificate' => $cert,
+                'school' => $studentSchool, 'course' => $record,
                 'unavailable' => $exception->getMessage(),
             ], 422)->header('Cache-Control', 'private, no-store');
         }
@@ -41,27 +40,27 @@ class StudentCertificateController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
-    public function save(Request $request, School $studentSchool, string $course, int $certificate): RedirectResponse
+    public function save(Request $request, School $studentSchool, string $course): RedirectResponse
     {
-        [$lead, $record, $cert] = $this->context($request, $studentSchool, $course, $certificate);
-        $this->issuer->save($lead, $record, $cert, $request->only(['start_date', 'completion_date', 'show_cpf', 'cpf']));
+        [$lead, $record] = $this->context($request, $studentSchool, $course);
+        $this->issuer->save($lead, $record, $request->only(['start_date', 'completion_date', 'show_cpf', 'cpf']));
 
-        return $this->conferenceRedirect($studentSchool, $record, $cert);
+        return $this->conferenceRedirect($studentSchool, $record);
     }
 
-    public function name(Request $request, School $studentSchool, string $course, int $certificate): RedirectResponse
+    public function name(Request $request, School $studentSchool, string $course): RedirectResponse
     {
-        [$lead, $record, $cert] = $this->context($request, $studentSchool, $course, $certificate);
-        $this->issuer->changeName($lead, $record, $cert, $request->only(['student_name', 'name_acknowledged']));
+        [$lead, $record] = $this->context($request, $studentSchool, $course);
+        $this->issuer->changeName($lead, $record, $request->only(['student_name', 'name_acknowledged']));
 
-        return $this->conferenceRedirect($studentSchool, $record, $cert);
+        return $this->conferenceRedirect($studentSchool, $record);
     }
 
-    public function preview(Request $request, School $studentSchool, string $course, int $certificate, string $side): Response
+    public function preview(Request $request, School $studentSchool, string $course, string $side): Response
     {
-        [$lead, $record, $cert] = $this->context($request, $studentSchool, $course, $certificate);
+        [$lead, $record] = $this->context($request, $studentSchool, $course);
         try {
-            return response($this->issuer->studentPreview($lead, $record, $cert, $side), 200, CertificateMedia::RESPONSE_HEADERS);
+            return response($this->issuer->studentPreview($lead, $record, $side), 200, CertificateMedia::RESPONSE_HEADERS);
         } catch (MediaUnavailable) {
             abort(503, 'A prévia está temporariamente indisponível.', ['Cache-Control' => 'private, no-store']);
         } catch (ValidationException $exception) {
@@ -69,10 +68,10 @@ class StudentCertificateController extends Controller
         }
     }
 
-    public function issue(Request $request, School $studentSchool, string $course, int $certificate): RedirectResponse
+    public function issue(Request $request, School $studentSchool, string $course): RedirectResponse
     {
-        [$lead, $record, $cert] = $this->context($request, $studentSchool, $course, $certificate);
-        if (($issued = $this->issuer->record($lead, $record, $cert))?->isFinalized()) {
+        [$lead, $record] = $this->context($request, $studentSchool, $course);
+        if (($issued = $this->issuer->record($lead, $record))?->isFinalized()) {
             return $this->issuedRedirect($studentSchool, $issued);
         }
 
@@ -81,9 +80,9 @@ class StudentCertificateController extends Controller
         ], ['confirmed.accepted' => 'Confirme os dados e as informações declaradas.']);
 
         try {
-            return $this->issuedRedirect($studentSchool, $this->issuer->issue($lead, $record, $cert, $data['revision']));
+            return $this->issuedRedirect($studentSchool, $this->issuer->issue($lead, $record, $data['revision']));
         } catch (MediaUnavailable|LockTimeoutException) {
-            return $this->conferenceRedirect($studentSchool, $record, $cert)
+            return $this->conferenceRedirect($studentSchool, $record)
                 ->withErrors(['certificate' => 'A emissão está temporariamente indisponível. Seus dados foram preservados. Tente novamente.']);
         }
     }
@@ -115,13 +114,13 @@ class StudentCertificateController extends Controller
         return response($bytes, 200, $headers);
     }
 
-    /** @return array{Lead, Course, Certificate} */
-    private function context(Request $request, School $school, string $slug, int $certificate): array
+    /** @return array{Lead, Course} */
+    private function context(Request $request, School $school, string $slug): array
     {
         $lead = $this->access->member($request, $school) ?? abort(403);
         $course = $this->access->memberCourse($school, $slug);
 
-        return [$lead, $course, $course->certificates()->where('school_id', $school->id)->findOrFail($certificate)];
+        return [$lead, $course];
     }
 
     private function owned(Request $request, School $school, int $id): IssuedCertificate
@@ -136,10 +135,10 @@ class StudentCertificateController extends Controller
         return redirect()->route('student.certificates.show', ['studentSchool' => $school->slug, 'issuedCertificate' => $issued->id]);
     }
 
-    private function conferenceRedirect(School $school, Course $course, Certificate $certificate): RedirectResponse
+    private function conferenceRedirect(School $school, Course $course): RedirectResponse
     {
         return redirect()->route('student.study.certificates.conference', [
-            'studentSchool' => $school->slug, 'course' => $course->slug, 'certificate' => $certificate->id,
+            'studentSchool' => $school->slug, 'course' => $course->slug,
         ]);
     }
 }
