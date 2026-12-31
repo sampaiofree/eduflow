@@ -1,10 +1,9 @@
 @php
-    $testPayload['mensagem'] = \App\Services\ChaitMessage::forEvent($testPayload);
     $fields = [
         ['mensagem', 'string', 'Texto pronto para enviar pelo WhatsApp. Pode conter códigos ou senhas de uso pessoal.', 'Todos'],
         ['event', 'string', 'Tipo do evento; use para direcionar o fluxo no Chait.', 'Todos'],
         ['event_id', 'string', 'Identificador do evento.', 'Todos'],
-        ['whatsapp', 'string', 'WhatsApp normalizado do destinatário. Apenas a amostra para mapeamento usa um telefone fictício.', 'Todos'],
+        ['whatsapp', 'string', 'WhatsApp normalizado do destinatário. A amostra de mapeamento usa um telefone fictício.', 'Todos'],
         ['lead_id', 'number', 'Identificador do lead.', 'Inscrição gratuita'],
         ['course_url', 'string', 'Link público do curso no qual o lead se inscreveu.', 'Inscrição gratuita'],
         ['courses', 'array', 'Lista de cursos em compras agrupadas, com enrollment_id, course e plan em cada item.', 'Matrículas agrupadas'],
@@ -23,14 +22,13 @@
         ['recovery_url', 'string', 'Link para recuperar o acesso e definir uma senha pessoal.', 'Envio sem geração de senha'],
         ['access_instructions', 'string', 'Orientação de acesso ou ativação dos créditos.', 'Nova matrícula e créditos'],
     ];
-    $base = array_intersect_key($testPayload, array_flip(['event', 'event_id', 'school', 'student_id', 'name', 'email', 'whatsapp', 'course', 'plan', 'login_url']));
-    $events = [
-        ['Cadastro de escola', 'school.registration_code', 'Após confirmar o e-mail, o responsável recebe o código de confirmação do WhatsApp.', array_replace(array_intersect_key($testPayload, array_flip(['event', 'event_id', 'whatsapp', 'code', 'expires_in_minutes'])), ['event' => 'school.registration_code'])],
-        ['Créditos aprovados', 'school.credits_approved', 'Pagamento aprovado pela escola oficial. O total de créditos inclui o bônus.', $creditPayload],
-        ['Inscrição gratuita', 'lead.registered', 'Lead realizou uma inscrição gratuita. Enviado somente após o formulário válido, uma vez por lead e curso.', array_replace(array_intersect_key($testPayload, array_flip(['event', 'event_id', 'lead_id', 'school', 'name', 'whatsapp', 'course', 'course_url'])), ['event' => 'lead.registered'])],
-        ['Novo acesso', 'student.enrolled', 'Novo acesso ou reenvio com geração de senha temporária. Exige criação de senha pessoal no próximo acesso.', array_replace($base, ['event' => 'student.enrolled', 'temporary_password' => $testPayload['temporary_password']])],
-        ['Nova matrícula', 'student.enrollment_added', 'Nova matrícula de aluno existente ou reenvio sem alteração da senha atual.', array_replace($base, ['event' => 'student.enrollment_added', 'recovery_url' => $testPayload['recovery_url'], 'access_instructions' => $testPayload['access_instructions']])],
-        ['Recuperação de senha', 'student.password_reset', 'Solicitação de código de recuperação.', array_intersect_key($testPayload, array_flip(['event', 'event_id', 'whatsapp', 'code', 'expires_in_minutes']))],
+    $descriptions = [
+        'school.registration_code' => 'Após confirmar o e-mail, o responsável recebe o código de confirmação do WhatsApp.',
+        'school.credits_approved' => 'Pagamento aprovado pela escola oficial. O total de créditos inclui o bônus.',
+        'lead.registered' => 'Lead realizou uma inscrição gratuita. Enviado somente após o formulário válido, uma vez por lead e curso.',
+        'student.enrolled' => 'Novo acesso ou reenvio com geração de senha temporária. Exige criação de senha pessoal no próximo acesso.',
+        'student.enrollment_added' => 'Nova matrícula de aluno existente ou reenvio sem alteração da senha atual.',
+        'student.password_reset' => 'Solicitação de código de recuperação.',
     ];
 @endphp
 
@@ -44,17 +42,17 @@
             <li>Crie um único fluxo no Chait. Mapeie <code>whatsapp</code> como destinatário e <code>mensagem</code> como texto da mensagem.</li>
             <li>Ative o webhook no Chait. Em <strong>Enviar WhatsApp de teste</strong>, informe o número e escolha um evento associado ao fluxo.</li>
         </ol>
-        <p>O teste usa dados fictícios. Os campos adicionais de créditos estão no teste da página de venda de créditos. Mesmo usando <code>event: student.password_reset</code>, esse exemplo completo serve somente para mapeamento e não representa um evento real de recuperação. Nenhuma matrícula ou credencial de acesso é criada.</p>
+        <p>O teste preenche a mensagem salva com dados fictícios. A página de venda de créditos também oferece um teste com campos de créditos. Mesmo usando <code>event: student.password_reset</code>, esse exemplo completo serve somente para mapeamento e não representa um evento real de recuperação. Nenhuma matrícula ou credencial de acesso é criada.</p>
         <p>O limite é de três testes por minuto por escola, mesmo com a integração desativada no EduFlow. Para mapear os campos, o Chait deve responder com HTTP 200 e <code>status: received</code>. Para um número real, HTTP 200 confirma o recebimento pelo webhook. Confira a entrega no celular.</p>
     </section>
 
     <section class="space-y-3" aria-labelledby="chait-events-heading">
         <h3 id="chait-events-heading" class="font-semibold text-gray-950 dark:text-white">Eventos reais</h3>
         <p>Todos os eventos já incluem o texto pronto. Use <code>event</code> apenas se quiser separar os fluxos.</p>
-        @foreach ($events as [$title, $event, $description, $payload])
-            @php($payload['mensagem'] = \App\Services\ChaitMessage::forEvent($payload))
+        @foreach ($descriptions as $event => $description)
+            @php($payload = $samples[$event])
             <section class="min-w-0 space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
-                <h4 class="font-semibold text-gray-950 dark:text-white">{{ $title }}</h4>
+                <h4 class="font-semibold text-gray-950 dark:text-white">{{ \App\Services\ChaitMessage::EVENTS[$event]['label'] }}</h4>
                 <p>{{ count($payload) }} campos básicos</p>
                 <p><code>{{ $event }}</code></p>
                 <p>{{ $description }}</p>

@@ -62,6 +62,27 @@ class SchoolIntegrationSettings
         });
     }
 
+    public function saveChaitMessage(School $school, string $event, string $template): School
+    {
+        abort_unless(isset(ChaitMessage::eventsFor($school)[$event]), 403);
+        $sample = ChaitMessage::sample($school, $event);
+        ChaitMessage::validateTemplate($sample, $template);
+
+        return DB::transaction(function () use ($school, $event, $template): School {
+            $current = School::query()->lockForUpdate()->findOrFail($school->id);
+            $messages = $current->chait_messages ?? [];
+            if ($template === ChaitMessage::EVENTS[$event]['default']) {
+                unset($messages[$event]);
+            } else {
+                $messages[$event] = $template;
+            }
+            $current->chait_messages = $messages ?: null;
+            $current->save();
+
+            return $current;
+        });
+    }
+
     public function validateSmtp(#[SensitiveParameter] array $input, bool $complete): array
     {
         foreach (['smtp_host', 'smtp_username', 'mail_from_address', 'mail_from_name'] as $field) {

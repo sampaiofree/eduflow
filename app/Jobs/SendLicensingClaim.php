@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\School;
+use App\Services\ChaitMessage;
 use App\Services\LicenseActivation;
 use App\Services\SchoolIntegrationConnections;
 use App\Services\SchoolTransactionalEmail;
@@ -44,7 +45,7 @@ class SendLicensingClaim implements ShouldQueue
             return;
         }
         try {
-            $payload = $connections->creditNotice($school, 'credits-'.$this->orderId, $buyer['name'], $buyer['phone'], $credits, $bonus);
+            $payload = ChaitMessage::creditNotice($school, 'credits-'.$this->orderId, $buyer['name'], $buyer['phone'], $credits, $bonus);
             $result = $connections->sendChait($school, $payload);
             if (($result['status'] ?? null) !== 'accepted') {
                 Log::warning('Chait não confirmou o aviso de créditos', ['order_id' => $this->orderId, 'reason' => $result['reason'] ?? null]);

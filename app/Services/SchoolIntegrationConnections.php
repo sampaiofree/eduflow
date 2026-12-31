@@ -21,32 +21,9 @@ use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class SchoolIntegrationConnections
 {
-    public const array CHAIT_TEST_PAYLOAD = [
-        'event' => 'student.password_reset',
-        'event_id' => 'simulacao',
-        'lead_id' => 123,
-        'course_url' => 'https://example.com/escola/curso',
-        'courses' => [
-            ['enrollment_id' => 123, 'course' => 'Curso de exemplo', 'plan' => 'Plano de exemplo'],
-            ['enrollment_id' => 124, 'course' => 'Outro curso', 'plan' => 'Outro plano'],
-        ],
-
-        'whatsapp' => 'telefone-ficticio',
-        'code' => '000000',
-        'expires_in_minutes' => 10,
-        'school' => 'Escola de exemplo',
-        'student_id' => 123,
-        'name' => 'Aluno de exemplo',
-        'email' => 'aluno@example.com',
-        'course' => 'Curso de exemplo',
-        'plan' => 'Plano de exemplo',
-        'login_url' => 'https://example.com/aluno/login',
-        'temporary_password' => '012345',
-        'recovery_url' => 'https://example.com/aluno/esqueci-minha-senha',
-        'access_instructions' => 'Use sua senha atual. Se precisar, recupere seu acesso pelo link de recuperação.',
-    ];
-
     private const int MAX_WEBHOOK_RESPONSE_BYTES = 16_384;
+
+    private const array UNAVAILABLE_FLOWS = ['flow_unavailable', 'connection_unavailable', 'conversation_unavailable', 'human', 'paused', 'blocked'];
 
     public function __construct(private SchoolIntegrationSettings $settings) {}
 
@@ -121,23 +98,10 @@ class SchoolIntegrationConnections
         }
     }
 
-    public function creditNotice(School $school, string $eventId, string $name, string $phone, int $credits, int $bonus = 0): array
-    {
-        $message = $credits === 1 ? 'Você receberá 1 crédito' : 'Você receberá '.$credits.' créditos';
-        $message .= $bonus > 0 ? ' no total, incluindo '.$bonus.' de bônus. ' : '. ';
-
-        return [
-            'event' => 'school.credits_approved', 'event_id' => $eventId,
-            'school' => $school->name, 'name' => $name, 'whatsapp' => $phone,
-            'credits' => $credits, 'bonus_credits' => $bonus, 'expires_in_minutes' => 30,
-            'access_instructions' => 'Pagamento aprovado. '.$message.'Abra o link enviado ao e-mail da compra em até 30 minutos e confirme a escola que receberá os créditos.',
-        ];
-    }
-
     public function testChait(School $school, bool $credits = false): void
     {
         $this->limitTests($school, 'chait', 'chait_connection');
-        $sample = $credits ? $this->creditNotice($school, 'simulacao', 'Responsável de exemplo', 'telefone-ficticio', 10, 2) : self::CHAIT_TEST_PAYLOAD;
+        $sample = $credits ? ChaitMessage::sample($school, 'school.credits_approved') : ChaitMessage::TEST_PAYLOAD;
         $this->sendChait($school, $sample, testing: true);
         $this->markChaitVerified($school);
     }
@@ -145,21 +109,13 @@ class SchoolIntegrationConnections
     public function testWhatsApp(School $school, #[\SensitiveParameter] string $recipient, string $event): void
     {
         $phone = app(CourseAccess::class)->whatsapp($recipient);
-        $fields = match ($event) {
-            'school.registration_code', 'student.password_reset' => ['code', 'expires_in_minutes'],
-            'student.enrolled' => ['school', 'course', 'plan', 'login_url', 'temporary_password'],
-            'student.enrollment_added' => ['school', 'course', 'plan', 'login_url', 'recovery_url'],
-            default => throw ValidationException::withMessages(['event' => 'Escolha um evento de teste válido.']),
-        };
+        $payload = ChaitMessage::sample($school, $event);
+        unset($payload['email'], $payload['student_id'], $payload['lead_id']);
+        $payload['event_id'] = (string) Str::ulid();
+        $payload['whatsapp'] = $phone;
 
         $this->limitTests($school, 'chait', 'chait_connection');
-        $response = $this->postChait($school, [
-            'event' => $event,
-            'event_id' => (string) Str::ulid(),
-            'whatsapp' => $phone,
-            'mensagem' => 'Mensagem de teste do EduFlow. Nenhuma ação é necessária.',
-            ...array_intersect_key(self::CHAIT_TEST_PAYLOAD, array_flip($fields)),
-        ], testing: true);
+        $response = $this->postChait($school, $payload, testing: true);
 
         if (! $response->ok()) {
             throw ValidationException::withMessages(['chait_connection' => "O Chait respondeu com HTTP {$response->status()}. Confira o webhook e o número de destino."]);
@@ -187,6 +143,8 @@ class SchoolIntegrationConnections
                 throw ValidationException::withMessages(['chait_connection' => 'A extensão cURL é necessária para conectar ao Chait.']);
             }
             $address = $this->publicAddress($host, 'chait_connection');
+
+            $payload['mensagem'] = ChaitMessage::forEvent($payload, $school->chait_messages ?? []);
 
             return Http::acceptJson()
                 ->withoutRedirecting()
@@ -223,7 +181,6 @@ class SchoolIntegrationConnections
     /** @return array{status: string, reason: string, receipt_id?: string}|null */
     public function sendChait(School $school, #[\SensitiveParameter] array $payload, bool $testing = false): ?array
     {
-        $payload['mensagem'] = ChaitMessage::forEvent($payload);
         $response = $this->postChait($school, $payload, $testing);
         $body = strlen($response->body()) <= self::MAX_WEBHOOK_RESPONSE_BYTES ? $response->json() : null;
         if ($testing) {
@@ -240,6 +197,9 @@ class SchoolIntegrationConnections
 
             throw new ChaitDeliveryException('http_'.$response->status(), transient: true, retryAfter: $delay);
         }
+        if ($payload['event'] === 'school.registration_code' && $response->ok()) {
+            return $this->registrationConfirmation($response, $body);
+        }
         if (! $response->ok() || ! is_array($body) || ! is_string($body['status'] ?? null)) {
             throw new ChaitDeliveryException('invalid_confirmation');
         }
@@ -249,7 +209,7 @@ class SchoolIntegrationConnections
         $result = ['status' => $completed && $flow === 'started' ? 'accepted' : 'attention'];
         $result['reason'] = match (true) {
             $completed && $flow === 'started' => 'flow_started',
-            in_array($flow, ['flow_unavailable', 'connection_unavailable', 'conversation_unavailable', 'human', 'paused', 'blocked'], true) => $flow,
+            in_array($flow, self::UNAVAILABLE_FLOWS, true) => $flow,
             $body['status'] === 'ignored' => 'ignored',
             $completed => 'flow_not_confirmed',
             default => 'unexpected_confirmation',
@@ -259,6 +219,30 @@ class SchoolIntegrationConnections
         }
 
         return $result;
+    }
+
+    /** @return array{status: string, reason: string} */
+    private function registrationConfirmation(Response $response, mixed $body): array
+    {
+        if (! is_array($body)) {
+            if (strlen($response->body()) > self::MAX_WEBHOOK_RESPONSE_BYTES
+                || ! in_array(strtolower(trim($response->body())), ['', 'ok', 'true', 'success'], true)) {
+                throw new ChaitDeliveryException('invalid_confirmation');
+            }
+
+            $body = [];
+        }
+
+        $status = $body['status'] ?? null;
+        $flow = data_get($body, 'flow_result.status');
+        $rejections = ['ignored', 'failed', 'error', 'rejected', ...self::UNAVAILABLE_FLOWS];
+        if (($body['success'] ?? true) === false || ($body['ok'] ?? true) === false || ! empty($body['error'])
+            || in_array($status, $rejections, true) || in_array($flow, $rejections, true)
+            || ($status === 'duplicate' && ($body['original_status'] ?? null) !== 'processed')) {
+            return ['status' => 'attention', 'reason' => 'webhook_rejected'];
+        }
+
+        return ['status' => 'accepted', 'reason' => 'webhook_received'];
     }
 
     private function limitTests(School $school, string $channel, string $field): void

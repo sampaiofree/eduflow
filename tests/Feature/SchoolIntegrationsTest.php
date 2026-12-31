@@ -1,8 +1,11 @@
 <?php
 
+use App\Exceptions\ChaitDeliveryException;
 use App\Filament\Resources\Schools\Pages\ManageIntegrations;
 use App\Models\School;
 use App\Models\User;
+use App\Services\ChaitMessage;
+use App\Services\SchoolCapabilities;
 use App\Services\SchoolIntegrationConnections;
 use App\Services\SchoolIntegrationSettings;
 use Illuminate\Http\Client\Request;
@@ -42,6 +45,13 @@ function integrationAdministrator(School $school): User
     test()->actingAs($admin);
 
     return $admin;
+}
+
+function officialIntegrationAdministrator(School $school): void
+{
+    setAdminPanel();
+    test()->actingAs(User::factory()->create(['is_superadmin' => true]))->withSession(['school_context_id' => $school->id]);
+    app(SchoolCapabilities::class)->registerOfficial($school, true);
 }
 
 function resolveIntegrationDestination(string $host, array $addresses = ['8.8.8.8'], int $times = 1): void
@@ -165,10 +175,12 @@ test('opening, saving and testing integrations requires access to the currently 
     $whatsAppPage = Livewire::test(ManageIntegrations::class, ['record' => $school->id])
         ->mountAction('testWhatsApp')->fillForm(['recipient' => '11999991234']);
     $referencePage = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
+    $messagePage = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
     session(['school_context_id' => $other->id]);
     Http::preventStrayRequests()->fake();
 
     $savePage->call('saveChait', chaitIntegrationUrl())->assertForbidden();
+    $messagePage->call('saveChaitMessage', 'student.password_reset', '{codigo} em {validade} minutos')->assertForbidden();
     $testPage->call('mountAction', 'testChait')->assertForbidden();
     $whatsAppPage->callMountedAction()->assertForbidden();
     $referencePage->call('mountAction', 'chaitReference')->assertForbidden();
@@ -367,7 +379,7 @@ test('an administrator can test a real WhatsApp destination with a simulated reg
     resolveIntegrationDestination('chait.example.test');
     $url = chaitIntegrationUrl();
     $school = School::factory()->create(['chait_webhook_url' => $url]);
-    integrationAdministrator($school);
+    officialIntegrationAdministrator($school);
     Http::preventStrayRequests()->fake([$url => Http::response(['status' => 'processed', 'receipt_id' => 42])]);
 
     $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id])
@@ -382,7 +394,7 @@ test('an administrator can test a real WhatsApp destination with a simulated reg
     Http::assertSent(fn (Request $request): bool => $request->url() === $url && $request->method() === 'POST'
         && $request['whatsapp'] === '5511999991234' && $request['event'] === 'school.registration_code'
         && $request['code'] === '000000' && $request['expires_in_minutes'] === 10
-        && str_contains($request['mensagem'], 'Mensagem de teste')
+        && $request['mensagem'] === 'Seu código para confirmar o WhatsApp no cadastro da escola no EduFlow é 000000. Ele vale por 10 minutos. Não compartilhe este código. Se você não iniciou o cadastro, ignore esta mensagem.'
         && ! isset($request['temporary_password']) && ! isset($request['email']) && ! isset($request['name']));
     expect($school->refresh()->chait_verified_at)->not->toBeNull()
         ->and($school->chait_enabled)->toBeFalse();
@@ -424,7 +436,7 @@ test('the WhatsApp test requires a valid recipient and a supported event before 
     $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
     $page->callAction('testWhatsApp', data: ['recipient' => '', 'event' => 'unrecognized'])
         ->assertHasActionErrors(['recipient' => 'required', 'event' => 'in']);
-    $page->fillForm(['recipient' => '123', 'event' => 'school.registration_code'])->callMountedAction()
+    $page->fillForm(['recipient' => '123', 'event' => 'student.password_reset'])->callMountedAction()
         ->assertNotified('Teste não concluído');
 
     Http::assertNothingSent();
@@ -503,3 +515,132 @@ test('a school can run at most three webhook tests per minute', function (): voi
     $page->callAction('testWhatsApp', data: ['recipient' => '11999991234'])->assertNotified('Teste não concluído');
     Http::assertSentCount(3);
 });
+
+test('the WhatsApp test sends the selected saved template with example values', function (string $event, string $template, string $expected): void {
+    $url = chaitIntegrationUrl();
+    $school = School::factory()->create(['chait_webhook_url' => $url]);
+    officialIntegrationAdministrator($school);
+    resolveIntegrationDestination('chait.example.test');
+    Http::preventStrayRequests()->fake([$url => Http::response('OK')]);
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->assertSee('Mensagens do WhatsApp')
+        ->assertSee('Restaurar padrão')
+        ->call('saveChaitMessage', $event, $template)
+        ->assertHasNoErrors()
+        ->assertNotified('Mensagem do WhatsApp salva')
+        ->mountAction('testWhatsApp', ['event' => $event])
+        ->assertSchemaStateSet(['event' => $event])
+        ->fillForm(['recipient' => '11999991234'])
+        ->callMountedAction()
+        ->assertHasNoActionErrors()
+        ->assertNotified('Teste recebido pelo Chait');
+
+    expect($school->fresh()->chait_messages)->toBe([$event => $template]);
+    Http::assertSent(fn (Request $request): bool => $request['event'] === $event && $request['mensagem'] === $expected);
+})->with([
+    'password reset' => ['student.password_reset', "🔒 *{codigo}*\n{validade} minutos", "🔒 *000000*\n10 minutos"],
+    'school registration' => ['school.registration_code', 'Confirme em {validade} min com {codigo}.', 'Confirme em 10 min com 000000.'],
+    'new access' => ['student.enrolled', '{nome}, {curso} | {link_acesso} | {senha_temporaria}', 'Aluno de exemplo, Curso de exemplo | https://example.com/aluno/login | 012345'],
+    'returning student' => ['student.enrollment_added', '{curso} {plano} {link_acesso} {link_recuperacao}', 'Curso de exemplo Plano de exemplo https://example.com/aluno/login https://example.com/aluno/esqueci-minha-senha'],
+    'lead' => ['lead.registered', '{escola} / {curso} em {link_curso}', 'Escola de exemplo / Curso de exemplo em https://example.com/escola/curso'],
+    'credits' => ['school.credits_approved', '{creditos} no total ({bonus} de bônus) em {validade} min', '10 no total (2 de bônus) em 30 min'],
+]);
+
+test('the editor rejects incomplete or invalid WhatsApp messages without replacing the saved text', function (string $event, string $template, string $error): void {
+    $school = School::factory()->create();
+    integrationAdministrator($school);
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->call('saveChaitMessage', 'student.password_reset', 'Código {codigo} por {validade} min')
+        ->assertHasNoErrors()
+        ->call('saveChaitMessage', $event, $template)
+        ->assertHasErrors('chaitMessage')
+        ->assertSee($error);
+
+    expect($school->fresh()->chait_messages)->toBe(['student.password_reset' => 'Código {codigo} por {validade} min']);
+})->with([
+    'empty' => ['student.password_reset', ' ', 'Escreva a mensagem antes de salvar.'],
+    'too long' => ['student.password_reset', str_repeat('a', 4097), 'Use até 4.096 caracteres na mensagem.'],
+    'missing code' => ['student.password_reset', 'Vale por {validade} min.', 'faltam na mensagem. {codigo}'],
+    'missing password' => ['student.enrolled', '{curso} em {link_acesso}', 'faltam na mensagem. {senha_temporaria}'],
+    'missing recovery link' => ['student.enrollment_added', '{curso} em {link_acesso}', 'faltam na mensagem. {link_recuperacao}'],
+    'unknown' => ['student.password_reset', '{codigo} {validade} {senha_temporaria}', 'Use apenas as variáveis disponíveis'],
+    'nested' => ['student.password_reset', '{vali{codigo}dade} {validade}', 'Use apenas as variáveis disponíveis'],
+    'malformed' => ['student.password_reset', '{{codigo}} {validade}', 'Use apenas as variáveis disponíveis'],
+]);
+
+test('a school cannot configure or test official WhatsApp events', function (string $event): void {
+    $school = School::factory()->create();
+    integrationAdministrator($school);
+    Http::preventStrayRequests();
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->assertDontSee('Cadastro de escola')
+        ->assertDontSee('Créditos aprovados')
+        ->callAction('testWhatsApp', data: ['recipient' => '11999991234', 'event' => $event])
+        ->assertHasActionErrors(['event' => 'in'])
+        ->call('saveChaitMessage', $event, '{codigo} {validade}')
+        ->assertForbidden();
+
+    Http::assertNothingSent();
+    expect($school->fresh()->chait_messages)->toBeNull();
+})->with(['school.registration_code', 'school.credits_approved']);
+
+test('live deliveries apply each school’s template once and restoring a default preserves the other events', function (): void {
+    $url = chaitIntegrationUrl();
+    $school = School::factory()->create(['chait_webhook_url' => $url, 'chait_verified_at' => now()]);
+    $other = School::factory()->create(['chait_webhook_url' => $url]);
+    integrationAdministrator($school);
+    resolveIntegrationDestination('chait.example.test', times: 3);
+    Http::preventStrayRequests()->fake([$url => Http::response(['status' => 'processed', 'flow_result' => ['status' => 'started']])]);
+    $template = "{nome} 👋\n{curso}\n{link_acesso}\n*{senha_temporaria}*";
+    $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->call('saveChaitMessage', 'student.enrolled', $template)
+        ->call('saveChaitMessage', 'student.password_reset', 'Recupere com {codigo} em {validade} minutos.')
+        ->assertHasNoErrors();
+    $payload = [
+        'event' => 'student.enrolled', 'name' => 'Ana {senha_temporaria}', 'school' => 'Horizonte',
+        'courses' => [['course' => 'Inglês'], ['course' => 'Espanhol']],
+        'temporary_password' => '001234', 'login_url' => 'https://example.test/entrar',
+    ];
+
+    $connections = app(SchoolIntegrationConnections::class);
+    $connections->sendChait($school->refresh(), $payload);
+    $connections->sendChait($other, $payload);
+    $page->call('saveChaitMessage', 'student.enrolled', ChaitMessage::EVENTS['student.enrolled']['default'])
+        ->assertHasNoErrors();
+    $connections->sendChait($school->refresh(), $payload);
+
+    $messages = Http::recorded()->pluck('0.mensagem');
+    expect($messages[0])->toBe("Ana {senha_temporaria} 👋\nInglês\nEspanhol\nhttps://example.test/entrar\n*001234*");
+    expect($messages[1])->toContain('Seus cursos estão disponíveis', '001234')->toBe($messages[2]);
+    expect($school->chait_messages)->toBe(['student.password_reset' => 'Recupere com {codigo} em {validade} minutos.']);
+    expect($school->chait_verified_at)->not->toBeNull();
+    expect($school->toArray())->not->toHaveKey('chait_messages');
+});
+
+test('registration refuses explicit Chait rejections even on HTTP 200', function (array $body): void {
+    $school = School::factory()->create(['chait_webhook_url' => chaitIntegrationUrl()]);
+    resolveIntegrationDestination('chait.example.test');
+    Http::preventStrayRequests()->fake([$school->chait_webhook_url => Http::response($body)]);
+
+    $result = app(SchoolIntegrationConnections::class)->sendChait($school, ChaitMessage::sample($school, 'school.registration_code'));
+
+    expect($result['status'])->toBe('attention');
+})->with([
+    'ignored' => [['status' => 'ignored']],
+    'rejected' => [['success' => false]],
+    'error' => [['error' => 'unavailable']],
+    'blocked flow' => [['status' => 'processed', 'flow_result' => ['status' => 'blocked']]],
+    'unconfirmed duplicate' => [['status' => 'duplicate']],
+]);
+
+test('a non-200 webhook response cannot confirm a registration code', function (int $status): void {
+    $school = School::factory()->create(['chait_webhook_url' => chaitIntegrationUrl()]);
+    resolveIntegrationDestination('chait.example.test');
+    Http::preventStrayRequests()->fake([$school->chait_webhook_url => Http::response(['status' => 'processed'], $status)]);
+
+    expect(fn () => app(SchoolIntegrationConnections::class)->sendChait($school, ChaitMessage::sample($school, 'school.registration_code')))
+        ->toThrow(ChaitDeliveryException::class);
+})->with([202, 401, 429, 503]);

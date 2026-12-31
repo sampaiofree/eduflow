@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Schools\Pages;
 use App\Filament\Pages\MyLicenses;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\School;
+use App\Services\ChaitMessage;
 use App\Services\SchoolContext;
 use App\Services\SchoolIntegrationConnections;
 use App\Services\SchoolIntegrationSettings;
@@ -26,13 +27,6 @@ use SensitiveParameter;
 class ManageIntegrations extends Page
 {
     use InteractsWithRecord;
-
-    private const array WHATSAPP_TEST_EVENTS = [
-        'school.registration_code' => 'Cadastro de escola',
-        'student.enrolled' => 'Novo acesso',
-        'student.enrollment_added' => 'Nova matrícula',
-        'student.password_reset' => 'Recuperação de senha',
-    ];
 
     protected static string $resource = SchoolResource::class;
 
@@ -126,6 +120,36 @@ class ManageIntegrations extends Page
         }
     }
 
+    protected function getViewData(): array
+    {
+        $school = $this->getRecord();
+        $events = ChaitMessage::eventsFor($school);
+        foreach ($events as $event => $definition) {
+            $events[$event]['saved'] = $school->chait_messages[$event] ?? $definition['default'];
+            $events[$event]['variables'] = ChaitMessage::variables(ChaitMessage::sample($school, $event));
+        }
+
+        return ['messageEvents' => $events];
+    }
+
+    public function saveChaitMessage(string $event, string $template): bool
+    {
+        $school = $this->authorizedSchool();
+        $this->resetErrorBag('chaitMessage');
+
+        try {
+            $this->record = app(SchoolIntegrationSettings::class)->saveChaitMessage($school, $event, $template);
+        } catch (ValidationException $exception) {
+            $this->addError('chaitMessage', $exception->validator->errors()->first());
+
+            return false;
+        }
+
+        Notification::make()->title('Mensagem do WhatsApp salva')->success()->send();
+
+        return true;
+    }
+
     public function testSmtpAction(): Action
     {
         return Action::make('testSmtp')
@@ -177,17 +201,20 @@ class ManageIntegrations extends Page
 
     public function testWhatsAppAction(): Action
     {
+        $options = array_map(fn (array $event): string => $event['label'], ChaitMessage::eventsFor($this->getRecord()));
+
         return Action::make('testWhatsApp')
             ->label('Enviar WhatsApp de teste')
             ->color('gray')
-            ->modalDescription('Use um número autorizado para o teste. O Chait pode atualizar o contato e enviar uma mensagem com dados fictícios.')
+            ->modalDescription('Use um número autorizado. O Chait pode atualizar o contato. O teste envia o texto salvo para o evento com dados fictícios.')
             ->modalSubmitActionLabel('Enviar teste')
+            ->fillForm(fn (array $arguments): array => ['event' => $arguments['event'] ?? 'student.enrollment_added'])
             ->schema([
                 TextInput::make('recipient')->label('WhatsApp de destino')->type('tel')
                     ->placeholder('(11) 99999-1234')->required()->string()->maxLength(40)
                     ->helperText('Informe o DDD. Para outros países, inclua + e o código do país.'),
-                Select::make('event')->label('Evento de teste')->options(self::WHATSAPP_TEST_EVENTS)
-                    ->default('student.enrollment_added')->required()->in(array_keys(self::WHATSAPP_TEST_EVENTS))
+                Select::make('event')->label('Evento de teste')->options($options)
+                    ->required()->in(array_keys($options))
                     ->helperText('Escolha um evento vinculado a um fluxo ativo no Chait.'),
             ])
             ->action(function (array $data): void {
@@ -219,9 +246,17 @@ class ManageIntegrations extends Page
             ->modalContent(function (): View {
                 $school = $this->authorizedSchool();
 
+                $samples = [];
+                foreach (array_keys(ChaitMessage::EVENTS) as $event) {
+                    $payload = ChaitMessage::sample($school, $event);
+                    $samples[$event] = $payload + ['mensagem' => ChaitMessage::forEvent($payload, $school->chait_messages ?? [])];
+                }
+
+                $testPayload = ChaitMessage::TEST_PAYLOAD;
+
                 return view('filament.resources.schools.pages.chait-webhook-reference', [
-                    'creditPayload' => app(SchoolIntegrationConnections::class)->creditNotice($school, 'simulacao', 'Responsável de exemplo', 'telefone-ficticio', 10, 2),
-                    'testPayload' => SchoolIntegrationConnections::CHAIT_TEST_PAYLOAD,
+                    'samples' => $samples,
+                    'testPayload' => $testPayload + ['mensagem' => ChaitMessage::forEvent($testPayload, $school->chait_messages ?? [])],
                 ]);
             })
             ->modalSubmitAction(false)

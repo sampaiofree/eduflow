@@ -324,12 +324,12 @@ test('the financial test mode checks signatures and global plan prices without p
     $this->assertDatabaseCount('school_credit_lots', 0);
 });
 
-test('registration from the public sales page returns the verified owner to the packages', function (): void {
+test('registration from the public sales page returns the verified owner to the packages', function (array|string $confirmation): void {
     [$official] = globalSalesCatalog();
     Livewire::test(PartnerSettings::class)->set('options.mode', 'public')->call('configure')->assertHasNoErrors();
     auth()->logout();
     Http::preventStrayRequests();
-    Http::fake([$official->chait_webhook_url => Http::response(['status' => 'processed', 'flow_result' => ['status' => 'started']])]);
+    Http::fake([$official->chait_webhook_url => Http::response($confirmation)]);
     $connections = Mockery::mock(SchoolIntegrationConnections::class, [app(SchoolIntegrationSettings::class)])->makePartial()->shouldAllowMockingProtectedMethods();
     $connections->shouldReceive('resolveAddresses')->once()->with('chait.example.test')->andReturn(['8.8.8.8']);
     $connections->shouldReceive('sendEmail')->once()
@@ -346,7 +346,7 @@ test('registration from the public sales page returns the verified owner to the 
     $this->post(route('partner.store'), ['name' => 'Lia', 'school_name' => 'Escola Horizonte', 'email' => 'owner@example.test', 'password' => 'MinhaEscola123', 'whatsapp' => '11999991234'])
         ->assertRedirectToRoute('partner.check');
     Http::assertNothingSent();
-    $this->post(route('partner.verify'), ['code' => $emailCode])->assertRedirectToRoute('partner.check');
+    $this->post(route('partner.verify'), ['code' => $emailCode])->assertRedirectToRoute('partner.check')->assertSessionHasNoErrors();
     Http::assertSentCount(1);
     $payload = Http::recorded()->sole()[0]->data();
     expect($payload)->toMatchArray(['event' => 'school.registration_code', 'whatsapp' => '5511999991234']);
@@ -355,7 +355,14 @@ test('registration from the public sales page returns the verified owner to the 
     $this->post(route('partner.verify'), ['code' => $payload['code']])->assertRedirect(route('global-credits.show').'#planos');
     expect(auth()->user()->email_verified_at)->not->toBeNull();
     $this->assertDatabaseCount('school_credit_lots', 0);
-});
+})->with([
+    'flow started' => [['status' => 'processed', 'flow_result' => ['status' => 'started']]],
+    'processed without flow details' => [['status' => 'processed']],
+    'webhook receipt' => [['status' => 'received']],
+    'simple success' => [['success' => true]],
+    'plain acknowledgement' => ['OK'],
+    'empty acknowledgement' => [''],
+]);
 
 test('a failed Chait notification cannot invalidate the invitation or trigger an extra charge on resend', function (): void {
     [$school, , $hook] = globalSalesCatalog();

@@ -75,6 +75,8 @@
             </div>
         </form>
     </x-filament::section>
+    @include('filament.resources.schools.pages.chait-messages', ['messageEvents' => $messageEvents])
+
     <x-filament::section heading="API de matrícula" collapsible collapsed>
         <div
             x-data="{ token: '' }"
