@@ -44,12 +44,12 @@ function integrationAdministrator(School $school): User
     return $admin;
 }
 
-function resolveIntegrationDestination(string $host, array $addresses = ['8.8.8.8']): void
+function resolveIntegrationDestination(string $host, array $addresses = ['8.8.8.8'], int $times = 1): void
 {
     $connections = Mockery::mock(SchoolIntegrationConnections::class, [app(SchoolIntegrationSettings::class)])
         ->makePartial()
         ->shouldAllowMockingProtectedMethods();
-    $connections->shouldReceive('resolveAddresses')->once()->with($host)->andReturn($addresses);
+    $connections->shouldReceive('resolveAddresses')->times($times)->with($host)->andReturn($addresses);
     app()->instance(SchoolIntegrationConnections::class, $connections);
 }
 
@@ -162,12 +162,15 @@ test('opening, saving and testing integrations requires access to the currently 
     session(['school_context_id' => $school->id]);
     $savePage = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
     $testPage = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
+    $whatsAppPage = Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->mountAction('testWhatsApp')->fillForm(['recipient' => '11999991234']);
     $referencePage = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
     session(['school_context_id' => $other->id]);
     Http::preventStrayRequests()->fake();
 
     $savePage->call('saveChait', chaitIntegrationUrl())->assertForbidden();
     $testPage->call('mountAction', 'testChait')->assertForbidden();
+    $whatsAppPage->callMountedAction()->assertForbidden();
     $referencePage->call('mountAction', 'chaitReference')->assertForbidden();
     Http::assertNothingSent();
     expect($school->fresh()->chait_webhook_url)->toBeNull();
@@ -360,6 +363,89 @@ test('the Chait test posts the ready message and mapping fields to the saved web
     expect($school->fresh()->chait_enabled)->toBeFalse();
 });
 
+test('an administrator can test a real WhatsApp destination with a simulated registration and an HTTP 200 response', function (): void {
+    resolveIntegrationDestination('chait.example.test');
+    $url = chaitIntegrationUrl();
+    $school = School::factory()->create(['chait_webhook_url' => $url]);
+    integrationAdministrator($school);
+    Http::preventStrayRequests()->fake([$url => Http::response(['status' => 'processed', 'receipt_id' => 42])]);
+
+    $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->assertSee('Enviar WhatsApp de teste')
+        ->mountAction('testWhatsApp')
+        ->assertMountedActionModalSee(['WhatsApp de destino', 'Evento de teste', 'Enviar teste']);
+    Http::assertNothingSent();
+    $page->fillForm(['recipient' => '+55 (11) 99999-1234', 'event' => 'school.registration_code'])->callMountedAction()
+        ->assertHasNoActionErrors()->assertNotified('Teste recebido pelo Chait');
+
+    Http::assertSentCount(1);
+    Http::assertSent(fn (Request $request): bool => $request->url() === $url && $request->method() === 'POST'
+        && $request['whatsapp'] === '5511999991234' && $request['event'] === 'school.registration_code'
+        && $request['code'] === '000000' && $request['expires_in_minutes'] === 10
+        && str_contains($request['mensagem'], 'Mensagem de teste')
+        && ! isset($request['temporary_password']) && ! isset($request['email']) && ! isset($request['name']));
+    expect($school->refresh()->chait_verified_at)->not->toBeNull()
+        ->and($school->chait_enabled)->toBeFalse();
+    $this->assertDatabaseCount('partner_registrations', 0);
+});
+
+test('WhatsApp tests send the selected Chait event with a fresh identifier each time', function (string $event, string $field): void {
+    $url = chaitIntegrationUrl();
+    $school = School::factory()->create(['chait_webhook_url' => $url]);
+    integrationAdministrator($school);
+    resolveIntegrationDestination('chait.example.test', times: 2);
+    Http::preventStrayRequests()->fake([$url => Http::response('OK', 200)]);
+
+    $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+        $page->callAction('testWhatsApp', data: ['recipient' => '(11) 99999-1234', 'event' => $event])
+            ->assertNotified('Teste recebido pelo Chait');
+    }
+
+    Http::assertSentCount(2);
+    $requests = Http::recorded()->pluck(0);
+    expect($requests->pluck('event_id')->filter()->unique())->toHaveCount(2);
+    foreach ($requests as $request) {
+        expect($request['event'])->toBe($event)
+            ->and($request['whatsapp'])->toBe('5511999991234')
+            ->and($request[$field])->not->toBeEmpty();
+    }
+})->with([
+    'new access' => ['student.enrolled', 'temporary_password'],
+    'new enrollment' => ['student.enrollment_added', 'recovery_url'],
+    'password reset' => ['student.password_reset', 'code'],
+]);
+
+test('the WhatsApp test requires a valid recipient and a supported event before connecting', function (): void {
+    $school = School::factory()->create(['chait_webhook_url' => chaitIntegrationUrl()]);
+    integrationAdministrator($school);
+    Http::preventStrayRequests();
+
+    $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
+    $page->callAction('testWhatsApp', data: ['recipient' => '', 'event' => 'unrecognized'])
+        ->assertHasActionErrors(['recipient' => 'required', 'event' => 'in']);
+    $page->fillForm(['recipient' => '123', 'event' => 'school.registration_code'])->callMountedAction()
+        ->assertNotified('Teste não concluído');
+
+    Http::assertNothingSent();
+    expect($school->fresh()->chait_verified_at)->toBeNull();
+});
+
+test('a non-200 WhatsApp test fails without retrying or verifying the saved webhook', function (int $status): void {
+    resolveIntegrationDestination('chait.example.test');
+    $url = chaitIntegrationUrl();
+    $school = School::factory()->create(['chait_webhook_url' => $url]);
+    integrationAdministrator($school);
+    Http::preventStrayRequests()->fake([$url => Http::response([], $status)]);
+
+    Livewire::test(ManageIntegrations::class, ['record' => $school->id])
+        ->callAction('testWhatsApp', data: ['recipient' => '11999991234'])
+        ->assertNotified('Teste não concluído');
+
+    Http::assertSentCount(1);
+    expect($school->fresh()->chait_verified_at)->toBeNull();
+})->with([204, 302, 422, 503]);
+
 test('the Chait test rejects an active webhook response and redirects without retrying', function (int $status, array $body): void {
     resolveIntegrationDestination('chait.example.test');
     $url = chaitIntegrationUrl();
@@ -406,10 +492,7 @@ test('a school can run at most three webhook tests per minute', function (): voi
     $school = School::factory()->create();
     $school->forceFill(['chait_webhook_url' => $url])->save();
     integrationAdministrator($school);
-    $connections = Mockery::mock(SchoolIntegrationConnections::class, [app(SchoolIntegrationSettings::class)])
-        ->makePartial()->shouldAllowMockingProtectedMethods();
-    $connections->shouldReceive('resolveAddresses')->times(3)->with('chait.example.test')->andReturn(['8.8.8.8']);
-    app()->instance(SchoolIntegrationConnections::class, $connections);
+    resolveIntegrationDestination('chait.example.test', times: 3);
     Http::preventStrayRequests()->fake([$url => Http::response(['status' => 'received'])]);
 
     $page = Livewire::test(ManageIntegrations::class, ['record' => $school->id]);
@@ -417,5 +500,6 @@ test('a school can run at most three webhook tests per minute', function (): voi
         $page->callAction('testChait')->assertNotified('Evento de teste recebido pelo Chait');
     }
     $page->callAction('testChait')->assertNotified('Teste não concluído');
+    $page->callAction('testWhatsApp', data: ['recipient' => '11999991234'])->assertNotified('Teste não concluído');
     Http::assertSentCount(3);
 });

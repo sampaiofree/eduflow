@@ -7,6 +7,7 @@ use App\Models\School;
 use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Http\Client\Response;
 use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
@@ -137,6 +139,37 @@ class SchoolIntegrationConnections
         $this->limitTests($school, 'chait', 'chait_connection');
         $sample = $credits ? $this->creditNotice($school, 'simulacao', 'Responsável de exemplo', 'telefone-ficticio', 10, 2) : self::CHAIT_TEST_PAYLOAD;
         $this->sendChait($school, $sample, testing: true);
+        $this->markChaitVerified($school);
+    }
+
+    public function testWhatsApp(School $school, #[\SensitiveParameter] string $recipient, string $event): void
+    {
+        $phone = app(CourseAccess::class)->whatsapp($recipient);
+        $fields = match ($event) {
+            'school.registration_code', 'student.password_reset' => ['code', 'expires_in_minutes'],
+            'student.enrolled' => ['school', 'course', 'plan', 'login_url', 'temporary_password'],
+            'student.enrollment_added' => ['school', 'course', 'plan', 'login_url', 'recovery_url'],
+            default => throw ValidationException::withMessages(['event' => 'Escolha um evento de teste válido.']),
+        };
+
+        $this->limitTests($school, 'chait', 'chait_connection');
+        $response = $this->postChait($school, [
+            'event' => $event,
+            'event_id' => (string) Str::ulid(),
+            'whatsapp' => $phone,
+            'mensagem' => 'Mensagem de teste do EduFlow. Nenhuma ação é necessária.',
+            ...array_intersect_key(self::CHAIT_TEST_PAYLOAD, array_flip($fields)),
+        ], testing: true);
+
+        if (! $response->ok()) {
+            throw ValidationException::withMessages(['chait_connection' => "O Chait respondeu com HTTP {$response->status()}. Confira o webhook e o número de destino."]);
+        }
+
+        $this->markChaitVerified($school);
+    }
+
+    private function markChaitVerified(School $school): void
+    {
         DB::transaction(function () use ($school): void {
             $current = School::lockForUpdate()->findOrFail($school->id);
             if ($current->getRawOriginal('chait_webhook_url') === $school->getRawOriginal('chait_webhook_url') && $current->chait_enabled === $school->chait_enabled) {
@@ -145,11 +178,9 @@ class SchoolIntegrationConnections
         });
     }
 
-    /** @return array{status: string, reason: string, receipt_id?: string}|null */
-    public function sendChait(School $school, #[\SensitiveParameter] array $payload, bool $testing = false): ?array
+    private function postChait(School $school, #[\SensitiveParameter] array $payload, bool $testing): Response
     {
         try {
-            $payload['mensagem'] = ChaitMessage::forEvent($payload);
             $url = $school->chait_webhook_url;
             $host = $this->settings->chaitHost($url);
             if (! extension_loaded('curl')) {
@@ -157,7 +188,7 @@ class SchoolIntegrationConnections
             }
             $address = $this->publicAddress($host, 'chait_connection');
 
-            $response = Http::acceptJson()
+            return Http::acceptJson()
                 ->withoutRedirecting()
                 ->connectTimeout(3)
                 ->timeout(5)
@@ -187,7 +218,13 @@ class SchoolIntegrationConnections
 
             throw ValidationException::withMessages(['chait_connection' => 'Não foi possível conectar ao Chait. Confira a URL salva e tente novamente.']);
         }
+    }
 
+    /** @return array{status: string, reason: string, receipt_id?: string}|null */
+    public function sendChait(School $school, #[\SensitiveParameter] array $payload, bool $testing = false): ?array
+    {
+        $payload['mensagem'] = ChaitMessage::forEvent($payload);
+        $response = $this->postChait($school, $payload, $testing);
         $body = strlen($response->body()) <= self::MAX_WEBHOOK_RESPONSE_BYTES ? $response->json() : null;
         if ($testing) {
             if (! $response->ok() || ! is_array($body) || ($body['status'] ?? null) !== 'received') {

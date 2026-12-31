@@ -63,13 +63,14 @@
                 @error('chaitData.chait_webhook_url')
                     <p role="alert" class="text-sm text-danger-600 dark:text-danger-400">{{ $message }}</p>
                 @enderror
-                <p class="text-sm text-gray-600 dark:text-gray-400">Coloque o webhook em modo Teste no Chait e envie um teste. Para usar um único fluxo, mapeie <code>whatsapp</code> como destino e <code>mensagem</code> como texto.</p>
-                <p class="text-sm text-gray-600 dark:text-gray-400">O teste envia os 13 campos com dados fictícios para mapeamento. Os eventos reais enviam apenas os campos correspondentes a cada evento.</p>
+                <p class="text-sm text-gray-600 dark:text-gray-400">No modo Teste do Chait, use <strong>Testar webhook</strong> para mapear os campos com dados fictícios.</p>
+                <p class="text-sm text-gray-600 dark:text-gray-400">Com o webhook ativo no Chait, use <strong>Enviar WhatsApp de teste</strong> para testar um número real. Mapeie <code>whatsapp</code> como destino e <code>mensagem</code> como texto.</p>
             </div>
 
             <div class="flex flex-wrap gap-3">
                 <x-filament::button type="submit" wire:loading.attr="disabled">Salvar webhook</x-filament::button>
                 {{ $this->testChaitAction }}
+                {{ $this->testWhatsAppAction }}
                 {{ $this->chaitReferenceAction }}
             </div>
         </form>

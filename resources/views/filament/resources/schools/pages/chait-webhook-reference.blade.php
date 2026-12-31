@@ -4,7 +4,7 @@
         ['mensagem', 'string', 'Texto pronto para enviar pelo WhatsApp. Pode conter códigos ou senhas de uso pessoal.', 'Todos'],
         ['event', 'string', 'Tipo do evento; use para direcionar o fluxo no Chait.', 'Todos'],
         ['event_id', 'string', 'Identificador do evento.', 'Todos'],
-        ['whatsapp', 'string', 'WhatsApp normalizado do destinatário. No teste, o valor é fictício.', 'Todos'],
+        ['whatsapp', 'string', 'WhatsApp normalizado do destinatário. Apenas a amostra para mapeamento usa um telefone fictício.', 'Todos'],
         ['lead_id', 'number', 'Identificador do lead.', 'Inscrição gratuita'],
         ['course_url', 'string', 'Link público do curso no qual o lead se inscreveu.', 'Inscrição gratuita'],
         ['courses', 'array', 'Lista de cursos em compras agrupadas, com enrollment_id, course e plan em cada item.', 'Matrículas agrupadas'],
@@ -42,9 +42,10 @@
             <li>Coloque o webhook em modo <strong>Teste</strong> no Chait.</li>
             <li>Clique em <strong>Testar webhook</strong> no EduFlow.</li>
             <li>Crie um único fluxo no Chait. Mapeie <code>whatsapp</code> como destinatário e <code>mensagem</code> como texto da mensagem.</li>
+            <li>Ative o webhook no Chait. Em <strong>Enviar WhatsApp de teste</strong>, informe o número e escolha um evento associado ao fluxo.</li>
         </ol>
         <p>O teste usa dados fictícios. Os campos adicionais de créditos estão no teste da página de venda de créditos. Mesmo usando <code>event: student.password_reset</code>, esse exemplo completo serve somente para mapeamento e não representa um evento real de recuperação. Nenhuma matrícula ou credencial de acesso é criada.</p>
-        <p>O teste pode ser enviado com a integração desativada. Há um limite de três testes por minuto por escola. O EduFlow confirma o teste quando o Chait responde com HTTP 200 e <code>status: received</code>.</p>
+        <p>O limite é de três testes por minuto por escola, mesmo com a integração desativada no EduFlow. Para mapear os campos, o Chait deve responder com HTTP 200 e <code>status: received</code>. Para um número real, HTTP 200 confirma o recebimento pelo webhook. Confira a entrega no celular.</p>
     </section>
 
     <section class="space-y-3" aria-labelledby="chait-events-heading">

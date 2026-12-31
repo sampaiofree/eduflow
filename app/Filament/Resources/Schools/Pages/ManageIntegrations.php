@@ -27,6 +27,13 @@ class ManageIntegrations extends Page
 {
     use InteractsWithRecord;
 
+    private const array WHATSAPP_TEST_EVENTS = [
+        'school.registration_code' => 'Cadastro de escola',
+        'student.enrolled' => 'Novo acesso',
+        'student.enrollment_added' => 'Nova matrícula',
+        'student.password_reset' => 'Recuperação de senha',
+    ];
+
     protected static string $resource = SchoolResource::class;
 
     protected static ?string $title = 'Integrações';
@@ -162,6 +169,40 @@ class ManageIntegrations extends Page
                 }
 
                 Notification::make()->title('Evento de teste recebido pelo Chait')->success()->send();
+                if ($this->returnToLicenses && MyLicenses::canAccess()) {
+                    $this->redirect(MyLicenses::getUrl());
+                }
+            });
+    }
+
+    public function testWhatsAppAction(): Action
+    {
+        return Action::make('testWhatsApp')
+            ->label('Enviar WhatsApp de teste')
+            ->color('gray')
+            ->modalDescription('Use um número autorizado para o teste. O Chait pode atualizar o contato e enviar uma mensagem com dados fictícios.')
+            ->modalSubmitActionLabel('Enviar teste')
+            ->schema([
+                TextInput::make('recipient')->label('WhatsApp de destino')->type('tel')
+                    ->placeholder('(11) 99999-1234')->required()->string()->maxLength(40)
+                    ->helperText('Informe o DDD. Para outros países, inclua + e o código do país.'),
+                Select::make('event')->label('Evento de teste')->options(self::WHATSAPP_TEST_EVENTS)
+                    ->default('student.enrollment_added')->required()->in(array_keys(self::WHATSAPP_TEST_EVENTS))
+                    ->helperText('Escolha um evento vinculado a um fluxo ativo no Chait.'),
+            ])
+            ->action(function (array $data): void {
+                $school = $this->authorizedSchool();
+
+                try {
+                    app(SchoolIntegrationConnections::class)->testWhatsApp($school, $data['recipient'], $data['event']);
+                } catch (ValidationException $exception) {
+                    $this->notifyTestFailure($exception);
+
+                    return;
+                }
+
+                Notification::make()->title('Teste recebido pelo Chait')
+                    ->body('Confira a entrega no WhatsApp de destino.')->success()->send();
                 if ($this->returnToLicenses && MyLicenses::canAccess()) {
                     $this->redirect(MyLicenses::getUrl());
                 }
