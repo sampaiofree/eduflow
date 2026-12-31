@@ -2,10 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\School;
 use App\Services\CourseAccess;
 use App\Services\CourseTracking;
 use App\Services\LicenseBalance;
 use App\Services\LicensedCourseComposition;
+use App\Services\PartnerPlatform;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -14,22 +16,64 @@ use Illuminate\Support\Facades\Crypt;
 
 class PublicTrackingController extends Controller
 {
+    public function schoolStatus(Request $request, School $school, CourseTracking $tracking): JsonResponse
+    {
+        $this->ensurePublicSchool($school);
+        $allowed = $tracking->allowed($request, $school);
+        $notice = $tracking->noticeVisible($request, $school);
+        $pixel = $school->meta_pixel_id;
+
+        return response()->json([
+            'notice' => $notice,
+            'declined' => ! $allowed && ! $notice,
+            'pixelId' => $allowed && is_string($pixel) && preg_match(School::META_PIXEL_ID_PATTERN, $pixel) ? $pixel : null,
+        ], headers: ['Cache-Control' => 'private, no-store']);
+    }
+
+    public function schoolChallenge(Request $request, School $school): JsonResponse
+    {
+        $this->ensurePublicSchool($school);
+
+        return $this->csrfChallenge($request);
+    }
+
+    public function schoolPreference(Request $request, School $school, CourseTracking $tracking): Response
+    {
+        $this->ensurePublicSchool($school);
+
+        return $this->savePreference($request, $tracking, $school);
+    }
+
+    private function ensurePublicSchool(School $school): void
+    {
+        abort_if($school->status !== 'active' || app(PartnerPlatform::class)->missingSupport($school), 404);
+    }
+
     public function challenge(Request $request, CourseAccess $access, string $school, string $course): JsonResponse
     {
         $access->resolve($school, $course);
 
+        return $this->csrfChallenge($request);
+    }
+
+    private function csrfChallenge(Request $request): JsonResponse
+    {
         return response()->json(['csrf' => $request->session()->token()], headers: ['Cache-Control' => 'private, no-store']);
     }
 
     public function preference(Request $request, CourseAccess $access, CourseTracking $tracking, string $school, string $course): Response
     {
-        $record = $access->resolve($school, $course);
-        abort_unless($record->school->tracking_notice_enabled || $record->school->tracking_requires_consent, 404);
-        $choices = $record->school->tracking_requires_consent ? 'yes,no' : 'ack';
+        return $this->savePreference($request, $tracking, $access->resolve($school, $course)->school);
+    }
+
+    private function savePreference(Request $request, CourseTracking $tracking, School $school): Response
+    {
+        abort_unless($school->tracking_notice_enabled || $school->tracking_requires_consent, 404);
+        $choices = $school->tracking_requires_consent ? 'yes,no' : 'ack';
         $data = $request->validate(['preference' => 'required|in:'.$choices]);
 
         return response()->noContent(204, ['Cache-Control' => 'private, no-store'])
-            ->cookie($tracking->cookieName($record), $data['preference'], 365 * 24 * 60, '/'.$school.'/', null, $request->isSecure(), true, false, 'lax');
+            ->cookie($tracking->cookieName($school), $data['preference'], 365 * 24 * 60, '/'.$school->slug.'/', null, $request->isSecure(), true, false, 'lax');
     }
 
     public function store(Request $request, CourseAccess $access, CourseTracking $tracking, string $school, string $course): Response

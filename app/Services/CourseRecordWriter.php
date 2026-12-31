@@ -436,15 +436,16 @@ class CourseRecordWriter
                 $record->cover_variants = $cover['cover_variants'];
             }
             if (is_array($data['presentation_testimonials'] ?? null)) {
-                foreach ($data['presentation_testimonials'] as &$testimonial) {
-                    $photo = $testimonial['photo'] ?? null;
-                    if ($photo instanceof UploadedFile) {
-                        $testimonial['photo'] = $record->school->partner_since ? $optimize($photo, 'testimonials')['path'] : $store($photo, 'testimonials');
-                    } elseif (is_string($photo) && filled($photo)) {
-                        app(CourseFiles::class)->validatePath($photo, $record, 'image');
-                    }
+                Validator::make($data, [
+                    'presentation_testimonials.*' => 'array:name,text,authorized,original_index',
+                    'presentation_testimonials.*.original_index' => 'nullable|integer|min:0|max:19|distinct',
+                ])->validate();
+                $existing = $record->presentation_testimonials ?? [];
+                foreach ($data['presentation_testimonials'] as $index => $testimonial) {
+                    $original = $existing[$testimonial['original_index'] ?? -1] ?? [];
+                    unset($testimonial['original_index']);
+                    $data['presentation_testimonials'][$index] = $testimonial + Arr::only($original, ['photo', 'rating']);
                 }
-                unset($testimonial);
             }
             $record->fill($data);
             $record->save();

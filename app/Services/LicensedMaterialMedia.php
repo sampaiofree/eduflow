@@ -148,8 +148,15 @@ class LicensedMaterialMedia
     {
         $origin = $this->officialOrigins($course)->where('c.content_id', $content->id)
             ->first(['c.source_key', 'c.source_revision', 's.producer_school_id']);
-        if (! $origin || $pages->isEmpty() || $content->school_id !== $course->school_id || $content->course_id !== $course->id) {
-            return null;
+
+        return $origin && $this->matchesOrigin($course, $content, $pages, $origin) ? $origin : null;
+    }
+
+    /** @param Collection<int, ContentPage> $pages */
+    public function matchesOrigin(Course $course, Content $content, Collection $pages, object $origin): bool
+    {
+        if ($pages->isEmpty() || $content->school_id !== $course->school_id || $content->course_id !== $course->id) {
+            return false;
         }
         $prefix = $this->files->prefix($course);
         foreach ($pages as $page) {
@@ -157,11 +164,11 @@ class LicensedMaterialMedia
                 || ! $this->storage->authorizedPath($page->image_path, $prefix)
                 || ! preg_match('~^\d+/shared-material/([^/]+)/([a-f0-9]{64})/[a-f0-9]{64}\.enc\z~', substr($page->image_path, strlen($prefix)), $match)
                 || $match[1] !== $origin->source_key || $match[2] !== $origin->source_revision) {
-                return null;
+                return false;
             }
         }
 
-        return $origin;
+        return true;
     }
 
     /** @param Collection<int, ContentPage> $pages */

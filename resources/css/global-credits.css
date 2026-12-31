@@ -3,6 +3,9 @@
         --footer-height: 0px;
         --school-cta: #1949d5;
         --school-primary-ink: #1949d5;
+    }
+
+    .credit-sales, .school-sales {
         color: #102442;
 
         .page-width { @apply max-w-7xl px-5 sm:px-8 lg:px-12; }

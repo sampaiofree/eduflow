@@ -4,11 +4,13 @@ namespace App\Models;
 
 use App\Services\CourseData;
 use App\Services\CourseFiles;
+use App\Services\SchoolBanners;
 use App\Services\SchoolIntegrationSettings;
 use App\Services\SchoolLegalDocuments;
 use App\Services\SchoolLogo;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
@@ -16,9 +18,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
-#[Fillable(['name', 'slug', 'logo_path', 'logo_design', 'primary_color', 'cta_color', 'whatsapp', 'whatsapp_button_enabled', 'whatsapp_button_pages', 'whatsapp_button_delay', 'whatsapp_button_message', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token', 'faq'])]
-#[Hidden(['meta_access_token', 'faq', 'certificate_template_front_path', 'certificate_template_back_path', 'certificate_layout_map', 'smtp_password', 'chait_webhook_url', 'chait_messages', 'enrollment_api_token_hash', 'licensing_producer_enabled', 'licensing_payment_secret', 'licensing_payment_account'])]
+#[Fillable(['name', 'slug', 'logo_path', 'logo_design', 'school_page', 'primary_color', 'cta_color', 'whatsapp', 'whatsapp_button_enabled', 'whatsapp_button_pages', 'whatsapp_button_delay', 'whatsapp_button_message', 'legal_info', 'footer_notice', 'plan_purchase_notice', 'terms_url', 'privacy_url', 'terms_text', 'privacy_text', 'meta_pixel_id', 'status', 'default_home_variant', 'default_plan_variant', 'tracking_notice_enabled', 'tracking_requires_consent', 'tracking_notice', 'tracking_button', 'meta_access_token', 'faq'])]
+#[Hidden(['meta_access_token', 'faq', 'school_page', 'certificate_template_front_path', 'certificate_template_back_path', 'certificate_layout_map', 'smtp_password', 'chait_webhook_url', 'chait_messages', 'enrollment_api_token_hash', 'licensing_producer_enabled', 'licensing_payment_secret', 'licensing_payment_account'])]
 class School extends Model
 {
     use HasFactory;
@@ -51,6 +54,7 @@ class School extends Model
             'tracking_requires_consent' => 'boolean',
             'meta_access_token' => 'encrypted',
             'logo_design' => 'array',
+            'school_page' => 'array',
             'faq' => 'array',
             'certificate_layout_map' => 'array',
             'integrations_access' => 'boolean',
@@ -89,10 +93,23 @@ class School extends Model
 
             Validator::make(array_replace($school->getAttributes(), [
                 'logo_design' => $school->logo_design,
+                'school_page' => $school->school_page,
                 'faq' => $school->faq,
                 'whatsapp_button_pages' => $school->whatsapp_button_pages,
             ]), [
                 ...SchoolLogo::rules(),
+                'school_page' => 'nullable|array:title,description,banner,show_prices,show_whatsapp,highlights,featured_course_ids',
+                'school_page.title' => 'nullable|string|max:100',
+                'school_page.description' => 'nullable|string|max:400',
+                'school_page.banner' => ['sometimes', 'string', Rule::in(array_keys(SchoolBanners::OPTIONS))],
+                'school_page.show_prices' => 'sometimes|boolean',
+                'school_page.show_whatsapp' => 'sometimes|boolean',
+                'school_page.highlights' => 'sometimes|array|list|max:3',
+                'school_page.highlights.*' => 'required|array:title,description',
+                'school_page.highlights.*.title' => 'required|string|max:60',
+                'school_page.highlights.*.description' => 'required|string|max:200',
+                'school_page.featured_course_ids' => 'sometimes|array|list|max:3',
+                'school_page.featured_course_ids.*' => 'required|integer|min:1|distinct',
                 'name' => 'required|string|max:255',
                 'slug' => ['required', 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', 'max:100', Rule::notIn(config('eduflow.reserved_slugs')), Rule::unique('schools')->ignore($school->id)],
                 'primary_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/', 'cta_color' => 'required|regex:/^#[0-9a-fA-F]{6}$/',
@@ -117,6 +134,10 @@ class School extends Model
                 'default_home_variant' => ['required', Rule::in(array_keys(Course::HOME_VARIANTS))],
                 'default_plan_variant' => ['required', Rule::in(array_keys(Course::PLAN_VARIANTS))],
             ])->validate();
+            $featured = $school->school_page['featured_course_ids'] ?? [];
+            if ($featured && $school->isDirty('school_page') && $school->showcaseCourses()->whereKey($featured)->count() !== count($featured)) {
+                throw ValidationException::withMessages(['school_page.featured_course_ids' => 'Escolha apenas cursos publicados e disponíveis nesta escola.']);
+            }
             if ($school->logo_path && $school->isDirty('logo_path')) {
                 app(CourseFiles::class)->validatePath($school->logo_path, $school, 'image');
             }
@@ -126,7 +147,10 @@ class School extends Model
     /** @return array{url: string, delay: int}|null */
     public function whatsappButtonFor(string $page): ?array
     {
-        if (! $this->whatsapp_button_enabled || ! $this->supportWhatsapp() || ! in_array($page, $this->whatsapp_button_pages ?? [], true)) {
+        $enabled = $page === 'school'
+            ? ($this->school_page['show_whatsapp'] ?? true)
+            : $this->whatsapp_button_enabled && in_array($page, $this->whatsapp_button_pages ?? [], true);
+        if (! $enabled || ! $this->supportWhatsapp()) {
             return null;
         }
 
@@ -209,6 +233,12 @@ class School extends Model
     public function paymentOfferMappings(): HasMany
     {
         return $this->hasMany(PaymentOfferMapping::class);
+    }
+
+    public function showcaseCourses(): HasMany
+    {
+        return $this->courses()->publiclyVisible()
+            ->whereDoesntHave('courseLicenses.schoolLicense', fn (Builder $licenses): Builder => $licenses->commerciallyBlocked());
     }
 
     public function courses(): HasMany

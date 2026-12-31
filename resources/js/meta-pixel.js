@@ -26,6 +26,18 @@ function loadPixel() {
     return pixel;
 }
 
+function configurePixel(pixelId) {
+    const pixel = loadPixel();
+    pixel('set', 'autoConfig', false, pixelId);
+    pixel('init', pixelId);
+    return pixel;
+}
+
+export function trackSchoolPageView(pixelId) {
+    const pixel = configurePixel(pixelId);
+    pixel('trackSingle', pixelId, 'PageView');
+}
+
 export function initializeMetaPixel() {
     const configuration = document.querySelector('meta[name="meta-pixel-id"]');
     if (!configuration || configuration.dataset.initialized) {
@@ -34,10 +46,7 @@ export function initializeMetaPixel() {
 
     configuration.dataset.initialized = 'true';
     const pixelId = configuration.content;
-    const pixel = loadPixel();
-
-    pixel('set', 'autoConfig', false, pixelId);
-    pixel('init', pixelId);
+    const pixel = configurePixel(pixelId);
     const trackPage = () => {
         pixel('trackSingle', pixelId, 'PageView');
         const courseId = configuration.dataset.courseId;

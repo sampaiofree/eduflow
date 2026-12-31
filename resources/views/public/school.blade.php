@@ -1,17 +1,29 @@
 <!DOCTYPE html>
-<html lang="pt-BR" style="--school-primary: {{ $school->primary_color }}; --school-primary-ink: {{ $brandInk }}; --brand-foreground: {{ $primaryForeground }}; --school-cta: {{ $school->cta_color }}; --cta-foreground: {{ $ctaForeground }}; --footer-height: 0px;">
+<html lang="pt-BR" class="school-sales" style="--school-primary: {{ $school->primary_color }}; --school-primary-ink: {{ $brandInk }}; --brand-foreground: {{ $primaryForeground }}; --school-cta: {{ $school->cta_color }}; --cta-foreground: {{ $ctaForeground }}; --footer-height: 0px;">
 <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="theme-color" content="{{ $school->primary_color }}">
-    <title>Cursos disponíveis · {{ $school->name }}</title>
+    <title>{{ $school->name }} · Cursos online</title>
+    <link rel="canonical" href="{{ $canonical }}">
+    <meta name="description" content="{{ $description }}">
+    <meta property="og:type" content="website">
+    <meta property="og:locale" content="pt_BR">
+    <meta property="og:url" content="{{ $canonical }}">
+    <meta property="og:title" content="{{ $school->name }} · {{ ($page['title'] ?? null) ?: 'Cursos online' }}">
+    <meta property="og:description" content="{{ $description }}">
+    <meta property="og:image" content="{{ route('public.school.image', [$school->slug, 'v' => $school->updated_at?->timestamp]) }}">
+    <meta property="og:image:type" content="image/jpeg">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="Cursos online da {{ $school->name }}">
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="flex min-h-dvh flex-col bg-white text-slate-950 antialiased">
+<body class="bg-white antialiased">
     <a href="#cursos" class="skip-link">Pular para os cursos</a>
     <header class="border-b border-slate-200">
-        <div class="page-width flex flex-wrap items-center justify-between gap-4 py-4 sm:py-5">
-            <a href="{{ route('public.school', $school->slug) }}" class="flex min-w-0 max-w-full items-center gap-3 text-xl leading-tight font-extrabold tracking-tight text-brand-ink sm:flex-1">
+        <div class="page-width flex min-h-18 items-center justify-between gap-3 py-3 md:min-h-21">
+            <a href="{{ route('public.school', [$school->slug] + $attribution) }}" class="flex min-w-0 items-center gap-3 text-xl leading-tight font-extrabold tracking-tight text-brand-ink sm:text-2xl lg:max-w-[36%]">
                 @if($school->logo_design)
                     @include('public.school-logo-design')
                 @elseif($school->logo_path)
@@ -27,110 +39,83 @@
                     {{ $school->name }}
                 @endif
             </a>
-            <nav class="flex flex-wrap items-center gap-3 max-sm:w-full" aria-label="Acesso e ajuda">
-                @include('public.support-link')
-                <a href="{{ route('student.login', $school->slug) }}" class="button-primary rounded-xl max-sm:grow">
-                    <x-heroicon-o-arrow-right-end-on-rectangle class="size-5 shrink-0" aria-hidden="true" />
-                    Entrar como aluno
-                </a>
+            <nav aria-label="Conheça a escola" class="hidden shrink-0 gap-7 text-sm font-semibold text-slate-600 lg:flex">
+                <a class="hover:text-brand-ink" href="#cursos">Cursos</a>
+                @if($courses->isNotEmpty())
+                    <a class="hover:text-brand-ink" href="#como-funciona">Como funciona</a>
+                @endif
+                @if($certificatePreview)
+                    <a class="hover:text-brand-ink" href="#certificado">Certificado</a>
+                @endif
+                <a class="hover:text-brand-ink" href="#duvidas">Dúvidas</a>
             </nav>
+            <a href="{{ $loginUrl }}" class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50 sm:px-4">
+                <span class="max-sm:sr-only">Entrar como aluno</span><span class="sm:hidden" aria-hidden="true">Já sou aluno</span>
+                <x-heroicon-m-arrow-up-right class="size-4" aria-hidden="true" />
+            </a>
         </div>
     </header>
-    <main id="cursos" class="grow">
-        <div class="sales-intro">
-            <div class="page-width flex flex-col gap-5 pt-8 pb-6 sm:pt-12 sm:pb-9 lg:flex-row lg:items-center lg:justify-between">
+    <main>
+        @if($search === '' && $courses->onFirstPage())
+            <section class="page-width grid items-center gap-9 pt-10 pb-14 md:grid-cols-2 md:gap-12 md:py-16 lg:gap-18 lg:py-20">
                 <div>
-                    <h1 class="text-3xl font-extrabold tracking-tight sm:text-4xl">Cursos disponíveis</h1>
-                    @if($courses->isNotEmpty())
-                        <p class="mt-2 text-slate-600">Escolha um curso para ver os detalhes.</p>
-                    @endif
-                </div>
-                @if($courses->total() || $search !== '')
-                    <form role="search" method="GET" action="{{ route('public.school', $school->slug) }}" class="flex gap-2 lg:w-108">
-                        <label class="relative min-w-0 grow">
-                            <span class="sr-only">Buscar pelo nome do curso</span>
-                            <x-heroicon-o-magnifying-glass class="pointer-events-none absolute top-3.5 left-3.5 size-5 text-slate-500" aria-hidden="true" />
-                            <input type="search" name="q" value="{{ $search }}" maxlength="255" placeholder="Nome do curso" class="h-12 w-full rounded-xl border border-slate-300 bg-white pr-3 pl-11 text-base placeholder:text-slate-500">
-                        </label>
-                        <button type="submit" class="min-h-12 rounded-xl bg-brand px-5 font-bold text-(--brand-foreground) hover:brightness-95">Buscar</button>
-                    </form>
-                @endif
-            </div>
-        </div>
-        <div class="page-width">
-            @if($search !== '' && $courses->isNotEmpty())
-                <div class="mb-5 flex flex-wrap items-center justify-between gap-x-4">
-                    <p>{{ $courses->total() }} {{ $courses->total() === 1 ? 'curso encontrado' : 'cursos encontrados' }} para <strong>“{{ $search }}”</strong></p>
-                    <a class="student-secondary underline underline-offset-4" href="{{ route('public.school', $school->slug) }}">Ver todos os cursos</a>
-                </div>
-            @endif
-            @if($courses->isNotEmpty())
-                <ul class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    @foreach($courses as $course)
-                        @php($summary = \App\Services\CourseCover::summary($course->cover_lessons, $course->cover_modules))
-                        <li class="min-w-0">
-                            <a href="{{ route('public.course', [$school->slug, $course->slug]) }}" class="student-course-card group">
-                                @if($course->coverDesign())
-                                    @include('public.cover-design', ['design' => $course->coverDesign(), 'coverTitle' => $course->title, 'coverSummary' => ''])
-                                @else
-                                    <div class="relative aspect-video overflow-hidden bg-brand/10" x-data="{ failed: false }">
-                                        <div class="grid size-full place-items-center text-brand-ink" aria-hidden="true">
-                                            <x-heroicon-o-book-open class="size-14" />
-                                        </div>
-                                        <img class="absolute inset-0 size-full object-cover" src="{{ route('public.asset', [$school->slug, $course->slug, 'cover', 0]) }}"
-                                            alt="" loading="{{ $loop->first ? 'eager' : 'lazy' }}" x-show="!failed" x-on:error="failed = true">
-                                    </div>
-                                @endif
-                                <div class="flex grow flex-col gap-4 p-5">
-                                    <div class="grow">
-                                        <h2 class="text-xl leading-snug font-bold tracking-tight">{{ $course->title }}</h2>
-                                        @if($summary !== '')
-                                            <p class="mt-2 text-sm font-medium text-slate-600">{{ $summary }}</p>
-                                        @endif
-                                    </div>
-                                    <span class="flex min-h-11 items-center justify-between gap-2 border-t border-slate-200 pt-3 font-bold text-brand-ink group-hover:underline group-hover:underline-offset-4">
-                                        Ver curso <x-heroicon-m-arrow-right class="size-5 motion-safe:transition-transform motion-safe:group-hover:translate-x-1" aria-hidden="true" />
-                                    </span>
-                                </div>
+                    <p class="eyebrow">Cursos online</p>
+                    <h1 class="text-[clamp(2.4rem,11vw,4.5rem)] leading-[1.05] font-extrabold tracking-[-.055em] text-balance md:text-[clamp(2.4rem,5.2vw,4.5rem)]">
+                        @if(filled($page['title'] ?? null))
+                            {{ $page['title'] }}
+                        @else
+                            Aprenda no<br class="hidden lg:block"> seu ritmo, <span class="text-brand-ink lg:block">de onde estiver.</span>
+                        @endif
+                    </h1>
+                    <p class="mt-6 max-w-lg text-lg leading-relaxed whitespace-pre-line text-slate-600 lg:text-xl">{{ $description }}</p>
+                    <div class="mt-8 flex flex-wrap items-center gap-x-6 gap-y-2">
+                        @if($courses->isNotEmpty())
+                            <a href="#cursos" class="button-primary max-sm:w-full">
+                                {{ $courses->total() === 1 ? 'Ver curso disponível' : 'Explorar cursos' }} <x-heroicon-m-arrow-right class="size-5" aria-hidden="true" />
                             </a>
+                            <a href="#como-funciona" class="inline-flex min-h-11 items-center justify-center gap-2 font-semibold hover:text-brand-ink max-sm:w-full">
+                                Como funciona <x-heroicon-m-arrow-down class="size-4" aria-hidden="true" />
+                            </a>
+                        @else
+                            <a href="{{ $loginUrl }}" class="button-primary">Entrar como aluno <x-heroicon-m-arrow-right class="size-5" /></a>
+                        @endif
+                    </div>
+                </div>
+                <div class="relative ml-4 md:ml-0">
+                    <img src="{{ $banner }}" alt="" fetchpriority="high" width="1376" height="1152"
+                        class="aspect-[6/5] w-full rounded-3xl rounded-tr-[24%] object-cover md:aspect-square lg:aspect-[6/5]">
+                    <div class="absolute -bottom-4 -left-4 flex items-center gap-3 rounded-2xl bg-white p-3 pr-5 shadow-xl shadow-slate-950/15 sm:bottom-7 md:-left-7 md:p-4 md:pr-6">
+                        <span class="grid size-11 shrink-0 place-items-center rounded-xl bg-brand/7 text-brand-ink">
+                            <x-heroicon-o-device-phone-mobile class="size-7" aria-hidden="true" />
+                        </span>
+                        <p class="text-sm text-slate-600"><strong class="block text-lg font-bold tracking-tight text-slate-950">Acesso online</strong>No celular ou computador</p>
+                    </div>
+                </div>
+            </section>
+            @if(!empty($page['highlights']))
+                <ul class="page-width flex flex-wrap gap-7 pb-12 lg:pb-16">
+                    @foreach($page['highlights'] as $highlight)
+                        <li class="flex min-w-0 flex-1 basis-64 gap-3">
+                            <x-heroicon-o-check-circle class="size-7 shrink-0 text-brand-ink" aria-hidden="true" />
+                            <div>
+                                <h3 class="text-lg font-bold tracking-tight">{{ $highlight['title'] }}</h3>
+                                <p class="mt-1 leading-relaxed text-slate-600">{{ $highlight['description'] }}</p>
+                            </div>
                         </li>
                     @endforeach
                 </ul>
-                @if($courses->hasPages())
-                    <nav aria-label="Páginas de cursos" class="mt-8 flex flex-wrap items-center justify-center gap-3 sm:gap-5">
-                        @if($courses->previousPageUrl())
-                            <a href="{{ $courses->previousPageUrl() }}" rel="prev" class="button-secondary">
-                                <x-heroicon-m-chevron-left class="size-4" aria-hidden="true" /> Anterior
-                            </a>
-                        @endif
-                        <span class="text-sm font-medium text-slate-700">Página {{ $courses->currentPage() }} de {{ $courses->lastPage() }}</span>
-                        @if($courses->nextPageUrl())
-                            <a href="{{ $courses->nextPageUrl() }}" rel="next" class="button-secondary">
-                                Próxima <x-heroicon-m-chevron-right class="size-4" aria-hidden="true" />
-                            </a>
-                        @endif
-                    </nav>
-                @endif
-            @else
-                <div class="grid justify-items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50 px-5 py-12 text-center">
-                    @if($courses->total())
-                        <x-heroicon-o-book-open class="size-9 text-brand-ink" aria-hidden="true" />
-                        <p class="text-lg font-semibold">Não há cursos nesta página.</p>
-                        <a class="button-secondary bg-white" href="{{ $courses->url(1) }}">Voltar à primeira página</a>
-                    @elseif($search !== '')
-                        <x-heroicon-o-magnifying-glass class="size-9 text-brand-ink" aria-hidden="true" />
-                        <p class="text-lg font-semibold">Nenhum curso encontrado para “{{ $search }}”.</p>
-                        <a class="button-secondary bg-white" href="{{ route('public.school', $school->slug) }}">Ver todos os cursos</a>
-                    @else
-                        <x-heroicon-o-book-open class="size-9 text-brand-ink" aria-hidden="true" />
-                        <p class="text-lg font-semibold">Nenhum curso disponível no momento.</p>
-                    @endif
-                </div>
             @endif
-        </div>
+        @else
+            <h1 class="sr-only">Cursos da {{ $school->name }}</h1>
+        @endif
+
+        @include('public.school-catalog')
+        @include('public.school-info')
     </main>
-    <div class="page-width pb-8">
+    <div class="page-width pb-14">
         @include('public.course-legal-footer')
     </div>
+    @include('public.whatsapp-button', ['preview' => false, 'memberStudy' => false, 'page' => 'school'])
+    @include('public.school-tracking')
 </body>
 </html>

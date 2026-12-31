@@ -50,7 +50,7 @@ Route::middleware(['auth', EnsureAdministratorIsActive::class])->group(function 
     Route::get('/admin/preview/schools/{school}/certificate/arte/{side}', SchoolCertificateTemplateController::class)->whereIn('side', ['front', 'back'])->name('preview.school-certificate.template');
     Route::get('/admin/preview/schools/{school}/certificate/teste/{side}', SchoolCertificateTemplateController::class)->whereIn('side', ['front', 'back'])->middleware('throttle:20,1')->name('preview.school-certificate.test');
     Route::get('/admin/preview/schools/{school}/logo', [PublicAssetController::class, 'previewSchoolLogo'])->name('preview.school-logo');
-    Route::get('/admin/preview/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'previewFile'])->whereIn('kind', ['logo', 'cover', 'certificate', 'testimonial'])->whereNumber('id')->name('preview.asset');
+    Route::get('/admin/preview/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'previewFile'])->whereIn('kind', ['logo', 'cover', 'certificate'])->whereNumber('id')->name('preview.asset');
     Route::get('/admin/preview/{course}/apostilas/temporaria', [PublicAssetController::class, 'previewStagedPage'])->name('preview.material.staged');
     Route::get('/admin/preview/{course}/apostilas/{content}/paginas/{page}', [PublicAssetController::class, 'previewMaterialPage'])->whereNumber(['content', 'page'])->name('preview.material.page');
     Route::get('/admin/preview/{course}/{tab?}/{content?}', PreviewCourseController::class)->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos', 'apresentacao', 'estudar'])->whereNumber('content')->name('preview.course');
@@ -71,6 +71,8 @@ Route::post('/{school}/{course}/planos/{plan}/upsell', [PublicUpsellController::
 Route::get('/{school}/{course}/cadastro/validacao', [PublicRegistrationController::class, 'challenge'])->middleware('throttle:public-challenge')->name('public.registration.challenge');
 Route::post('/{school}/{course}/apostilas/{content}/falha', [MaterialFailureController::class, 'publicFailure'])->whereNumber('content')->middleware('throttle:30,1')->name('public.material.failure');
 Route::post('/{school}/{course}/cadastro', [PublicRegistrationController::class, 'store'])->middleware('throttle:lead-registration')->name('public.registration.store');
+Route::get('/{school:slug}/legal/preferencia/validacao', [PublicTrackingController::class, 'schoolChallenge'])->middleware('throttle:public-challenge')->name('public.school.tracking.challenge');
+Route::post('/{school:slug}/legal/preferencia', [PublicTrackingController::class, 'schoolPreference'])->middleware('throttle:tracking-preference')->name('public.school.tracking.preference');
 Route::post('/{school}/{course}/rastreamento', [PublicTrackingController::class, 'preference'])->middleware('throttle:tracking-preference')->name('public.tracking.preference');
 Route::post('/{school}/{course}/eventos', [PublicTrackingController::class, 'store'])->middleware('throttle:course-events')->name('public.tracking.store');
 Route::get('/{school}/{course}/rastreamento/validacao', [PublicTrackingController::class, 'challenge'])->middleware('throttle:public-challenge')->name('public.tracking.challenge');
@@ -115,9 +117,11 @@ Route::withoutMiddleware([StartSession::class, ShareErrorsFromSession::class, Pr
         ->whereNumber('schoolId')->where('token', '[a-f0-9]{64}')->middleware('throttle:certificate-verification')->name('public.certificate.verify');
     Route::get('/{school}/legal/termos', [PublicSchoolLegalController::class, 'terms'])->name('public.school.terms');
     Route::get('/{school}/legal/privacidade', [PublicSchoolLegalController::class, 'privacy'])->name('public.school.privacy');
+    Route::get('/{school:slug}/legal/preferencia', [PublicTrackingController::class, 'schoolStatus'])->middleware('throttle:120,1,school-tracking-status')->name('public.school.tracking.status');
+    Route::get('/{school:slug}/pagina/compartilhar.jpg', [PublicSchoolController::class, 'image'])->middleware('throttle:60,1,school-image')->name('public.school.image');
     Route::get('/{school}/{course}/apresentacao/planos/{plan}/ir', [PublicTrackingController::class, 'checkout'])->whereNumber('plan')->name('public.presentation.checkout');
     Route::get('/{school}/{course}/planos/{plan}/ir', [PublicTrackingController::class, 'checkout'])->whereNumber('plan')->name('public.checkout');
-    Route::get('/{school}/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'publicFile'])->whereIn('kind', ['logo', 'cover', 'certificate', 'testimonial'])->whereNumber('id')->name('public.asset');
+    Route::get('/{school}/{course}/arquivo/{kind}/{id}', [PublicAssetController::class, 'publicFile'])->whereIn('kind', ['logo', 'cover', 'certificate'])->whereNumber('id')->name('public.asset');
     Route::get('/{school}/{course}/apostilas/{content}/paginas/{page}', [PublicAssetController::class, 'publicMaterialPage'])->whereNumber(['content', 'page'])->name('public.material.page');
     Route::get('/{school}/{course}/{tab?}/{content?}', PublicCourseController::class)->whereIn('tab', ['apostilas', 'aulas', 'certificados', 'planos', 'apresentacao', 'estudar'])->whereNumber('content')->where('school', '(?!admin(?:/|$)|up(?:/|$)|storage(?:/|$)|livewire(?:/|$))[a-z0-9-]+')->name('public.course');
     Route::get('/{school:slug}', PublicSchoolController::class)

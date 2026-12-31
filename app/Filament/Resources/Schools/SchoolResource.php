@@ -12,11 +12,12 @@ use App\Filament\Resources\Schools\Pages\ManageIntegrations;
 use App\Filament\Resources\Schools\Pages\ManageStorage;
 use App\Models\School;
 use App\Services\CourseFiles;
+use App\Services\PartnerPlatform;
 use App\Services\PartnerRegistration;
+use App\Services\SchoolBanners;
 use App\Services\SchoolContext;
 use App\Services\SchoolLegalDocuments;
 use App\Services\SchoolLogo;
-use App\Services\SchoolStorage;
 use BackedEnum;
 use Closure;
 use Filament\Actions\Action;
@@ -147,16 +148,14 @@ class SchoolResource extends Resource
                             $fail('Escolha uma cor e um ícone disponíveis para o logotipo.');
                         }
                     }),
-                FileUpload::make('logo_path')->label('Imagem da escola')->image()->acceptedFileTypes(CourseFiles::IMAGE_MIMES)
-                    ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->preventFilePathTampering()
+                FileUpload::make('logo_path')->label('Logotipo atual')->image()
+                    ->view('filament.resources.schools.legacy-logo')
+                    ->disabled()->dehydrated(false)->deletable(false)->fetchFileInformation(false)->preventFilePathTampering()
                     ->getUploadedFileUsing(fn (string $file, ?School $record): ?array => $record?->logo_path === $file
                         ? app(CourseFiles::class)->previewFile($file, route('preview.school-logo', $record))
                         : null)
-                    ->helperText(fn (?School $record): string => 'Recomendado: 600 × 200 px, em formato horizontal. Prefira PNG com fundo transparente. Aceita JPG, PNG ou WebP de até '.(config('eduflow.image_max_kb') / 1024).' MB.'
-                        .($record && ! $record->partner_since && ! app(SchoolStorage::class)->brand($record->id) ? ' '.SchoolStorage::SETUP_REQUIRED : ''))
-                    ->disabled(fn (?School $record): bool => $record && ! app(SchoolStorage::class)->brand($record->id))
                     ->hiddenJs('!! $get("logo_design")')
-                    ->visibleOn('edit'),
+                    ->visible(fn (?School $record): bool => filled($record?->logo_path)),
             ])->columnSpanFull(),
             Section::make('Visual das páginas de venda')
                 ->description('O azul destaca a escola e o verde identifica as ações de cadastro e matrícula. Ao salvar, a paleta vale para todos os cursos da escola.')
@@ -170,6 +169,7 @@ class SchoolResource extends Resource
                             Notification::make()->title('Paleta preenchida')->body('Confira as cores e salve a escola para aplicar.')->success()->send();
                         }),
                 ])->columns(2)->columnSpanFull(),
+            static::schoolPageSection(),
             Section::make('WhatsApp de atendimento')
                 ->description('Este número é público e aparece nos links de suporte da escola mesmo com o botão flutuante desligado. O WhatsApp pessoal do seu cadastro permanece separado.')
                 ->schema([
@@ -184,7 +184,7 @@ class SchoolResource extends Resource
                         ->validationMessages(['regex' => 'Informe de 10 a 15 dígitos, incluindo o código do país.']),
                     Toggle::make('whatsapp_button_enabled')->label('Exibir botão flutuante')
                         ->disabled(fn (?School $record): bool => $record?->requiresIntegrationAccess() && ! $record->supportWhatsapp())
-                        ->helperText('O botão aparece nas páginas públicas selecionadas de todos os cursos da escola.')
+                        ->helperText('Este botão vale para as páginas dos cursos. Para a vitrine, use a opção em Página da escola.')
                         ->default(false)->live(),
                     CheckboxList::make('whatsapp_button_pages')->label('Onde exibir o botão')
                         ->options(School::WHATSAPP_BUTTON_PAGES)->columns(3)->bulkToggleable()
@@ -240,20 +240,58 @@ class SchoolResource extends Resource
                 ->formatStateUsing(fn (): ?string => null)->dehydrated(fn (?string $state): bool => filled($state)),
             TextInput::make('meta_pixel_id')
                 ->label('ID do Pixel da Meta')
-                ->helperText('Informe apenas os dígitos. Deixe em branco para desativar o Pixel nos cursos da escola.')
+                ->helperText('Informe apenas os dígitos. O Pixel acompanha a página da escola e os cursos sem um ID próprio.')
                 ->inputMode('numeric')
                 ->autocomplete('off')
                 ->trim()
                 ->regex(School::META_PIXEL_ID_PATTERN)
                 ->validationMessages(['regex' => 'Informe um ID de 5 a 25 dígitos.']),
             Select::make('status')->options(['active' => 'Ativa', 'inactive' => 'Inativa'])->default('active')->required(),
-            Section::make('Perguntas frequentes')->schema([
-                Repeater::make('faq')->label('Perguntas e respostas')->schema([
-                    TextInput::make('question')->label('Pergunta')->required()->maxLength(255),
-                    Textarea::make('answer')->label('Resposta em Markdown')->required()->maxLength(10000)->rows(4),
-                ])->reorderableWithButtons()->defaultItems(0)->maxItems(100)->columnSpanFull(),
-            ])->columnSpanFull()->visibleOn('edit'),
         ]);
+    }
+
+    private static function schoolPageSection(): Section
+    {
+        return Section::make('Página da escola')
+            ->id('pagina-da-escola')->extraAttributes(['class' => 'scroll-mt-24'])
+            ->description('A página já vem pronta. Personalize só o que quiser e salve as alterações para publicar.')
+            ->headerActions([
+                Action::make('viewSchoolPage')->label('Abrir página')->icon(Heroicon::OutlinedArrowTopRightOnSquare)
+                    ->url(fn (School $record): string => route('public.school', $record->slug))->openUrlInNewTab()
+                    ->visible(fn (?School $record): bool => $record?->status === 'active' && ! app(PartnerPlatform::class)->missingSupport($record)),
+            ])
+            ->schema([
+                TextInput::make('school_page.title')->label('Título de abertura')->trim()->maxLength(100)
+                    ->placeholder('Aprenda uma nova profissão no seu ritmo')->columnSpanFull(),
+                Textarea::make('school_page.description')->label('Apresentação da escola')->trim()->maxLength(400)->rows(3)
+                    ->placeholder('Conte em poucas palavras quem pode estudar aqui e o que vai aprender.')->columnSpanFull(),
+                ViewField::make('school_page.banner')->label('Foto de abertura')->view('filament.resources.schools.banner-gallery')
+                    ->default('estudos')->required()->rules(['string', Rule::in(array_keys(SchoolBanners::OPTIONS))])
+                    ->validationMessages(['in' => 'Escolha uma das fotos da galeria.'])->columnSpanFull(),
+                Select::make('school_page.featured_course_ids')->label('Cursos em destaque')
+                    ->options(fn (?School $record): array => $record?->showcaseCourses()->orderBy('title')->pluck('title', 'id')->all() ?? [])
+                    ->multiple()->searchable()->maxItems(3)->placeholder('Escolher cursos')
+                    ->helperText('Escolha até 3 cursos publicados para aparecerem primeiro.'),
+                Toggle::make('school_page.show_prices')->label('Mostrar preços nos cursos')->default(false)
+                    ->helperText('Mostra o menor preço disponível quando a venda está liberada.'),
+                Toggle::make('school_page.show_whatsapp')->label('Botão flutuante do WhatsApp')->default(true)
+                    ->helperText(fn (?School $record): string => $record?->supportWhatsapp()
+                        ? 'Permite falar com a escola pelo WhatsApp de atendimento na página da escola.'
+                        : 'Confirme o WhatsApp de atendimento para o botão aparecer na página da escola.')
+                    ->columnSpanFull(),
+                Repeater::make('school_page.highlights')->label('Diferenciais da escola')
+                    ->helperText('Mostre até 3 motivos para estudar aqui.')->addActionLabel('Adicionar diferencial')
+                    ->schema([
+                        TextInput::make('title')->label('Diferencial')->placeholder('Aulas práticas')->trim()->required()->maxLength(60),
+                        Textarea::make('description')->label('Descrição')->trim()->required()->maxLength(200)->rows(2),
+                    ])->reorderableWithButtons()->defaultItems(0)->maxItems(3)->columnSpanFull(),
+                Repeater::make('faq')->label('Perguntas frequentes')->addActionLabel('Adicionar pergunta')
+                    ->helperText('As respostas também aparecem na apresentação dos cursos.')
+                    ->schema([
+                        TextInput::make('question')->label('Pergunta')->required()->maxLength(255),
+                        Textarea::make('answer')->label('Resposta')->required()->maxLength(10000)->rows(4),
+                    ])->reorderableWithButtons()->defaultItems(0)->maxItems(100)->columnSpanFull(),
+            ])->columns(2)->columnSpanFull()->visibleOn('edit');
     }
 
     public static function table(Table $table): Table

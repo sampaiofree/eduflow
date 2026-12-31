@@ -1,4 +1,4 @@
-const utmKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
+export const utmKeys = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
 let challenge;
 
 function csrf(url) {
@@ -42,11 +42,7 @@ function save(key, value) {
     try { sessionStorage.setItem(key, value); } catch { /* The course remains available. */ }
 }
 
-export function initializeCourseTracking() {
-    if (!document.body.dataset.courseTracking) return { payload: {}, record() {} };
-
-    const config = JSON.parse(document.body.dataset.courseTracking);
-    const notice = document.querySelector('[data-tracking-notice]');
+export function bindTrackingNotice(notice, config, onSaved) {
     notice?.addEventListener('click', async event => {
         const button = event.target.closest('[data-tracking-preference]');
         if (!button || button.disabled) return;
@@ -55,12 +51,22 @@ export function initializeCourseTracking() {
         try {
             const response = await post(config.preference, { preference: button.dataset.trackingPreference }, config.challenge);
             if (!response.ok) throw new Error();
-            if (config.allowed) notice.remove();
-            else location.reload();
+            await onSaved(button.dataset.trackingPreference);
         } catch {
             notice.querySelector('[data-tracking-error]').hidden = false;
             buttons.forEach(control => { control.disabled = false; });
         }
+    });
+}
+
+export function initializeCourseTracking() {
+    if (!document.body.dataset.courseTracking) return { payload: {}, record() {} };
+
+    const config = JSON.parse(document.body.dataset.courseTracking);
+    const notice = document.querySelector('[data-tracking-notice]');
+    bindTrackingNotice(notice, config, () => {
+        if (config.allowed) notice.remove();
+        else location.reload();
     });
 
     if (!config.allowed) return { payload: {}, record() {} };

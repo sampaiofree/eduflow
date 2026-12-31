@@ -254,11 +254,6 @@ class PublicAssetController extends Controller
         if ($kind === 'certificate') {
             return app(CertificateShowcase::class)->preview($request, $course, $id);
         }
-        if ($kind === 'testimonial') {
-            $testimonial = $course->presentation_testimonials[$id] ?? [];
-            abort_unless($preview || ($testimonial['authorized'] ?? false), 404, '', self::RESPONSE_HEADERS);
-            $path = $testimonial['photo'] ?? null;
-        }
         $prefix = $kind === 'logo' ? $this->files->prefix($course->school) : $this->files->prefix($course);
         $version = ! $preview && $kind !== 'pdf' ? $request->query('v') : null;
 

@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Jobs\SendMetaLead;
 use App\Models\Course;
+use App\Models\School;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -15,25 +16,27 @@ class CourseTracking
 {
     public const array UTM_KEYS = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term'];
 
-    public function cookieName(Course $course): string
+    public function cookieName(Course|School $subject): string
     {
-        return 'eduflow_tracking_'.$course->school_id;
+        return 'eduflow_tracking_'.($subject instanceof School ? $subject->id : $subject->school_id);
     }
 
-    public function allowed(Request $request, Course $course): bool
+    public function allowed(Request $request, Course|School $subject): bool
     {
-        $preference = $request->cookie($this->cookieName($course));
+        $school = $subject instanceof School ? $subject : $subject->school;
+        $preference = $request->cookie($this->cookieName($school));
 
-        return $preference !== 'no' && (! $course->school->tracking_requires_consent || $preference === 'yes');
+        return $preference !== 'no' && (! $school->tracking_requires_consent || $preference === 'yes');
     }
 
-    public function noticeVisible(Request $request, Course $course): bool
+    public function noticeVisible(Request $request, Course|School $subject): bool
     {
-        $preference = $request->cookie($this->cookieName($course));
+        $school = $subject instanceof School ? $subject : $subject->school;
+        $preference = $request->cookie($this->cookieName($school));
 
-        return $course->school->tracking_requires_consent
+        return $school->tracking_requires_consent
             ? ! in_array($preference, ['yes', 'no'], true)
-            : $course->school->tracking_notice_enabled && $preference === null;
+            : $school->tracking_notice_enabled && $preference === null;
     }
 
     public function attribution(Request $request, Course $course): array
@@ -41,10 +44,10 @@ class CourseTracking
         return $this->allowed($request, $course) ? $this->campaignParameters($request->input()) : [];
     }
 
-    public function navigationAttribution(Request $request, Course $course): array
+    public function navigationAttribution(Request $request, Course|School $subject): array
     {
-        $waitingForConsent = $course->school->tracking_requires_consent && $this->noticeVisible($request, $course);
-        if (! $this->allowed($request, $course) && ! $waitingForConsent) {
+        $school = $subject instanceof School ? $subject : $subject->school;
+        if (! $this->allowed($request, $school) && ! $this->noticeVisible($request, $school)) {
             return [];
         }
 

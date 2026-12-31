@@ -150,15 +150,8 @@
             <section class="grid gap-4">
                 <h2 class="text-2xl font-bold">Depoimentos</h2>
                 <div class="grid gap-4 md:grid-cols-2">
-                    @foreach($testimonials as $index => $testimonial)
-                        <figure class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                            <blockquote class="text-base leading-relaxed whitespace-pre-line text-slate-700">{{ $testimonial['text'] }}</blockquote>
-                            <figcaption class="mt-4 flex items-center gap-3 text-sm font-semibold">
-                                @if(filled($testimonial['photo'] ?? null))<img class="size-10 rounded-full object-cover" src="{{ $asset('testimonial', $index, imagePath: $testimonial['photo']) }}" alt="" loading="lazy">@endif
-                                {{ $testimonial['name'] }}
-                                @if(filled($testimonial['rating'] ?? null))<span class="ms-auto inline-flex shrink-0 items-center gap-1 text-slate-600"><i data-lucide="star" class="size-4 fill-amber-400 text-amber-500" aria-hidden="true"></i>{{ $testimonial['rating'] }} de 5</span>@endif
-                            </figcaption>
-                        </figure>
+                    @foreach($testimonials as $testimonial)
+                        @include('public.testimonial')
                     @endforeach
                 </div>
             </section>

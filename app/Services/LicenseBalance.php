@@ -3,15 +3,22 @@
 namespace App\Services;
 
 use App\Models\Course;
+use App\Models\School;
 use App\Models\SchoolLicense;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class LicenseBalance
 {
     public function eligible(SchoolLicense $license): Builder
     {
-        return DB::table('license_credit_units')->where('license_id', $license->id)->where('state', 'available')
+        return $this->availableUnits()->where('license_id', $license->id);
+    }
+
+    private function availableUnits(): Builder
+    {
+        return DB::table('license_credit_units')->where('state', 'available')
             ->where(fn (Builder $query) => $query->whereNull('expires_at')->orWhere('expires_at', '>', now()));
     }
 
@@ -47,6 +54,32 @@ class LicenseBalance
         $capacity = $this->capacity($course);
 
         return $capacity === null || (app(LicensingSettings::class)->allowsNewLicensedEnrollments() && $capacity > 0);
+    }
+
+    /**
+     * @param  Collection<int, Course>  $courses  Public courses with their unblocked licenses.
+     * @return Collection<int, Course>
+     */
+    public function availableCatalogCourses(School $school, Collection $courses): Collection
+    {
+        $enabled = app(LicensingSettings::class)->allowsNewLicensedEnrollments();
+        if ($school->partner_since) {
+            $credits = $enabled ? app(SchoolWallet::class)->balance($school->id) : 0;
+
+            return $courses->filter(fn (Course $course): bool => $course->courseLicenses->isNotEmpty()
+                && $credits >= $course->courseLicenses->count());
+        }
+
+        $ids = $courses->flatMap(fn (Course $course): Collection => $course->courseLicenses->pluck('school_license_id'))->unique();
+        if ($ids->isEmpty()) {
+            return $courses;
+        }
+
+        $available = $enabled ? $this->availableUnits()->whereIn('license_id', $ids)
+            ->whereNotIn('license_id', DB::table('license_credit_debts')->select('license_id')->where('resolution', 'open'))
+            ->distinct()->pluck('license_id') : collect();
+
+        return $courses->filter(fn (Course $course): bool => $course->courseLicenses->pluck('school_license_id')->diff($available)->isEmpty());
     }
 
     public function capacity(Course $course): ?int

@@ -11,6 +11,7 @@ import { certificateShowcase } from './certificate-showcase';
 import { courseImage } from './course-image';
 import { initializeCourseRegistration, initializeCourseTracking } from './course-registration';
 import { initializeMetaPixel } from './meta-pixel';
+import { initializeSchoolTracking } from './school-tracking';
 import { initializeFocusVisibility } from './focus-visibility';
 
 initializeFocusVisibility();
@@ -53,5 +54,6 @@ initializePlanUpsell(tracking);
 initializePixCheckout(tracking);
 initializeCourseRegistration(tracking);
 initializeMetaPixel();
+initializeSchoolTracking();
 initializeCourseNavigation();
 

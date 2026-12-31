@@ -96,6 +96,23 @@ class EditCourse extends EditRecord
         ]);
     }
 
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        foreach ($data['presentation_testimonials'] ?? [] as $index => $testimonial) {
+            $data['presentation_testimonials'][$index] = Arr::only($testimonial, ['name', 'text', 'authorized']) + ['original_index' => $index];
+        }
+
+        return $data;
+    }
+
+    protected function beforeValidate(): void
+    {
+        $this->validate([
+            'data.presentation_testimonials.*.photo' => 'prohibited',
+            'data.presentation_testimonials.*.rating' => 'prohibited',
+        ]);
+    }
+
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
         if ($this->applySalesTextsOnSave) {

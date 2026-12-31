@@ -19,7 +19,14 @@
     @endif
 
     <section class="panel" aria-labelledby="links-title">
-        <h2 id="links-title">Links para compartilhar</h2>
+        <div class="flex flex-wrap items-center justify-between gap-x-3">
+            <h2 id="links-title">Links para compartilhar</h2>
+            @can('update', $school)
+                <a class="text-sm" href="{{ \App\Filament\Resources\Schools\SchoolResource::getUrl('edit', ['record' => $school]) }}#pagina-da-escola">
+                    <x-heroicon-o-pencil-square class="size-5" aria-hidden="true" />Personalizar página da escola
+                </a>
+            @endcan
+        </div>
         <div class="mt-4 grid gap-5 md:grid-cols-2 md:gap-8">
             <div class="flex min-w-0 flex-col gap-3">
                 <div class="flex items-start gap-3">

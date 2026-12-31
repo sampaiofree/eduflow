@@ -4,6 +4,7 @@ use App\Models\Content;
 use App\Models\Course;
 use App\Models\CourseLicense;
 use App\Models\LicensingOffer;
+use App\Models\Plan;
 use App\Models\School;
 use App\Models\SchoolLicense;
 use Illuminate\Database\Eloquent\Factories\Sequence;
@@ -92,4 +93,47 @@ test('a school can display courses without credits but commercial blocks hide af
     $license->forceFill(['state' => 'active'])->save();
     $offer->forceFill(['catalog_status' => 'commercial'])->save();
     $this->get($url)->assertOk()->assertDontSeeText($course->title);
+});
+
+test('the school landing page keeps its identity and shows the selected photo, highlights and voluntary prices', function (): void {
+    $school = School::factory()->create(['whatsapp' => '5511999991234', 'whatsapp_verified_at' => now()]);
+    $course = Course::factory()->for($school)->create(['status' => 'published', 'title' => 'Atendimento ao cliente']);
+    Plan::factory()->for($course)->active()->create(['price_cents' => 4990]);
+    Content::factory()->for($course)->freeVideo()->create();
+    $url = route('public.school', $school->slug);
+
+    $this->get($url)->assertOk()->assertSee(asset('escola-estudos.webp'))
+        ->assertSeeText(['Conheça nosso curso', 'Ver aula grátis', 'Como começar a estudar'])
+        ->assertSee('class="whatsapp-button"', false)->assertDontSee('R$ 49,90')
+        ->assertDontSee('type="search"', false);
+
+    $school->update([
+        'school_page' => [
+            'title' => 'Estude <aqui>', 'description' => 'Conheça nossa escola.',
+            'banner' => 'biblioteca', 'featured_course_ids' => [$course->id],
+            'show_prices' => true, 'show_whatsapp' => false,
+            'highlights' => [['title' => 'Aulas práticas', 'description' => 'Aprenda com exercícios.']],
+        ],
+        'faq' => [['question' => 'Como tirar dúvidas?', 'answer' => 'Procure o suporte da escola.']],
+    ]);
+
+    $this->get($url)->assertOk()->assertSee(asset('escola-biblioteca.webp'))
+        ->assertSeeTextInOrder(['Estude <aqui>', 'Conheça nossa escola.', 'Aulas práticas', 'Aprenda com exercícios.', 'Em destaque', 'R$ 49,90', 'Como tirar dúvidas?'])
+        ->assertDontSee('Estude <aqui>', false)->assertDontSee('class="whatsapp-button"', false)
+        ->assertSee('https://wa.me/5511999991234');
+});
+
+test('the school shares a branded image with no session and only while the school is public', function (): void {
+    $school = School::factory()->create(['name' => 'Instituto de Educação e Desenvolvimento Profissional']);
+    $image = route('public.school.image', $school->slug);
+
+    $this->get(route('public.school', $school->slug))->assertSee('property="og:image" content="'.$image, false);
+    $body = $this->get($image)->assertOk()->assertHeader('Content-Type', 'image/jpeg')
+        ->assertCookieMissing('eduflow_session')->getContent();
+
+    expect(getimagesizefromstring($body))->toMatchArray([0 => 1200, 1 => 630, 'mime' => 'image/jpeg']);
+    $school->update(['school_page' => ['banner' => 'celular']]);
+    expect($this->get($image)->assertOk()->getContent())->not->toBe($body);
+    $school->update(['status' => 'inactive']);
+    $this->get($image)->assertNotFound();
 });
