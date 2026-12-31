@@ -23,46 +23,65 @@ class LicensedMaterialMedia
         return $path && str_contains($path, '/shared-material/');
     }
 
-    /**
-     * @param  array{content_id: int, source_key: string, revision: string}  $item
-     * @return array{image_path: string, thumbnail_path: string, reading_path: ?string}
-     */
-    public function sharedPaths(Course $source, Course $target, SchoolStorageSetting $settings, ContentPage $page, array $item): array
+    /** @return array{image_path: string, thumbnail_path: ?string, reading_path: ?string} */
+    public function sharedPaths(Course $target, array $item, array $hashes, int $position): array
     {
-        $hashes = $this->preparePage($source, $settings, $page, $item);
         $paths = [];
+        // Páginas idênticas precisam de caminhos locais distintos, mesmo lendo o mesmo objeto protegido.
+        $prefix = $this->files->prefix($target).$position.'/';
         foreach (self::VARIANTS as $field) {
-            $paths[$field] = $page->$field ? $this->files->prefix($target).$this->sharedSuffix($item, $hashes[$field]) : null;
+            $paths[$field] = isset($hashes[$field]) ? $prefix.$this->sharedSuffix($item, $hashes[$field]) : null;
         }
 
         return $paths;
     }
 
-    /**
-     * @param  array{content_id: int, source_key: string, revision: string}  $item
-     * @return array<string, string>
-     */
-    public function preparePage(Course $source, SchoolStorageSetting $settings, ContentPage $page, array $item): array
+    private function fingerprint(Course $source, SchoolStorageSetting $settings, ContentPage $page, array $item): string
     {
         if ($source->school_id !== $settings->school_id || $page->school_id !== $source->school_id || $page->content_id !== $item['content_id']) {
             throw new MediaUnavailable;
         }
-        $paths = $page->only(self::VARIANTS);
-        $fingerprint = hash('sha256', json_encode([
-            $settings->id, $settings->version, $source->id, $item['source_key'], $item['revision'], $paths,
+
+        return hash('sha256', json_encode([
+            $settings->id, $settings->version, $source->id, $item['source_key'], $item['revision'], $page->only(self::VARIANTS),
         ], JSON_THROW_ON_ERROR));
+    }
+
+    /** @return array<string, string>|null */
+    public function preparedHashes(Course $source, SchoolStorageSetting $settings, ContentPage $page, array $item): ?array
+    {
         $prepared = $page->shared_material;
-        if (($prepared['fingerprint'] ?? null) === $fingerprint) {
-            return $prepared['hashes'];
+        if (($prepared['fingerprint'] ?? null) !== $this->fingerprint($source, $settings, $page, $item) || ! $page->image_path) {
+            return null;
         }
+        $hashes = [];
+        foreach (array_filter($page->only(self::VARIANTS)) as $field => $path) {
+            $hash = $prepared['hashes'][$field] ?? null;
+            if (! is_string($hash) || ! preg_match('/^[a-f0-9]{64}$/D', $hash)) {
+                return null;
+            }
+            $hashes[$field] = $hash;
+        }
+
+        return $hashes;
+    }
+
+    /** @return array<string, string> */
+    public function preparePage(Course $source, SchoolStorageSetting $settings, ContentPage $page, array $item): array
+    {
+        if ($hashes = $this->preparedHashes($source, $settings, $page, $item)) {
+            return $hashes;
+        }
+        $paths = $page->only(self::VARIANTS);
+        $fingerprint = $this->fingerprint($source, $settings, $page, $item);
 
         return Cache::lock('catalog-page:'.$page->id, 210)->block(30, function () use ($source, $settings, $page, $item, $paths, $fingerprint): array {
             $current = $page->fresh();
             if (! $current || $current->content_id !== $page->content_id || $current->only(self::VARIANTS) !== $paths) {
                 throw new MediaUnavailable;
             }
-            if (($current->shared_material['fingerprint'] ?? null) === $fingerprint) {
-                return $current->shared_material['hashes'];
+            if ($hashes = $this->preparedHashes($source, $settings, $current, $item)) {
+                return $hashes;
             }
             $hashes = [];
             $files = [];
@@ -151,7 +170,7 @@ class LicensedMaterialMedia
             if (! $this->authorized($course, $path) || $settings->school_id !== app(SchoolCapabilities::class)->officialSchoolId()) {
                 throw new MediaUnavailable;
             }
-            $path = 'official/'.substr($path, strlen($this->files->prefix($course)));
+            $path = 'official'.substr($path, strpos($path, '/shared-material/'));
             $bytes = $this->bytes($path, $settings);
             if (hash('sha256', $bytes) !== basename($path, '.enc')) {
                 throw new MediaUnavailable;

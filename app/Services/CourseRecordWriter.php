@@ -201,7 +201,7 @@ class CourseRecordWriter
                 app(CoursePublishing::class)->assertPublishable($locked);
             }
             $composition->assertAcquiredContent($locked, $acquired);
-            if ($record instanceof Content && $record->status === 'published' && ($record->wasRecentlyCreated || $record->wasChanged(['video_url', 'file_version', 'status', 'title', 'description']))) {
+            if ($record instanceof Content && $record->status === 'published' && ($record->wasRecentlyCreated || $record->wasChanged(['video_url', 'file_version', 'status', 'title', 'description', 'module_id', 'sort_order', 'material_format', 'access_level']))) {
                 app(CatalogMaterials::class)->refreshItem($record);
             }
             Log::info('Registro do curso salvo', ['school_id' => $locked->school_id, 'course_id' => $locked->id, 'record_type' => $class, 'record_id' => $record->id, 'changed_fields' => array_keys($record->getChanges()), 'user_id' => auth()->id()]);

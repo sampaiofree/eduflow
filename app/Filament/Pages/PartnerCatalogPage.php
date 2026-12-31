@@ -5,6 +5,7 @@ namespace App\Filament\Pages;
 use App\Filament\Concerns\PartnerPage;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\LicensingOffer;
+use App\Services\CatalogEditions;
 use App\Services\PartnerCatalog;
 use App\Services\SchoolWallet;
 use Filament\Actions\Action;
@@ -114,9 +115,9 @@ class PartnerCatalogPage extends PartnerPage
             ->get(['l.offer_id', 'i.state', 'i.course_id'])->keyBy('offer_id');
     }
 
-    protected function canSelect(LicensingOffer $offer, ?object $import): bool
+    protected function canSelect(LicensingOffer $offer, ?object $import, bool $available): bool
     {
-        return $offer->commercial_template && (! $import || $import->state === 'failed');
+        return $available && $offer->commercial_template && (! $import || $import->state === 'failed');
     }
 
     private function previewOffer(int $id): LicensingOffer
@@ -130,7 +131,8 @@ class PartnerCatalogPage extends PartnerPage
 
     private function canSelectPreview(int $id): bool
     {
-        return $this->canSelect($this->previewOffer($id), $this->previousImports([$id])->get($id));
+        return $this->canSelect($this->previewOffer($id), $this->previousImports([$id])->get($id),
+            app(CatalogEditions::class)->statuses([$id])[$id]['available']);
     }
 
     public function viewContentAction(): Action
@@ -184,8 +186,10 @@ class PartnerCatalogPage extends PartnerPage
         ]);
         $this->review = [];
         $incomplete = false;
-        foreach ($this->offers()->whereKey($this->selection)->get() as $offer) {
-            if (! $offer->commercial_template) {
+        $offers = $this->offers()->whereKey($this->selection)->get();
+        $materials = app(CatalogEditions::class)->statuses($offers->modelKeys());
+        foreach ($offers as $offer) {
+            if (! $offer->commercial_template || ! $materials[$offer->id]['available']) {
                 $incomplete = true;
 
                 continue;
@@ -279,7 +283,8 @@ class PartnerCatalogPage extends PartnerPage
             $hiddenSelections = $hiddenIds->isEmpty() ? collect() : $this->offers()
                 ->join('courses as source', 'source.id', '=', 'licensing_offers.source_course_id')
                 ->whereKey($hiddenIds)->orderBy('licensing_offers.id')->pluck('source.title', 'licensing_offers.id');
-            $data += compact('offers', 'counts', 'previous', 'hiddenSelections');
+            $materials = app(CatalogEditions::class)->statuses($offers->modelKeys());
+            $data += compact('offers', 'counts', 'previous', 'hiddenSelections', 'materials');
         }
         if ($this->firstCourses) {
             return $data;

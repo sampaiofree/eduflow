@@ -10,6 +10,8 @@ use App\Filament\Resources\Schools\SchoolResource;
 use App\Models\Content;
 use App\Models\LicensingOffer;
 use App\Models\LicensingPackage;
+use App\Services\CatalogEditions;
+use App\Services\CatalogMaterials;
 use App\Services\CourseFiles;
 use App\Services\LicensingOfferWriter;
 use App\Services\PartnerCatalog;
@@ -95,6 +97,7 @@ class ManageLicensing extends Page
 
         return [
             'offer' => $offer,
+            'materials' => $offer?->catalog_status === 'available' ? app(CatalogEditions::class)->statuses([$offer->id])[$offer->id] : null,
             'pageAvailable' => $offer && $writer->available($offer),
             'packages' => $packages,
             'needsPayment' => $packages->filter(fn (LicensingPackage $package): bool => $package->enabled && ! $package->is_free && ! $writer->paidReady($package))->keyBy('id'),
@@ -107,6 +110,15 @@ class ManageLicensing extends Page
     public function getSubheading(): ?string
     {
         return $this->getRecord()->title;
+    }
+
+    public function retryMaterials(): void
+    {
+        abort_unless(auth()->user()->is_superadmin, 403);
+        $offer = $this->offer();
+        abort_unless($offer?->catalog_status === 'available', 404);
+        app(CatalogMaterials::class)->schedule($offer, app(LicensingOfferWriter::class)->items($offer));
+        Notification::make()->title('Preparação das apostilas retomada')->success()->send();
     }
 
     public function catalogAction(): Action

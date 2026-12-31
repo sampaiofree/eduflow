@@ -63,11 +63,12 @@
                 </ul>
             </details>
         @endif
-        <div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+        <div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-3" @if(collect($materials)->contains('state', 'pending')) wire:poll.10s @endif>
             @forelse($offers as $offer)
                 @php($contentCounts = $counts->get($offer->id, collect())->pluck('quantity', 'type'))
                 @php($import = $previous->get($offer->id))
-                @php($selectable = $this->canSelect($offer, $import))
+                @php($material = $materials[$offer->id])
+                @php($selectable = $this->canSelect($offer, $import, $material['available']))
                 <article wire:key="offer-{{ $offer->id }}" class="panel flex flex-col p-0 transition-shadow has-checked:ring-2 has-checked:ring-(--admin-focus)">
                     @if(!empty($offer->commercial_template['cover']))
                         <img src="{{ route('partner.cover',$offer->id) }}" alt="" class="aspect-video w-full rounded-t-xl object-cover">
@@ -105,7 +106,13 @@
                                 <span class="hidden group-has-checked:inline">Selecionado</span>
                             </label>
                         @elseif(!$import || $import->state === 'failed')
-                            <span class="badge">Em preparação</span>
+                            @if(!$material['available'] && $material['state'] === 'failed')
+                                <span class="badge">Temporariamente indisponível</span>
+                            @elseif(!$material['available'])
+                                <p class="text-sm text-(--admin-muted)" role="status"><span class="badge">Em preparação</span> A seleção será liberada automaticamente.</p>
+                            @else
+                                <span class="badge">Em preparação</span>
+                            @endif
                         @else
                             <p wire:poll.5s role="status" class="flex items-center gap-2"><x-filament::loading-indicator class="size-4" />Adicionando…</p>
                         @endif

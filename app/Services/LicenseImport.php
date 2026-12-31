@@ -59,6 +59,9 @@ class LicenseImport
             if ($selected->isEmpty()) {
                 throw ValidationException::withMessages(['items' => 'Escolha pelo menos um conteúdo.']);
             }
+            if ($current->licensee->partner_since) {
+                app(CatalogEditions::class)->assertAvailable($current->offer, $selected->pluck('id')->all());
+            }
             $new = $targetId === null;
             $target = $new ? new Course(Course::RECOMMENDED_SALES_TEXTS) : Course::where('school_id', $current->licensee_school_id)->where('licensing_import_pending', false)->lockForUpdate()->findOrFail($targetId);
             if ($rebuild) {
@@ -166,10 +169,12 @@ class LicenseImport
             abort_unless($actor->canManageSchool($target->school_id), 403);
             $this->assertAvailable($license);
             $source = $license->offer->sourceCourse;
-            $contents = $source->contents()->whereIn('id', array_column($manifest['items'], 'content_id'))->with(['pages', 'module'])->get()->keyBy('id');
+            $shared = (bool) $license->licensee->partner_since;
+            $contents = $source->contents()->whereIn('id', array_column($manifest['items'], 'content_id'))
+                ->with($shared ? ['module'] : ['pages', 'module'])->get()->keyBy('id');
             $hasFiles = $contents->contains('type', 'pdf');
             $sourceStorage = $hasFiles ? $this->storage->settings($source->school_id) : null;
-            $shared = (bool) $license->licensee->partner_since;
+            $editions = $shared && $hasFiles ? app(CatalogEditions::class)->forImport($license->offer, array_column($manifest['items'], 'id')) : collect();
             $destinationStorage = $shared ? $sourceStorage : ($hasFiles ? $this->storage->settings($target->school_id) : null);
             if (($manifest['template'] ?? false) && ! empty($license->offer->commercial_template['cover'])) {
                 $destinationStorage = $this->storage->requireBrand($target->school_id);
@@ -181,12 +186,24 @@ class LicenseImport
             }
             DB::table('licensing_imports')->where('id', $id)->update(['state' => 'copying', 'failure_code' => null, 'source_storage_version' => $sourceStorage?->version, 'target_storage_version' => $destinationStorage?->version, 'updated_at' => now()]);
             $copied = [];
+            $previous = DB::table('licensed_contents')->where('course_id', $target->id)
+                ->whereIn('course_license_id', $target->courseLicenses()->where('school_license_id', $license->id)->select('id'))
+                ->get()->keyBy('source_key');
             foreach ($manifest['items'] as $selection) {
                 $content = $contents->get($selection['content_id']);
                 if (! $content || $this->offers->revision($content, $selection['free_ceiling']) !== $selection['revision']) {
                     throw ValidationException::withMessages(['items' => 'A origem foi atualizada. Revise a seleção.']);
                 }
-                $existing = DB::table('licensed_contents')->where('course_id', $target->id)->where('source_key', $selection['source_key'])->whereIn('course_license_id', $target->courseLicenses()->where('school_license_id', $license->id)->select('id'))->first();
+                $edition = $editions->get($selection['id']);
+                if ($shared && $content->type === 'pdf') {
+                    if (! $edition) {
+                        throw new MediaUnavailable;
+                    }
+                    $selection['revision'] = $edition['revision'];
+                    $content->title = $edition['title'];
+                    $content->description = $edition['description'];
+                }
+                $existing = $previous->get($selection['source_key']);
                 if ($existing && ($existing->source_revision === $selection['revision'] || ! $manifest['update'])) {
                     continue;
                 }
@@ -194,18 +211,19 @@ class LicenseImport
                 if ($content->type === 'video' && ! app(VideoUrl::class)->embed($content->video_url)) {
                     throw ValidationException::withMessages(['items' => 'A aula não possui vídeo disponível.']);
                 }
-                if ($content->type === 'pdf') {
+                if ($edition) {
+                    foreach ($edition['pages'] as $position => $page) {
+                        $pathsForPage = $this->media->sharedPaths($target, $selection, $page['hashes'], $position);
+                        unset($page['hashes']);
+                        $pages[] = $page + $pathsForPage + ['original_filename' => 'pagina-'.$page['sort_order'].'.webp'];
+                    }
+                } elseif ($content->type === 'pdf') {
                     if ($content->material_format !== 'images' || $content->pages->isEmpty()) {
                         throw ValidationException::withMessages(['items' => 'A apostila não possui páginas visuais disponíveis.']);
                     }
                     foreach ($content->pages as $page) {
                         $row = $page->only(['width', 'height', 'sort_order']);
                         $row['original_filename'] = 'pagina-'.$page->sort_order.'.webp';
-                        if ($shared) {
-                            $pages[] = $row + $this->media->sharedPaths($source, $target, $sourceStorage, $page, $selection);
-
-                            continue;
-                        }
                         foreach (['image_path', 'thumbnail_path', 'reading_path'] as $field) {
                             $path = $page->$field;
                             if ($path && ! isset($paths[$path])) {
@@ -279,6 +297,7 @@ class LicenseImport
                 }
             }
             $failure = match (true) {
+                $exception instanceof ValidationException && isset($exception->errors()['material']) => 'material_unavailable',
                 $exception instanceof ValidationException && isset($exception->errors()['storage']) => 'storage_required',
                 $exception instanceof ValidationException && isset($exception->errors()['file']) => 'cover_unavailable',
                 $exception instanceof MediaUnavailable => $applyingTemplate ? 'cover_unavailable' : 'material_unavailable',

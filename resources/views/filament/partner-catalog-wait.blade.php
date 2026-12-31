@@ -5,7 +5,7 @@
             <x-heroicon-o-academic-cap class="size-12" />
         </div>
         <h1 class="text-2xl font-bold tracking-tight sm:text-3xl">Estamos construindo sua escola</h1>
-        <p class="text-base text-(--admin-muted)">Aguarde enquanto preparamos o conteúdo da sua escola. Isso pode levar alguns minutos.</p>
+        <p class="text-base text-(--admin-muted)">Aguarde enquanto vinculamos as aulas, as apostilas e os planos à sua escola.</p>
         @if(count($review) > 1)
             <p class="font-semibold text-blue-700 dark:text-blue-300">Cursos adicionados · {{ $completed }} de {{ count($review) }}</p>
             <progress class="h-2 w-full max-w-xs rounded-full accent-blue-600" aria-label="Cursos adicionados" max="{{ count($review) }}" value="{{ $completed }}"></progress>

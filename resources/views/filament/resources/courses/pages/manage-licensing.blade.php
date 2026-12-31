@@ -20,9 +20,21 @@
                         @elseif(!$hasContent)
                             <x-filament::badge color="warning" class="w-fit">Sem conteúdo na vitrine</x-filament::badge>
                             <p class="text-sm">Publique uma aula ou apostila e inclua o item no conteúdo licenciado.</p>
+                        @elseif($materials && $materials['state'] !== 'ready')
+                            <div class="space-y-2" role="status" @if($materials['state'] === 'pending') wire:poll.10s @endif>
+                                @if($materials['state'] === 'failed')
+                                    <x-filament::badge color="danger" class="w-fit">Erro na preparação</x-filament::badge>
+                                    <p class="text-sm">Confira os arquivos das apostilas e a conexão com o armazenamento.</p>
+                                    <x-filament::button color="gray" wire:click="retryMaterials" wire:loading.attr="disabled">Tentar novamente</x-filament::button>
+                                @else
+                                    <x-filament::badge color="warning" class="w-fit">Em preparação</x-filament::badge>
+                                @endif
+                                <p class="text-sm">{{ $materials['ready'] }} de {{ $materials['total'] }} apostilas atualizadas.</p>
+                                <p class="text-sm">{{ $materials['available'] ? 'As escolas podem usar a última versão pronta enquanto a atualização é preparada.' : 'A seleção será liberada automaticamente quando todas as apostilas estiverem prontas.' }}</p>
+                            </div>
                         @elseif($offer->catalog_status === 'available')
                             <x-filament::badge color="success" class="w-fit">Disponível no catálogo</x-filament::badge>
-                            <p class="text-sm">As parceiras podem adicionar {{ $offer->commercial_template ? 'o curso com o modelo de venda ou somente o conteúdo' : 'o conteúdo do curso' }} sem gastar créditos.</p>
+                            <p class="text-sm">{{ $offer->commercial_template ? 'As parceiras podem adicionar o curso com os planos de venda sem gastar créditos.' : 'Ative o modelo de venda em Gerenciar vitrine para permitir a seleção do curso.' }}</p>
                         @else
                             <x-filament::badge color="gray" class="w-fit">{{ match ($offer->catalog_status) {
                                 'partial' => 'Bloqueio parcial', 'commercial' => 'Bloqueio comercial', default => 'Fora da vitrine'

@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\LicensingOffer;
+use App\Services\CatalogEditions;
 use App\Services\CatalogMaterials;
 use App\Services\LicensingOfferWriter;
 use App\Services\SchoolCapabilities;
@@ -11,7 +12,7 @@ use Throwable;
 
 class PrepareCatalogMaterials extends Command
 {
-    protected $signature = 'eduflow:prepare-catalog-materials {--course= : ID do curso oficial}';
+    protected $signature = 'eduflow:prepare-catalog-materials {--course= : ID do curso oficial} {--queue : Agendar apenas preparações pendentes}';
 
     protected $description = 'Prepara as páginas protegidas das apostilas disponíveis no catálogo de parceiras';
 
@@ -31,6 +32,14 @@ class PrepareCatalogMaterials extends Command
 
         $failed = false;
         foreach ($offers->lazyById() as $offer) {
+            if ($this->option('queue')) {
+                $status = app(CatalogEditions::class)->statuses([$offer->id])[$offer->id];
+                if ($status['state'] !== 'ready') {
+                    $materials->schedule($offer, $writer->items($offer), automatic: true);
+                }
+
+                continue;
+            }
             $items = $writer->items($offer)->keyBy('content_id');
             $ids = $offer->sourceCourse->contents()->where('type', 'pdf')->whereIn('id', $items->keys())->pluck('id');
             foreach ($ids as $id) {
@@ -43,6 +52,7 @@ class PrepareCatalogMaterials extends Command
                     }
                     $this->info("Apostila {$id} preparada.");
                 } catch (Throwable $exception) {
+                    $materials->failed($offer->id, $id, $items[$id]->revision);
                     report($exception);
                     $failed = true;
                     $this->error("Falha na apostila {$id} do curso {$offer->source_course_id}.");

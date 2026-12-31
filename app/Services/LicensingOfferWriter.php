@@ -55,6 +55,9 @@ class LicensingOfferWriter
                 throw ValidationException::withMessages(['content_ids' => 'Selecione conteúdos publicados deste curso.']);
             }
             $this->syncItems($offer, $selected, $data['free_ceilings'] ?? [], true);
+            if ($offer->catalog_status === 'available') {
+                app(CatalogMaterials::class)->schedule($offer, $this->items($offer), automatic: true);
+            }
 
             return $offer;
         }, 3);

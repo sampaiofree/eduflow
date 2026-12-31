@@ -815,12 +815,16 @@ test('catalog identifies missing media, keeps tracking other imports and retries
         app(PartnerCatalog::class)->publish($offer, 'available', true);
         $ids[] = $offer->id;
     }
+    $materials = app(CatalogMaterials::class);
+    $job = Queue::pushed(PrepareCatalogPages::class)->sole();
+    $job->handle($materials);
     $disk->delete([$page->image_path, $cover]);
     $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
     Queue::assertPushed(PrepareCatalogPages::class, 1);
     $catalog = Livewire::test(PartnerCatalogPage::class)->set('selection', $ids)->call('add');
     Queue::assertPushed(CopyLicensedCourse::class, 2);
     $imports = $catalog->get('imports');
+    DB::table('catalog_materials')->update(['snapshot' => null, 'revision' => null]);
     $import = app(LicenseImport::class);
     $import->run($imports[$ids[0]]);
     $catalog->call('progress')->assertSee('Estamos construindo sua escola')->assertDontSee('Voltar ao catálogo')
@@ -829,6 +833,7 @@ test('catalog identifies missing media, keeps tracking other imports and retries
     $catalog->call('progress')->assertSee('Adicionado')->assertSee('Não foi possível acessar a apostila')
         ->assertSee('Tentar novamente os que falharam')->assertNoRedirect();
     $disk->put($page->image_path, $bytes);
+    $job->handle($materials);
     $catalog->call('add');
     $import->run($imports[$ids[0]]);
     $catalog->call('progress')->assertSee('Não foi possível acessar a capa')->assertDontSee('Somente conteúdo');
@@ -1465,3 +1470,143 @@ test('partner inherits both sides only when the school has no artwork and can ed
     }
     expect(DB::table('partner_media')->where('school_id', $school->id)->where('purpose', 'brand')->count())->toBe($ownTemplate ? 1 : 2);
 })->with([true, false]);
+
+test('the catalog blocks an unprepared workbook before creating a license or a draft and allows the superadmin to retry', function (): void {
+    Queue::fake([PrepareCatalogPages::class, CopyLicensedCourse::class]);
+    fakeSchoolStorage(false);
+    [$official, $root] = partnerOfficial();
+    SchoolStorageSetting::factory()->for($official)->create();
+    $course = Course::factory()->for($official)->create();
+    $book = Content::factory()->for($course)->freeVisual()->create(['access_level' => 'paid']);
+    partnerCatalogPlan($course, $book);
+    $offer = app(LicensingOfferWriter::class)->save($course, ['headline' => $course->title, 'selection_mode' => 'all']);
+    $catalog = app(PartnerCatalog::class);
+    $catalog->publish($offer, 'available', true);
+    $offer->refresh();
+    $job = Queue::pushed(PrepareCatalogPages::class)->sole();
+    Livewire::test(ManageLicensing::class, ['record' => $course->id])->assertSee('Em preparação');
+    $partner = School::factory()->create();
+    app(SchoolWallet::class)->enroll($partner);
+    $user = User::factory()->hasAttached($partner)->create();
+    $this->actingAs($user)->withSession(['school_context_id' => $partner->id]);
+    Livewire::test(PartnerCatalogPage::class)->assertSee('Em preparação')->assertDontSee('id="offer-'.$offer->id.'"', false)
+        ->set('selection', [$offer->id])->call('add')->assertHasErrors('selection')->assertDontSee('wire:poll.2s="progress"', false);
+    expect(fn () => $catalog->add($partner->id, $offer->id, $offer->revision, true))->toThrow(ValidationException::class);
+    expect($partner->courses()->count())->toBe(0);
+    $this->assertDatabaseCount('licensing_imports', 0);
+    $this->assertDatabaseCount('school_licenses', 0);
+    Queue::assertNotPushed(CopyLicensedCourse::class);
+    $this->artisan('eduflow:prepare-catalog-materials --queue')->assertSuccessful();
+    Queue::assertPushed(PrepareCatalogPages::class, 1);
+    $job->failed(new RuntimeException);
+    Livewire::test(PartnerCatalogPage::class)->assertSee('Temporariamente indisponível');
+    $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
+    Livewire::test(ManageLicensing::class, ['record' => $course->id])->assertSee('Erro na preparação')
+        ->call('retryMaterials')->assertSee('Em preparação');
+    Queue::assertPushed(PrepareCatalogPages::class, 2);
+    Queue::pushed(PrepareCatalogPages::class)->last()->handle(app(CatalogMaterials::class));
+    $job->failed(new RuntimeException);
+    Livewire::test(ManageLicensing::class, ['record' => $course->id])->assertSee('Disponível no catálogo');
+    $this->actingAs($user)->withSession(['school_context_id' => $partner->id]);
+    Livewire::test(PartnerCatalogPage::class)->assertSee('id="offer-'.$offer->id.'"', false);
+});
+
+test('catalog updates keep the previous complete workbook available until every new page is ready', function (): void {
+    Queue::fake([PrepareCatalogPages::class]);
+    fakeSchoolStorage(false);
+    [$official, $root] = partnerOfficial();
+    SchoolStorageSetting::factory()->for($official)->create();
+    $source = Course::factory()->for($official)->create();
+    $book = Content::factory()->for($source)->freeVisual()->create(['title' => 'Edição publicada', 'access_level' => 'paid']);
+    partnerCatalogPlan($source, $book);
+    $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    app(PartnerCatalog::class)->publish($offer, 'available', true);
+    $offer->refresh();
+    $materials = app(CatalogMaterials::class);
+    Queue::pushed(PrepareCatalogPages::class)->sole()->handle($materials);
+    foreach (range(2, 6) as $order) {
+        ContentPage::factory()->for($book)->create(['sort_order' => $order]);
+    }
+    app(CourseRecordWriter::class)->save($source, Content::class, ['title' => 'Nova edição'], $book);
+    $jobs = Queue::pushed(PrepareCatalogPages::class)->slice(1);
+    expect($jobs)->toHaveCount(2);
+    $jobs->last()->handle($materials);
+    Livewire::test(ManageLicensing::class, ['record' => $source->id])->assertSee('última versão pronta');
+    $import = function () use ($offer, $root, $official): Content {
+        $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
+        $partner = School::factory()->create();
+        app(SchoolWallet::class)->enroll($partner);
+        $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+        Livewire::test(PartnerCatalogPage::class)->set('selection', [$offer->id])->call('add')->assertHasNoErrors();
+
+        return $partner->courses()->sole()->contents()->sole();
+    };
+    $previous = $import();
+    expect($previous->title)->toBe('Edição publicada')->and($previous->pages)->toHaveCount(1);
+    $jobs->first()->handle($materials);
+    $current = $import();
+    expect($current->title)->toBe('Nova edição')->and($current->pages)->toHaveCount(6);
+    expect($previous->fresh()->pages)->toHaveCount(1);
+    expect($current->licensedCopy()->source_revision)->not->toBe($previous->licensedCopy()->source_revision);
+});
+
+test('a legacy catalog with 380 prepared pages is indexed and imported without accessing workbook storage', function (): void {
+    $storage = fakeSchoolStorage(false);
+    [$official] = partnerOfficial();
+    $settings = SchoolStorageSetting::factory()->for($official)->create();
+    $source = Course::factory()->for($official)->create();
+    $books = Content::factory()->count(10)->for($source)->freeVisual()->create(['access_level' => 'paid']);
+    Content::factory()->count(47)->for($source)->freeVideo()->create();
+    foreach ($books as $book) {
+        foreach (range(2, 38) as $order) {
+            ContentPage::factory()->for($book)->create(['sort_order' => $order, 'width' => 32, 'height' => 32]);
+        }
+    }
+    partnerCatalogPlan($source, $books->first());
+    $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    app(PartnerCatalog::class)->publish($offer, 'available', true);
+    $this->assertDatabaseCount('catalog_materials', 10);
+    DB::table('catalog_materials')->delete();
+    Queue::fake([PrepareCatalogPages::class]);
+    $unavailable = Mockery::mock(FilesystemAdapter::class);
+    $unavailable->shouldNotReceive('readStream', 'put', 'fileExists', 'copy');
+    $storage->replaceDisk($settings, $unavailable);
+    $this->artisan('eduflow:prepare-catalog-materials --queue')->assertSuccessful();
+    $this->assertDatabaseCount('catalog_materials', 10);
+    $partner = School::factory()->create();
+    app(SchoolWallet::class)->enroll($partner);
+    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+    $catalog = Livewire::test(PartnerCatalogPage::class)->set('selection', [$offer->id])->call('add')->assertHasNoErrors();
+    $course = $partner->courses()->sole();
+    $catalog->call('progress')->assertRedirect(PartnerSalesPage::getUrl(['course' => $course->id]));
+    expect($course->contents()->count())->toBe(57);
+    expect(ContentPage::where('school_id', $partner->id)->where('image_path', 'like', '%/shared-material/%')->count())->toBe(380);
+    Queue::assertNotPushed(PrepareCatalogPages::class);
+});
+
+test('database workers prepare the catalog separately and reject an edition after its storage changes', function (): void {
+    fakeSchoolStorage(false);
+    [$official] = partnerOfficial();
+    $settings = SchoolStorageSetting::factory()->for($official)->create();
+    $source = Course::factory()->for($official)->create();
+    $book = Content::factory()->for($source)->freeVisual()->create(['access_level' => 'paid']);
+    partnerCatalogPlan($source, $book);
+    $writer = app(LicensingOfferWriter::class);
+    $offer = $writer->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    $catalog = app(PartnerCatalog::class);
+    config(['queue.default' => 'database']);
+    Queue::fake([PrepareCatalogPages::class, CopyLicensedCourse::class]);
+    $catalog->publish($offer, 'available', true);
+    $offer->refresh();
+    Queue::assertPushedOn('catalog-materials', PrepareCatalogPages::class);
+    $materials = app(CatalogMaterials::class);
+    Queue::pushed(PrepareCatalogPages::class)->sole()->handle($materials);
+    $settings->increment('version');
+    $this->artisan('eduflow:prepare-catalog-materials --queue')->assertSuccessful();
+    Queue::assertPushed(PrepareCatalogPages::class, 2);
+    $partner = School::factory()->create();
+    app(SchoolWallet::class)->enroll($partner);
+    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+    expect(fn () => $catalog->add($partner->id, $offer->id, $offer->revision, true))->toThrow(ValidationException::class);
+    Queue::assertNotPushed(CopyLicensedCourse::class);
+});

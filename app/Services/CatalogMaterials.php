@@ -4,9 +4,9 @@ namespace App\Services;
 
 use App\Jobs\PrepareCatalogPages;
 use App\Models\Content;
-use App\Models\ContentPage;
 use App\Models\LicensingOffer;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class CatalogMaterials
 {
@@ -17,6 +17,7 @@ class CatalogMaterials
         private LicensedMaterialMedia $media,
         private SchoolStorage $storage,
         private SchoolCapabilities $schools,
+        private CatalogEditions $editions,
     ) {}
 
     public function refreshItem(Content $source): void
@@ -33,16 +34,47 @@ class CatalogMaterials
     }
 
     /** @param Collection<int, object> $items */
-    public function schedule(LicensingOffer $offer, Collection $items): void
+    public function schedule(LicensingOffer $offer, Collection $items, bool $automatic = false): void
     {
-        $pages = ContentPage::where('school_id', $offer->producer_school_id)->whereIn('content_id', $items->pluck('content_id'))
-            ->orderBy('id')->get(['id', 'content_id'])->groupBy('content_id');
-
-        $byContent = $items->keyBy('content_id');
-        foreach ($pages as $contentId => $group) {
-            foreach (array_chunk($group->modelKeys(), self::PAGES_PER_JOB) as $ids) {
-                PrepareCatalogPages::dispatch($offer->id, $contentId, $byContent[$contentId]->revision, $ids)->afterCommit();
+        $books = $offer->sourceCourse->contents()->where('type', 'pdf')->whereIn('id', $items->pluck('content_id'))
+            ->with('module')->get()->keyBy('id');
+        if ($books->isEmpty()) {
+            return;
+        }
+        $settings = $this->storage->settings($offer->producer_school_id);
+        $editions = DB::table('catalog_materials')->whereIn('licensing_item_id', $items->pluck('id'))
+            ->get(['licensing_item_id', 'pending_revision', 'queued_at', 'failed_revision'])->keyBy('licensing_item_id');
+        foreach ($items as $item) {
+            $content = $books->get($item->content_id);
+            $edition = $editions->get($item->id);
+            if (! $content || ($automatic && ($edition?->failed_revision === $item->revision
+                || ($edition?->pending_revision === $item->revision && $edition->queued_at > now()->subHour()->toDateTimeString())))) {
+                continue;
             }
+            if ($settings && $this->editions->publishIfComplete($offer, $content, $settings, $item)) {
+                continue;
+            }
+            $ids = $content->pages()->pluck('id')->all();
+            DB::table('catalog_materials')->updateOrInsert(['licensing_item_id' => $item->id], [
+                'pending_revision' => $item->revision, 'queued_at' => now(), 'failed_revision' => null,
+            ]);
+            if (! $settings || ! $ids) {
+                $this->failed($offer->id, $content->id, $item->revision);
+
+                continue;
+            }
+            foreach (array_chunk($ids, self::PAGES_PER_JOB) as $batch) {
+                PrepareCatalogPages::dispatch($offer->id, $content->id, $item->revision, $batch)->afterCommit();
+            }
+        }
+    }
+
+    public function failed(int $offerId, int $contentId, string $revision): void
+    {
+        $item = DB::table('licensing_items')->where('offer_id', $offerId)->where('content_id', $contentId)->where('revision', $revision)->value('id');
+        if ($item) {
+            DB::table('catalog_materials')->where('licensing_item_id', $item)->where('pending_revision', $revision)
+                ->update(['failed_revision' => $revision, 'pending_revision' => null, 'queued_at' => null]);
         }
     }
 
@@ -70,6 +102,8 @@ class CatalogMaterials
             $this->media->preparePage($offer->sourceCourse, $settings, $page, (array) $item);
         }
 
-        return $pages->isNotEmpty();
+        $complete = $this->editions->publishIfComplete($offer, $content, $settings, $item);
+
+        return $pageIds === null ? $complete : $pages->isNotEmpty();
     }
 }
