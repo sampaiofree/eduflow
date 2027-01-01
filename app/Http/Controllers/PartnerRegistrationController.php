@@ -27,8 +27,6 @@ class PartnerRegistrationController extends Controller
             return redirect()->route('filament.admin.pages.dashboard');
         }
 
-        $request->session()->put('return_to_credits', $request->query('origem') === 'creditos');
-
         return view('filament.partner-registration', [
             'autoConfirm' => $this->platform->autoConfirmRegistration(),
             'canSend' => $this->platform->registrationSender() !== null,
@@ -118,10 +116,6 @@ class PartnerRegistrationController extends Controller
         $request->session()->regenerate();
         $request->session()->forget('partner_request');
         $request->session()->put('school_context_id', $school->id);
-
-        if ($request->session()->pull('return_to_credits')) {
-            return redirect()->to(route('global-credits.show').'#planos');
-        }
 
         return redirect()->to($school->courses()->exists() ? route('filament.admin.pages.dashboard') : PartnerCatalogPage::getUrl(panel: 'admin'));
     }

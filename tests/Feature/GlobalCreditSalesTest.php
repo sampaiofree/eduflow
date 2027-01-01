@@ -1,6 +1,7 @@
 <?php
 
 use App\Filament\Pages\GlobalCreditSales;
+use App\Filament\Pages\PartnerCatalogPage;
 use App\Filament\Pages\PartnerCredits;
 use App\Filament\Pages\PartnerSettings;
 use App\Models\Content;
@@ -467,7 +468,7 @@ test('the super admin can see the free registration card without starting a regi
 
     $this->get(route('global-credits.show'))->assertOk()
         ->assertSeeTextInOrder(['Pacotes de créditos globais', 'Cadastro gratuito', 'Começar gratuitamente'])
-        ->assertDontSee(route('partner.create', ['origem' => 'creditos']));
+        ->assertDontSee(route('partner.create'));
 });
 
 test('visitors can start for free alongside paid packages when public registration is open', function (): void {
@@ -479,14 +480,24 @@ test('visitors can start for free alongside paid packages when public registrati
     $this->get(route('global-credits.show'))->assertOk()
         ->assertSeeInOrder([
             'Pacotes de créditos globais',
-            route('partner.create', ['origem' => 'creditos']),
+            'href="'.route('partner.create').'"',
             'Começar gratuitamente',
             'Turma mensal',
             'Comprar agora',
-        ]);
+        ], false);
 });
 
-test('registration from the public sales page returns the verified owner to the packages', function (array|string $confirmation): void {
+test('legacy free registration links still show the course selection steps', function (): void {
+    globalSalesCatalog();
+    Livewire::test(PartnerSettings::class)->set('options.mode', 'public')->call('configure')->assertHasNoErrors();
+    auth()->logout();
+
+    $this->get(route('partner.create', ['origem' => 'creditos']))->assertOk()
+        ->assertSeeText('Depois do cadastro')
+        ->assertDontSeeText('Você voltará aos pacotes');
+});
+
+test('free registration from the sales page takes the verified owner straight to the school catalog', function (array|string $confirmation): void {
     [$official] = globalSalesCatalog();
     Livewire::test(PartnerSettings::class)->set('options.mode', 'public')->call('configure')->assertHasNoErrors();
     auth()->logout();
@@ -502,21 +513,26 @@ test('registration from the public sales page returns the verified owner to the 
             return $recipient === 'owner@example.test';
         });
     app()->instance(SchoolIntegrationConnections::class, $connections);
-    $start = route('partner.create', ['origem' => 'creditos']);
-    $this->get(route('global-credits.show'))->assertOk()->assertSee($start)->assertSeeText('Começar gratuitamente');
-    $this->get($start)->assertOk()->assertSeeText('Você voltará aos pacotes de créditos');
+    $start = route('partner.create');
+    $this->get(route('global-credits.show'))->assertOk()->assertSee('href="'.$start.'"', false)->assertSeeText('Começar gratuitamente');
+    $this->get($start)->assertOk()->assertSeeText('Escolha os cursos sem cartão.');
     $this->post(route('partner.store'), ['name' => 'Lia', 'school_name' => 'Escola Horizonte', 'email' => 'owner@example.test', 'password' => 'MinhaEscola123', 'whatsapp' => '11999991234'])
         ->assertRedirectToRoute('partner.check');
     Http::assertNothingSent();
     $this->post(route('partner.verify'), ['code' => $emailCode])->assertRedirectToRoute('partner.check')->assertSessionHasNoErrors();
-    $this->get(route('partner.check'))->assertOk()->assertSeeText('Confirmar e ver pacotes')->assertSee($start);
+    $this->get(route('partner.check'))->assertOk()->assertSeeText('Confirmar e escolher cursos')->assertSee('href="'.$start.'"', false);
     Http::assertSentCount(1);
     $payload = Http::recorded()->sole()[0]->data();
     expect($payload)->toMatchArray(['event' => 'school.registration_code', 'whatsapp' => '5511999991234']);
     expect($payload['mensagem'])->toContain($payload['code'], 'WhatsApp', '10 minutos');
     expect($payload['code'])->not->toBe($emailCode);
-    $this->post(route('partner.verify'), ['code' => $payload['code']])->assertRedirect(route('global-credits.show').'#planos');
-    expect(auth()->user()->email_verified_at)->not->toBeNull();
+    $this->post(route('partner.verify'), ['code' => $payload['code']])->assertRedirect(PartnerCatalogPage::getUrl());
+    $owner = User::where('email', 'owner@example.test')->sole();
+    $this->assertAuthenticatedAs($owner);
+    expect($owner->email_verified_at)->not->toBeNull()
+        ->and(session('school_context_id'))->toBe($owner->schools()->sole()->id);
+    $this->get(PartnerCatalogPage::getUrl())->assertOk()->assertSeeText('Quais cursos você quer vender?');
+    $this->assertDatabaseCount('licensing_orders', 0);
     $this->assertDatabaseCount('school_credit_lots', 0);
 })->with([
     'flow started' => [['status' => 'processed', 'flow_result' => ['status' => 'started']]],

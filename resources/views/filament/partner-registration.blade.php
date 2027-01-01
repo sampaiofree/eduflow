@@ -13,7 +13,7 @@
         <span><span class="hidden sm:inline">Já tem uma conta?</span> <a class="inline-block rounded-lg border px-5 py-2.5" href="{{ route('filament.admin.auth.login') }}">Entrar</a></span>
     @endguest
 </header>
-@php($showSteps = !isset($viaWhatsApp) && !isset($token) && !session('return_to_credits'))
+@php($showSteps = !isset($viaWhatsApp) && !isset($token))
 <main @class(['partner mx-auto p-3 sm:p-6', 'max-w-5xl' => $showSteps, 'max-w-xl' => !$showSteps])>
 <div @class(['panel grid items-center gap-6', 'lg:grid-cols-[3fr_2fr]' => $showSteps])>
 <section class="min-w-0 space-y-4">
@@ -45,7 +45,7 @@
                     <p>Depois de confirmar o e-mail, você receberá outro código pelo WhatsApp.</p>
                 @endunless
                 <button id="confirm-code" class="primary w-full" data-pending="Verificando…">
-                    {{ !$viaWhatsApp ? 'Confirmar e-mail e continuar' : (session('return_to_credits') ? 'Confirmar e ver pacotes' : 'Confirmar e escolher cursos') }}
+                    {{ $viaWhatsApp ? 'Confirmar e escolher cursos' : 'Confirmar e-mail e continuar' }}
                 </button>
             </form>
             <details class="rounded-xl bg-(--admin-primary-soft) px-4">
@@ -61,7 +61,7 @@
         </form>
         <div class="border-t border-(--admin-border) pt-2 text-center">
             <small>Informou algum dado errado? Preencha o cadastro novamente para receber novos códigos.</small>
-            <a href="{{ route('partner.create', session('return_to_credits') ? ['origem' => 'creditos'] : []) }}">Corrigir dados do cadastro</a>
+            <a href="{{ route('partner.create') }}">Corrigir dados do cadastro</a>
         </div>
     @elseif($expired ?? false)
         <h1>Este link venceu</h1>
@@ -89,11 +89,7 @@
         @endif
     @else
         <h1>{{ auth()->check()?'Qual é o nome da sua escola?':'Crie sua escola grátis' }}</h1>
-        @if(session('return_to_credits'))
-            <p class="notice">Você voltará aos pacotes de créditos após o cadastro.</p>
-        @else
-            <p>Escolha os cursos sem cartão. Você só precisa de créditos para matricular alunos em cursos licenciados.</p>
-        @endif
+        <p>Escolha os cursos sem cartão. Você só precisa de créditos para matricular alunos em cursos licenciados.</p>
         @if($autoConfirm)
             <small>Confirmação automática no ambiente local. Você entrará sem receber códigos.</small>
         @elseif(!$canSend)

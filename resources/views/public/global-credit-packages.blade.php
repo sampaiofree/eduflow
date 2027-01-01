@@ -33,7 +33,7 @@
                         <p class="mb-3 text-center text-sm text-slate-600">Prévia do Super Admin</p>
                         <button type="button" disabled class="button-primary pointer-events-none">Começar gratuitamente</button>
                     @else
-                        <a href="{{ route('partner.create', ['origem' => 'creditos']) }}" class="button-primary">
+                        <a href="{{ route('partner.create') }}" class="button-primary">
                             Começar gratuitamente <x-heroicon-m-arrow-right class="size-5 shrink-0" aria-hidden="true" />
                         </a>
                     @endif

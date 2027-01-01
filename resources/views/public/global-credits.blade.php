@@ -189,7 +189,7 @@
                     @else
                         <p>Sim. A compra é para quem administra uma escola parceira habilitada na {{ $brand }}.
                             @if($registrationOpen)
-                                <a class="font-semibold text-brand-ink underline" href="{{ route('partner.create', ['origem' => 'creditos']) }}">Crie sua escola grátis</a>. Após a confirmação, você volta aos pacotes para escolher o seu.
+                                <a class="font-semibold text-brand-ink underline" href="{{ route('partner.create') }}">Crie sua escola grátis</a>. Após a confirmação, você entra na escola para escolher os cursos. Pode comprar créditos depois.
                             @else
                                 Se ainda não tiver acesso, solicite o cadastro à equipe da {{ $brand }}.
                             @endif
