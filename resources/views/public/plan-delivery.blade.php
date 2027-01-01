@@ -14,7 +14,7 @@
 @elseif(app(\App\Services\PartnerPlatform::class)->usesSupport($school))
     <div class="my-3 space-y-2 rounded-xl bg-brand/7 p-3 text-sm leading-relaxed text-brand-ink">
         <p><strong>Acesso pelo WhatsApp da escola</strong></p>
-        <p>Após o pagamento, solicite seu acesso ao suporte. Não há envio automático de senha.</p>
+        <p>Após o pagamento, solicite seu acesso ao suporte. </p>
         @if(!$preview && $school->supportWhatsapp())
             <a class="font-semibold underline underline-offset-4" href="https://wa.me/{{ $school->supportWhatsapp() }}?text={{ rawurlencode('Olá! Já paguei o plano '.$plan->name.' do curso '.$course->title.' e preciso de ajuda com o acesso.') }}" target="_blank" rel="noopener noreferrer">Já paguei, solicitar acesso</a>
         @endif

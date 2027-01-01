@@ -1817,9 +1817,9 @@ test('catalog updates keep the previous complete workbook available until every 
     expect($current->licensedCopy()->source_revision)->not->toBe($previous->licensedCopy()->source_revision);
 });
 
-test('a legacy catalog with 380 prepared pages is imported without storage reads and published by workbook', function (): void {
+test('a legacy catalog with 380 prepared pages avoids individual page reads on import, publication and checkout', function (): void {
     $storage = fakeSchoolStorage(false);
-    [$official] = partnerOfficial();
+    [$official, $root] = partnerOfficial();
     $settings = SchoolStorageSetting::factory()->for($official)->create();
     $source = Course::factory()->for($official)->create();
     $books = Content::factory()->count(10)->for($source)->freeVisual()->create(['access_level' => 'paid']);
@@ -1870,6 +1870,75 @@ test('a legacy catalog with 380 prepared pages is imported without storage reads
     DB::disableQueryLog();
     expect($queries)->toBeLessThan(380);
     expect($course->refresh()->status)->toBe('published');
+
+    $plan = $course->plans()->sole();
+    $plan->update(['checkout_mode' => 'external', 'checkout_url' => 'https://checkout.example.test/curso']);
+    $url = route('public.checkout', [$partner->slug, $course->slug, $plan->id]);
+    $this->get($url)->assertNotFound();
+    $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
+    app(SchoolWallet::class)->adjust($partner->id, 1, null, (string) Str::uuid(), 'Teste de checkout');
+    auth()->logout();
+
+    $checkoutDisk = Mockery::mock(FilesystemAdapter::class);
+    $checkoutDisk->shouldReceive('readStream')->andReturnUsing($disk->readStream(...));
+    $checkoutDisk->shouldReceive('files')->andReturnUsing($disk->files(...));
+    $storage->replaceDisk($settings, $checkoutDisk);
+    $this->get($url)->assertRedirect($plan->checkout_url);
+    $checkoutDisk->shouldHaveReceived('files')->once();
+
+    $code = '00020126580014br.gov.bcb.pix0136123e4567-e12b-12d1-a456-4266554400005204000053039865802BR5913Fulano de Tal6008BRASILIA62070503***63041D3D';
+    $plan->update(['checkout_mode' => 'pix', 'checkout_url' => null, 'pix_code' => $code]);
+    $pixUrl = route('public.pix', [$partner->slug, $course->slug, $plan->id]);
+    $this->getJson($pixUrl)->assertOk()->assertJsonPath('code', $code)
+        ->assertJsonPath('qr', fn (string $qr): bool => str_starts_with($qr, 'data:image/png;base64,'));
+    $checkoutDisk->shouldHaveReceived('files')->twice();
+    $checkoutDisk->shouldNotHaveReceived('readStream');
+
+    $page = $plan->contents()->sole()->pages()->firstOrFail();
+    $disk->delete('official'.strstr($page->image_path, '/shared-material/'));
+    $this->getJson($pixUrl)->assertNotFound()->assertDontSee($code);
+    $plan->update(['checkout_mode' => 'external', 'checkout_url' => 'https://checkout.example.test/curso', 'pix_code' => null]);
+    $this->get($url)->assertNotFound();
+});
+
+test('licensed upgrades check a shared workbook once and skip storage for plans with a paid video', function (): void {
+    $storage = fakeSchoolStorage(false);
+    [$official] = partnerOfficial();
+    $settings = SchoolStorageSetting::factory()->for($official)->create();
+    configureSchoolCertificate($official);
+    $source = Course::factory()->for($official)->create();
+    $book = Content::factory()->for($source)->freeVisual()->create(['access_level' => 'paid']);
+    Content::factory()->for($source)->freeVideo()->create(['access_level' => 'paid']);
+    partnerCatalogPlan($source, $book);
+    $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    app(PartnerCatalog::class)->publish($offer, 'available', true);
+    $partner = School::factory()->create(['whatsapp' => '5511999991234', 'whatsapp_verified_at' => now()]);
+    $wallet = app(SchoolWallet::class);
+    $wallet->enroll($partner);
+    $wallet->adjust($partner->id, 1, null, (string) Str::uuid(), 'Teste de planos');
+    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+    Livewire::test(PartnerCatalogPage::class)->set('selection', [$offer->id])->call('add')->assertHasNoErrors();
+    $course = $partner->courses()->sole();
+    $plan = $course->plans()->sole();
+    $upgrade = Plan::factory()->for($course)->active()->create(['price_cents' => 9900]);
+    $plan->update(['checkout_mode' => 'external', 'checkout_url' => 'https://checkout.example.test/curso',
+        'price_cents' => 4900, 'upsell_enabled' => true, 'upsell_plan_id' => $upgrade->id]);
+    $pivot = ['school_id' => $partner->id, 'course_id' => $course->id];
+    $upgrade->contents()->attach($plan->contents()->sole(), $pivot);
+    $url = route('public.upsell', [$partner->slug, $course->slug, $plan->id]);
+
+    $disk = $storage->disk($settings);
+    $tracked = Mockery::mock(FilesystemAdapter::class);
+    $tracked->shouldNotReceive('readStream');
+    $tracked->shouldReceive('files')->once()->andReturnUsing($disk->files(...));
+    $storage->replaceDisk($settings, $tracked);
+    $this->getJson($url)->assertOk()->assertJsonPath('offer.target_id', $upgrade->id);
+
+    $video = $course->contents()->where('type', 'video')->sole();
+    $video->plans()->attach([$plan->id, $upgrade->id], $pivot);
+    $this->getJson($url)->assertOk()->assertJsonPath('offer.target_id', $upgrade->id);
+    $upgrade->contents()->detach();
+    $this->getJson($url)->assertOk()->assertJsonPath('offer', null);
 });
 
 test('publishing blocks a missing or substituted shared workbook page', function (bool $missing): void {

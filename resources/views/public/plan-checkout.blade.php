@@ -42,7 +42,11 @@
     </button>
     @if($preview && $showPreviewNote)<p class="mt-2 text-center text-xs text-slate-500">Compra desabilitada na prévia</p>@endif
 @else
-    <a href="{{ route(($presentation ?? false) ? 'public.presentation.checkout' : 'public.checkout', ['school' => $school->slug, 'course' => $course->slug, 'plan' => $plan->id] + $attribution) }}" data-upsell-url="{{ route('public.upsell', ['school' => $school->slug, 'course' => $course->slug, 'plan' => $plan->id]) }}" data-event="checkout_click" data-subject="{{ $plan->id }}" class="{{ $checkoutClass }}" rel="noopener noreferrer" @if($metaPixelId !== null) data-meta-pixel-plan-id="{{ $plan->id }}" @endif>
+    <a href="{{ route(($presentation ?? false) ? 'public.presentation.checkout' : 'public.checkout', ['school' => $school->slug, 'course' => $course->slug, 'plan' => $plan->id] + $attribution) }}"
+        @if($plan->upsell_enabled && $plan->upsell_plan_id)
+            data-upsell-url="{{ route('public.upsell', ['school' => $school->slug, 'course' => $course->slug, 'plan' => $plan->id]) }}"
+        @endif
+        data-event="checkout_click" data-subject="{{ $plan->id }}" class="{{ $checkoutClass }}" rel="noopener noreferrer" @if($metaPixelId !== null) data-meta-pixel-plan-id="{{ $plan->id }}" @endif>
         <span class="min-w-0">{{ $buttonText }}@if($buttonText === $plan->button_text)<span class="sr-only"> · {{ $plan->name }}</span>@endif</span>
         <i data-lucide="arrow-right" class="size-5 shrink-0" aria-hidden="true"></i>
     </a>

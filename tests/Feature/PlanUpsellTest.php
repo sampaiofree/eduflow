@@ -6,6 +6,25 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
+test('only plans offering an upgrade intercept the checkout link', function (): void {
+    [$course] = managedCourse();
+    $course->update(['status' => 'published']);
+    $target = Plan::factory()->for($course)->active()->create();
+    $source = Plan::factory()->for($course)->active()->create(['price_cents' => 990, 'upsell_enabled' => true, 'upsell_plan_id' => $target->id]);
+    $parameters = [$course->school->slug, $course->slug];
+    $plans = route('public.course', [...$parameters, 'planos']);
+
+    $this->get($plans)->assertOk()
+        ->assertSee('data-upsell-url="'.route('public.upsell', [...$parameters, $source->id]).'"', false)
+        ->assertDontSee(route('public.upsell', [...$parameters, $target->id]))
+        ->assertSee('href="'.route('public.checkout', [...$parameters, $target->id]).'"', false)
+        ->assertSee('data-event="checkout_click" data-subject="'.$target->id.'"', false);
+
+    $target->delete();
+    $this->get($plans)->assertOk()->assertDontSee('data-upsell-url')
+        ->assertSee('href="'.route('public.checkout', [...$parameters, $source->id]).'"', false);
+});
+
 test('upsell uses current destination data and skips an unavailable target', function (): void {
     [$course] = managedCourse();
     $target = Plan::factory()->for($course)->active()->create(['price_cents' => 4990, 'benefits' => ['Benefício atual']]);

@@ -18,7 +18,7 @@ class PlanUpsell
             return null;
         }
 
-        if (! app(LicenseBalance::class)->admitsNewEnrollments($source->course) || ! app(LicensedCourseComposition::class)->planEligible($source, true) || ! app(LicensedCourseComposition::class)->planEligible($target, true)) {
+        if (! app(LicensedCourseComposition::class)->checkoutAvailable($source->course, $source, $target)) {
             return null;
         }
         $totals = $this->contentTotals->forCourse($source->course);

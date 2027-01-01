@@ -6,6 +6,7 @@ use App\Models\Content;
 use App\Models\Course;
 use App\Models\Plan;
 use App\Models\School;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -117,22 +118,11 @@ class LicensedCourseComposition
             return [];
         }
 
-        $contents = Content::query()->join('licensed_contents as l', 'l.content_id', '=', 'contents.id')
-            ->join('course_licenses as origin', 'origin.id', '=', 'l.course_license_id')
-            ->whereColumn('origin.course_id', 'contents.course_id')
-            ->join('content_plan as p', 'p.content_id', '=', 'contents.id')->join('plans as a', 'a.id', '=', 'p.plan_id')
-            ->whereColumn('l.course_id', 'contents.course_id')->whereColumn('a.course_id', 'contents.course_id')
-            ->whereColumn('p.course_id', 'contents.course_id')->where('p.school_id', $school->id)->whereIn('p.plan_id', $planIds)
-            ->where('contents.school_id', $school->id)->where('contents.status', 'published')->where('contents.access_level', 'paid')
-            ->select(['contents.id', 'contents.school_id', 'contents.course_id', 'contents.status', 'contents.type',
-                'contents.video_url', 'contents.material_format', 'l.source_key', 'l.source_revision', 'p.plan_id'])->get();
-        $eligible = $contents->where('type', 'video')->filter(fn (Content $video): bool => $this->usable($video))->pluck('plan_id')->unique();
-        $materials = $contents->where('type', 'pdf')->where('material_format', 'images')->whereNotIn('plan_id', $eligible);
+        [$eligible, $materials] = $this->planContentCandidates($school, $planIds);
         if ($materials->isEmpty()) {
             return $eligible->values()->all();
         }
 
-        $materials->load('pages:id,school_id,content_id,image_path');
         $media = app(LicensedMaterialMedia::class);
         $storage = app(SchoolStorage::class);
         $local = $shared = null;
@@ -149,6 +139,79 @@ class LicensedCourseComposition
         })->pluck('plan_id');
 
         return $eligible->merge($ids)->unique()->values()->all();
+    }
+
+    /**
+     * @param  Collection<int, int>  $planIds
+     * @return array{Collection<int, int>, EloquentCollection<int, Content>} Plans with a usable video and workbooks for the remaining plans.
+     */
+    private function planContentCandidates(School $school, Collection $planIds): array
+    {
+        $contents = Content::query()->join('licensed_contents as l', 'l.content_id', '=', 'contents.id')
+            ->join('course_licenses as origin', 'origin.id', '=', 'l.course_license_id')
+            ->whereColumn('origin.course_id', 'contents.course_id')
+            ->join('content_plan as p', 'p.content_id', '=', 'contents.id')->join('plans as a', 'a.id', '=', 'p.plan_id')
+            ->whereColumn('l.course_id', 'contents.course_id')->whereColumn('a.course_id', 'contents.course_id')
+            ->whereColumn('p.course_id', 'contents.course_id')->where('p.school_id', $school->id)->whereIn('p.plan_id', $planIds)
+            ->where('a.school_id', $school->id)->where('a.status', 'active')
+            ->where('contents.school_id', $school->id)->where('contents.status', 'published')->where('contents.access_level', 'paid')
+            ->select(['contents.id', 'contents.school_id', 'contents.course_id', 'contents.status', 'contents.type',
+                'contents.video_url', 'contents.material_format', 'l.source_key', 'l.source_revision', 'p.plan_id'])->get();
+
+        $eligible = $contents->where('type', 'video')->filter(fn (Content $video): bool => $this->usable($video))->pluck('plan_id')->unique();
+        $materials = $contents->where('type', 'pdf')->where('material_format', 'images')->whereNotIn('plan_id', $eligible);
+
+        return [$eligible, $materials->load('pages:id,school_id,content_id,image_path')];
+    }
+
+    public function checkoutAvailable(Course $course, Plan ...$plans): bool
+    {
+        if (! $plans || ! app(LicenseBalance::class)->admitsNewEnrollments($course)) {
+            return false;
+        }
+        foreach ($plans as $plan) {
+            if ($plan->status !== 'active' || $plan->school_id !== $course->school_id || $plan->course_id !== $course->id) {
+                return false;
+            }
+        }
+        if (! $this->required($course)) {
+            return true;
+        }
+
+        $planIds = collect($plans)->pluck('id');
+        [$eligible, $materials] = $this->planContentCandidates($course->school, $planIds);
+        $pending = $planIds->diff($eligible);
+        foreach ($materials->groupBy('id') as $copies) {
+            $ids = $copies->pluck('plan_id');
+            if ($pending->intersect($ids)->isEmpty()) {
+                continue;
+            }
+            $book = $copies->first()->setRelation('course', $course);
+            if ($this->checkoutWorkbookAvailable($book)) {
+                $pending = $pending->diff($ids);
+                if ($pending->isEmpty()) {
+                    break;
+                }
+            }
+        }
+
+        return $pending->isEmpty();
+    }
+
+    private function checkoutWorkbookAvailable(Content $book): bool
+    {
+        $media = app(LicensedMaterialMedia::class);
+        if (! $media->shared($book->pages->first()?->image_path)) {
+            return $this->usable($book, true);
+        }
+
+        try {
+            $media->validateSharedWorkbook($book->course, $book, $book->pages);
+
+            return true;
+        } catch (ValidationException) {
+            return false;
+        }
     }
 
     private function eligibleContents(Course $course, bool $verifyFiles = false): Collection
