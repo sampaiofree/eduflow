@@ -9,6 +9,29 @@ function component(page, globals) {
     return vm.runInNewContext('(' + expression + ')', globals);
 }
 
+test('manual access copies the message privately, supports manual selection and clears it on close', async () => {
+    const navigator = {};
+    const panel = component('enrollment-access', { navigator });
+    let selected = false, opened = false, copied;
+    panel.$refs = { message: { select: () => { selected = true; } } };
+    panel.$nextTick = callback => callback();
+    panel.$root = { showModal: () => { opened = true; } };
+    const message = 'E-mail: aluno@example.test\nSenha: exemplo';
+    panel.show({ phone: '5511999991234', message, firstAccess: true });
+    assert.ok(opened && panel.firstAccess);
+    assert.equal(panel.whatsapp, 'https://wa.me/5511999991234');
+    await panel.copy();
+    assert.ok(selected && panel.manual && !panel.copied);
+    navigator.clipboard = { writeText: async text => { copied = text; } };
+    await panel.copy();
+    assert.ok(panel.copied && !panel.manual);
+    assert.equal(copied, message);
+    panel.clear();
+    assert.equal(panel.message, '');
+    assert.equal(panel.$refs.message.value, '');
+    assert.equal(panel.whatsapp, null);
+});
+
 test('testing checkout accepts HTTPS links with a query and avoids unrelated destinations', () => {
     const plan = component('pages/partner-sales', { URL, $wire: { entangle: () => null } });
     assert.equal(plan.destination, null);

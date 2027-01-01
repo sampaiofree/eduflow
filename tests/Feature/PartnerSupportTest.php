@@ -171,7 +171,49 @@ test('support sends are limited even when requesting different numbers', functio
     expect(fn () => $verification->send($this->school, '(21) 99999-4444'))->toThrow(ValidationException::class, 'Limite de envios');
 });
 
-test('manual access works from a purchase to a one-time password setup with no automatic delivery', function (): void {
+test('manual enrollment gives the school a one-time message for direct login and preserves existing passwords', function (): void {
+    $course = Course::factory()->for($this->school)->create(['status' => 'published']);
+    $plan = Plan::factory()->for($course)->active()->create();
+    $input = ['name' => 'Aluna', 'email' => 'aluna@example.test', 'whatsapp' => '21999990001'];
+    $login = route('student.login', $this->school->slug);
+    $courses = route('student.courses', $this->school->slug);
+
+    Livewire::test(PartnerDashboard::class)->assertSeeHtml('x-on:student-access-ready.window')
+        ->callAction('enroll', $input + ['course_id' => $course->id, 'plan_id' => $plan->id])
+        ->assertHasNoActionErrors()->assertDispatched('student-access-ready', function (string $event, array $data) use (&$password, $login): bool {
+            expect($data['phone'])->toBe('5521999990001');
+            expect($data['message'])->toContain($login, 'aluna@example.test')->not->toContain('redefinir-senha');
+            preg_match('/Senha: ([a-zA-Z0-9]{16})\b/', $data['message'], $matches);
+            $password = $matches[1];
+
+            return true;
+        });
+    $enrollment = Enrollment::sole();
+    $lead = $enrollment->lead;
+    expect(Hash::check($password, $lead->password))->toBeTrue()
+        ->and($lead->must_change_password)->toBeFalse()
+        ->and($lead->temporary_password_expires_at)->toBeNull()
+        ->and($lead->password_reset_challenge)->toBeNull()
+        ->and($enrollment->getRawOriginal('delivery'))->not->toContain($password);
+    $this->travel(2)->days();
+    $this->post($login, ['identifier' => $lead->email, 'password' => $password])->assertRedirect($courses);
+    $this->get($courses)->assertOk()->assertSeeText($course->title);
+    $this->post(route('student.change', $this->school->slug), ['current_password' => $password,
+        'password' => 'MinhaSenha123', 'password_confirmation' => 'MinhaSenha123'])->assertRedirect($courses);
+
+    $next = Plan::factory()->for($course)->active()->create();
+    Livewire::test(ViewLead::class, ['record' => $lead->id])->assertDontSee($password)
+        ->callAction('enroll', $input + ['course_id' => $course->id, 'plan_id' => $next->id])
+        ->assertHasNoActionErrors()->assertDispatched('student-access-ready', function (string $event, array $data) use ($password): bool {
+            expect($data['message'])->toContain('sua senha atual')->not->toContain($password, 'MinhaSenha123', 'Senha:');
+
+            return true;
+        });
+    expect(Hash::check('MinhaSenha123', $lead->refresh()->password))->toBeTrue();
+    Queue::assertNotPushed(SendEnrollmentNotice::class);
+});
+
+test('support can still issue a one-time recovery code after manual enrollment', function (): void {
     $this->partialMock(LicenseBalance::class)->shouldReceive('admitsNewEnrollments')->andReturnTrue();
     $course = Course::factory()->for($this->school)->create(['status' => 'published']);
     $plan = Plan::factory()->for($course)->active()->create(['delivery_info' => 'Enviaremos a senha por e-mail.']);
@@ -186,7 +228,7 @@ test('manual access works from a purchase to a one-time password setup with no a
     ]);
     $lead = $enrollment->lead;
     expect($enrollment->delivery['chait'])->not->toHaveKey('payload')
-        ->and($lead->must_change_password)->toBeTrue();
+        ->and($lead->must_change_password)->toBeFalse();
     Queue::assertNotPushed(SendEnrollmentNotice::class);
 
     $page = Livewire::test(ViewLead::class, ['record' => $lead->id])->assertActionVisible('supportCode')

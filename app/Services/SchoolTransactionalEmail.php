@@ -14,6 +14,7 @@ class SchoolTransactionalEmail
     public function enrollment(SchoolIntegrationConnections $connections, School $school, Enrollment $enrollment, #[SensitiveParameter] ?string $password): void
     {
         $firstAccess = $password !== null;
+        $temporary = $firstAccess && $enrollment->lead->must_change_password;
         $courses = isset($enrollment->delivery['email']['enrollment_ids']) ? $enrollment->noticeEnrollments()->map(fn (Enrollment $item): array => [
             'course' => $item->course->title, 'plan' => $item->plan->name,
         ])->all() : null;
@@ -33,8 +34,8 @@ class SchoolTransactionalEmail
             'stepsTitle' => $firstAccess ? 'Como entrar no seu curso?' : 'Como começar?',
             'steps' => $firstAccess ? [
                 'Toque no botão “Entrar no meu curso”.',
-                'Digite seu e-mail e sua senha temporária, mostrados abaixo.',
-                'Crie uma nova senha quando a página pedir. Depois, toque em “Meus Cursos” ou escolha seu curso na lista.',
+                $temporary ? 'Digite seu e-mail e sua senha temporária, mostrados abaixo.' : 'Entre com o e-mail e a senha abaixo.',
+                $temporary ? 'Crie uma nova senha quando a página pedir. Depois, toque em “Meus Cursos” ou escolha seu curso na lista.' : 'Escolha o curso em “Meus Cursos”. Se quiser, altere a senha na área do aluno.',
             ] : [
                 'Toque no botão acima.',
                 'Se a página pedir, digite seu e-mail e a senha que você já usa.',
@@ -42,7 +43,8 @@ class SchoolTransactionalEmail
             ],
             'email' => $enrollment->lead->email,
             'password' => $password,
-            'warning' => $firstAccess ? 'Sua senha temporária vale por 24 horas a partir da criação. Não envie sua senha para ninguém. Se não funcionar, toque em “Esqueci minha senha” na página de entrada.' : null,
+            'passwordLabel' => $temporary ? 'Senha temporária' : 'Senha',
+            'warning' => $firstAccess ? ($temporary ? 'Sua senha temporária vale por 24 horas a partir da criação. ' : '').'Não envie sua senha para ninguém. Se não funcionar, toque em “Esqueci minha senha” na página de entrada.' : null,
             'note' => $firstAccess ? null : 'Use sua senha atual. Se precisar, recupere o acesso em '.$this->url($school, 'recover'),
             'helpTitle' => $firstAccess ? 'Não conseguiu entrar?' : 'Precisa de ajuda?',
         ], student: true);

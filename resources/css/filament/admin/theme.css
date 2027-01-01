@@ -4,6 +4,7 @@
 
 @source '../../../../app/Filament/**/*';
 @source '../../../../resources/views/filament/**/*';
+@source '../../../../vendor/livewire/livewire/src/Features/SupportPagination/views/*tailwind.blade.php';
 @source '../../../views/public/content-list.blade.php';
 @source '../../../views/public/school-logo-design.blade.php';
 @source '../../../views/public/global-credit-package.blade.php';

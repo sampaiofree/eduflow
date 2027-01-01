@@ -166,9 +166,12 @@ class LicensedCourseComposition
 
     public function checkoutAvailable(Course $course, Plan ...$plans): bool
     {
-        if (! $plans || ! app(LicenseBalance::class)->admitsNewEnrollments($course)) {
-            return false;
-        }
+        return $plans && app(LicenseBalance::class)->admitsNewEnrollments($course)
+            && $this->plansHaveContent($course, ...$plans);
+    }
+
+    private function plansHaveContent(Course $course, Plan ...$plans): bool
+    {
         foreach ($plans as $plan) {
             if ($plan->status !== 'active' || $plan->school_id !== $course->school_id || $plan->course_id !== $course->id) {
                 return false;
@@ -187,7 +190,7 @@ class LicensedCourseComposition
                 continue;
             }
             $book = $copies->first()->setRelation('course', $course);
-            if ($this->checkoutWorkbookAvailable($book)) {
+            if ($this->workbookAvailable($book)) {
                 $pending = $pending->diff($ids);
                 if ($pending->isEmpty()) {
                     break;
@@ -198,7 +201,7 @@ class LicensedCourseComposition
         return $pending->isEmpty();
     }
 
-    private function checkoutWorkbookAvailable(Content $book): bool
+    private function workbookAvailable(Content $book): bool
     {
         $media = app(LicensedMaterialMedia::class);
         if (! $media->shared($book->pages->first()?->image_path)) {
@@ -241,6 +244,13 @@ class LicensedCourseComposition
 
     public function planEligible(Plan $plan, bool $verifyFiles = false): bool
     {
+        if ($verifyFiles) {
+            $course = $plan->course;
+
+            return (! $this->required($course) || $this->hasOfficialOrigins($course))
+                && $this->plansHaveContent($course, $plan);
+        }
+
         return $plan->status === 'active' && (! $this->required($plan->course) || in_array($plan->id, $this->eligiblePlanIds($plan->course, $verifyFiles), true));
     }
 

@@ -33,7 +33,7 @@ Seu código: {{ $code }}
 {{ $loop->iteration }}. {{ $step }}
 @if ($loop->iteration === 2 && isset($password))
 Seu e-mail: {{ $email }}
-Senha temporária: {{ $password }}
+{{ $passwordLabel }}: {{ $password }}
 @endif
 @endforeach
 

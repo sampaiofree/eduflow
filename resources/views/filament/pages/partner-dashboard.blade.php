@@ -133,8 +133,8 @@
                         <li>Confirme o pagamento. Para o Pix, verifique o valor no extrato do banco.</li>
                         <li>Confira as matrículas. Se o aluno ainda não estiver na lista, use <strong>Matricular aluno</strong> no topo da página.</li>
                         @unless($deliveryReady)
-                            <li>Em <strong>Alunos e matrículas</strong>, abra a matrícula, confirme a identidade do aluno e use <strong>Gerar código de acesso</strong>.</li>
-                            <li>Envie o código e o link de login ao WhatsApp cadastrado do aluno.</li>
+                            <li>Copie a mensagem de acesso e envie pelo WhatsApp cadastrado do aluno. A primeira matrícula já inclui a senha.</li>
+                            <li>Se o aluno já tem conta, ele usa a senha atual. Se esqueceu, use <strong>Gerar código de acesso</strong> em <strong>Alunos e matrículas</strong>.</li>
                         @endunless
                     </ol>
                 </details>

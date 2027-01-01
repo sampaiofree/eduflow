@@ -7,7 +7,9 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use SensitiveParameter;
 
 class Enrollment extends Model
 {
@@ -59,6 +61,16 @@ class Enrollment extends Model
     public function plan(): BelongsTo
     {
         return $this->belongsTo(Plan::class);
+    }
+
+    public function canDeliverPassword(#[SensitiveParameter] string $password): bool
+    {
+        $lead = $this->lead;
+        $valid = $lead->must_change_password
+            ? $lead->temporary_password_expires_at?->isFuture()
+            : $this->source === 'manual' && $this->created_at->gt(now()->subDay()) && $lead->temporary_password_expires_at === null;
+
+        return $valid && Hash::check($password, (string) $lead->password);
     }
 
     /** @return Collection<int, Enrollment> */

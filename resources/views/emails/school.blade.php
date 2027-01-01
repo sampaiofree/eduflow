@@ -56,7 +56,7 @@
                                     @if ($loop->iteration === 2 && isset($password))
                                         <div style="margin-top:12px;padding:14px;background-color:#EFF6FF;border-radius:8px;overflow-wrap:anywhere;word-break:break-all;">
                                             Seu e-mail:<br><strong>{{ $email }}</strong><br>
-                                            Sua senha temporária:<br><strong>{{ $password }}</strong>
+                                            {{ $passwordLabel }}:<br><strong>{{ $password }}</strong>
                                         </div>
                                     @endif
                                 </li>

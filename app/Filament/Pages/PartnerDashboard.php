@@ -13,7 +13,6 @@ use App\Services\EnrollmentWriter;
 use App\Services\LicensingSettings;
 use App\Services\PartnerDashboardCourses;
 use App\Services\PartnerPlatform;
-use App\Services\SchoolContext;
 use App\Services\SchoolWallet;
 use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
@@ -46,10 +45,7 @@ class PartnerDashboard extends PartnerPage
 
     protected function getHeaderActions(): array
     {
-        $courses = app(SchoolContext::class)->currentPartner()?->courses()->publiclyVisible()
-            ->whereHas('plans', fn ($query) => $query->where('status', 'active'))->limit(2)->get();
-
-        return [LeadResource::enrollAction($courses?->count() === 1 ? $courses->first() : null)];
+        return [LeadResource::enrollAction()];
     }
 
     public function resend(int $id): void

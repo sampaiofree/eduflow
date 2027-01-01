@@ -231,16 +231,28 @@ class LeadResource extends Resource
         }, 'leads.csv', ['Content-Type' => 'text/csv; charset=UTF-8', 'Cache-Control' => 'private, no-store']);
     }
 
+    private static function enrollmentCourses(): HasMany
+    {
+        $school = app(SchoolContext::class)->requireCurrent();
+
+        return $school->courses()->publiclyVisible()
+            ->whereHas('plans', fn (Builder $plans): Builder => $plans->where('school_id', $school->id)->where('status', 'active'));
+    }
+
     public static function enrollAction(?Course $defaultCourse = null): Action
     {
         return Action::make('enroll')->label('Matricular aluno')
             ->visible(fn (): bool => app(SchoolContext::class)->current()?->status === 'active')
-            ->modalDescription('Confirme que a compra foi validada antes de registrar a matrícula.')
+            ->modalDescription('Confira o pagamento e os dados do aluno. A primeira matrícula gera a senha automaticamente. Quem já tem conta mantém a senha atual.')
             ->modalSubmitActionLabel('Confirmar matrícula')
             ->fillForm(function ($record) use ($defaultCourse): array {
                 $data = $record instanceof Lead ? ['name' => $record->name, 'email' => $record->email, 'whatsapp' => '+'.$record->whatsapp_normalized] : [];
+                if (! $defaultCourse) {
+                    $courses = self::enrollmentCourses()->limit(2)->get(['id', 'school_id']);
+                    $defaultCourse = $courses->count() === 1 ? $courses->first() : null;
+                }
                 if ($defaultCourse) {
-                    $plans = $defaultCourse->plans()->where('status', 'active')->pluck('id');
+                    $plans = $defaultCourse->plans()->where('school_id', $defaultCourse->school_id)->where('status', 'active')->limit(2)->pluck('id');
                     $data['course_id'] = $defaultCourse->id;
                     if ($plans->count() === 1) {
                         $data['plan_id'] = $plans->first();
@@ -260,7 +272,7 @@ class LeadResource extends Resource
                         $plans = Plan::where('school_id', app(SchoolContext::class)->current()?->id)->where('course_id', $state)->where('status', 'active')->pluck('id');
                         $set('plan_id', $plans->count() === 1 ? $plans->first() : null);
                     })
-                    ->options(fn (): array => app(SchoolContext::class)->current()?->courses()->publiclyVisible()->orderBy('title')->pluck('title', 'id')->all() ?? []),
+                    ->options(fn (): array => self::enrollmentCourses()->orderBy('title')->pluck('title', 'id')->all()),
                 Select::make('plan_id')->label('Plano')->required()
                     ->options(fn (Get $get): array => Plan::where('school_id', app(SchoolContext::class)->current()?->id)
                         ->where('course_id', $get('course_id'))->where('status', 'active')->orderBy('name')->pluck('name', 'id')->all())
@@ -283,17 +295,24 @@ class LeadResource extends Resource
             ])
             ->action(function (array $data, Action $action, $record = null): void {
                 try {
-                    $enrollment = app(EnrollmentWriter::class)->create(auth()->user(), $data, $record instanceof Lead ? $record : null);
+                    [$enrollment, $password, $channels] = app(EnrollmentWriter::class)->createWithAccess(auth()->user(), $data, $record instanceof Lead ? $record : null);
                 } catch (ValidationException $exception) {
                     Notification::make()->title('Confira os dados da matrícula')->body($exception->validator->errors()->first())->danger()->send();
                     $action->halt();
                 }
-                $notice = Notification::make()->title('Matrícula confirmada')->success();
-                if (app(PartnerPlatform::class)->usesSupport(app(SchoolContext::class)->requireCurrent())) {
-                    $notice->body('Confirme a identidade do aluno e gere o código de acesso para enviar pelo WhatsApp cadastrado.')
-                        ->actions([Action::make('studentAccess')->label('Abrir matrícula')->url(self::getUrl('view', ['record' => $enrollment->lead_id]))])->persistent();
+                if ($channels === []) {
+                    $school = $enrollment->course->school;
+                    $student = $enrollment->lead;
+                    $url = rtrim(config('app.url'), '/').route('student.login', $school->slug, absolute: false);
+                    $instructions = $password === null ? 'Entre com sua senha atual.' : "Senha: {$password}\n\nSe quiser, altere a senha na área do aluno.";
+                    $message = "Sua matrícula em {$enrollment->course->title} foi confirmada pela escola {$school->name}!\n\nAcesse {$url}\nE-mail: {$student->email}\n{$instructions}\nNão compartilhe sua senha.";
+                    $action->getLivewire()->dispatch('student-access-ready', phone: $student->whatsapp_normalized, message: $message, firstAccess: $password !== null);
+
+                    return;
                 }
-                $notice->send();
+                $destinations = collect($channels)->map(fn (string $channel): string => $channel === 'email' ? 'e-mail' : 'WhatsApp')->join(' e ');
+                Notification::make()->title('Matrícula confirmada')->success()
+                    ->body("Envio dos dados de acesso solicitado por {$destinations}.")->send();
             });
     }
 

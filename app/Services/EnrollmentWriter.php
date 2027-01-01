@@ -30,13 +30,22 @@ class EnrollmentWriter
 
     public function create(User $admin, array $input, ?Lead $contact = null): Enrollment
     {
-        [$enrollment, $password, $created] = $this->store($this->school($admin), $input, $contact);
+        return $this->createWithAccess($admin, $input, $contact)[0];
+    }
+
+    /** @return array{Enrollment, ?string, list<string>} Only manual delivery exposes the new password to the administrator. */
+    public function createWithAccess(User $admin, array $input, ?Lead $contact = null): array
+    {
+        $school = $this->school($admin);
+        [$enrollment, $password, $created] = $this->store($school, $input, $contact);
         if ($created) {
             $this->audit($admin, $enrollment, 'created');
             $this->dispatch($enrollment, $password);
         }
 
-        return $enrollment;
+        $channels = self::availableChannels($school, $enrollment->lead);
+
+        return [$enrollment, $channels === [] ? $password : null, $channels];
     }
 
     /** @return array{0: Enrollment, 1: bool} */
@@ -300,6 +309,8 @@ class EnrollmentWriter
                 throw ValidationException::withMessages(['plan_id' => 'Selecione um plano ativo de um curso publicado desta escola.']);
             }
 
+            $course->setRelation('school', $currentSchool);
+            $plan->setRelation('course', $course);
             if (! app(LicensedCourseComposition::class)->planEligible($plan, true)) {
                 throw ValidationException::withMessages(['plan_id' => 'O plano precisa incluir conteúdo pago licenciado do EduFlow.']);
             }
@@ -344,10 +355,18 @@ class EnrollmentWriter
                 $this->ensureAvailable($school, $lead->id, $plan->id);
             }
             $lead->email = $email;
-            if ($lead->password === null && $platform->usesSupport($currentSchool)) {
-                $lead->forceFill(['password' => Hash::make(Str::random(48)), 'must_change_password' => true, 'temporary_password_expires_at' => null]);
+            $password = null;
+            if ($lead->password === null) {
+                if ($source === 'manual') {
+                    $password = Str::password(16, symbols: false);
+                    $lead->forceFill(['password' => $password, 'must_change_password' => false,
+                        'temporary_password_expires_at' => null, 'password_reset_challenge' => null]);
+                } elseif ($platform->usesSupport($currentSchool)) {
+                    $lead->forceFill(['password' => Hash::make(Str::random(48)), 'must_change_password' => true, 'temporary_password_expires_at' => null]);
+                } else {
+                    $password = $this->temporaryPassword($lead);
+                }
             }
-            $password = $lead->password === null ? $this->temporaryPassword($lead) : null;
             $lead->save();
 
             $enrollment = new Enrollment;
@@ -361,6 +380,9 @@ class EnrollmentWriter
 
             if ($licensed) {
                 app(CreditLedger::class)->consume($enrollment);
+            }
+            if ($source === 'manual') {
+                $enrollment->setRelation('lead', $lead)->setRelation('course', $course)->setRelation('plan', $plan);
             }
             if ($webhook === null) {
                 $this->chaitDelivery->prepare($enrollment, $currentSchool, $password);

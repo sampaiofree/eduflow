@@ -28,21 +28,6 @@
                 ][$screen] }}</p>
             </header>
             <div class="grid gap-5">
-                @if($usesSupport && in_array($screen, ['login', 'recover'], true))
-                    <div class="grid gap-3 rounded-xl bg-brand/7 p-4 text-sm text-brand-ink">
-                        @if($screen === 'login')
-                            <p><strong>Primeiro acesso ou esqueceu a senha?</strong> Fale com o suporte da escola pelo WhatsApp. O acesso não é enviado automaticamente.</p>
-                        @endif
-                        @if($school->supportWhatsapp())
-                            <a class="student-primary w-full" href="https://wa.me/{{ $school->supportWhatsapp() }}?text={{ rawurlencode('Olá! Preciso de ajuda para acessar minha conta na escola '.$school->name.'.') }}" target="_blank" rel="noopener noreferrer">
-                                <i data-lucide="message-circle" class="size-5"></i>Falar com o suporte pelo WhatsApp
-                            </a>
-                        @else
-                            <p>A escola ainda não informou um número de suporte. Entre em contato com o responsável pela matrícula.</p>
-                        @endif
-                        <a class="text-center font-semibold underline underline-offset-4" href="{{ route('student.reset', $school->slug) }}">Já tenho um código</a>
-                    </div>
-                @endif
                 @unless($usesSupport && $screen === 'recover')
                 <form method="POST" action="{{ route('student.'.$screen, $school->slug) }}" class="space-y-4" x-data="{ sending: false }" x-on:submit="if (sending) { $event.preventDefault() } else { sending = true }" x-on:pageshow.window="sending = false">
                     @csrf
@@ -103,6 +88,21 @@
                     </button>
                 </form>
                 @endunless
+                @if($usesSupport && in_array($screen, ['login', 'recover'], true))
+                    <div class="grid gap-3 rounded-xl bg-brand/7 p-4 text-sm text-brand-ink">
+                        @if($screen === 'login')
+                            <p><strong>Não recebeu ou esqueceu a senha?</strong> Peça ajuda à escola pelo WhatsApp.</p>
+                        @endif
+                        @if($school->supportWhatsapp())
+                            <a class="student-secondary w-full" href="https://wa.me/{{ $school->supportWhatsapp() }}?text={{ rawurlencode('Olá! Preciso de ajuda para acessar minha conta na escola '.$school->name.'.') }}" target="_blank" rel="noopener noreferrer">
+                                <i data-lucide="message-circle" class="size-5"></i>Falar com o suporte pelo WhatsApp
+                            </a>
+                        @else
+                            <p>A escola ainda não informou um número de suporte. Entre em contato com o responsável pela matrícula.</p>
+                        @endif
+                        <a class="text-center font-semibold underline underline-offset-4" href="{{ route('student.reset', $school->slug) }}">Já tenho um código</a>
+                    </div>
+                @endif
                 @if($screen === 'login' && !$usesSupport)
                     <a class="min-h-11 content-center text-center text-sm font-semibold text-brand-ink underline underline-offset-4" href="{{ route('student.recover', $school->slug) }}">Esqueci minha senha</a>
                 @elseif($screen === 'reset')

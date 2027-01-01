@@ -9,7 +9,6 @@ use App\Models\School;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -39,14 +38,14 @@ class EnrollmentChaitDelivery
             ])->all();
         }
         if ($password !== null) {
-            $payload['temporary_password'] = $password;
+            $payload[$lead->must_change_password ? 'temporary_password' : 'initial_password'] = $password;
         } else {
             $payload['recovery_url'] = rtrim(config('app.url'), '/').route('student.recover', $school->slug, absolute: false);
             $payload['access_instructions'] = 'Use sua senha atual. Se precisar, recupere seu acesso pelo link de recuperação.';
         }
         $delivery['chait'] += [
             'payload' => Crypt::encryptString(json_encode($payload, JSON_THROW_ON_ERROR)),
-            'expires_at' => ($password === null ? now()->addDay() : $lead->temporary_password_expires_at)->toIso8601String(),
+            'expires_at' => (isset($payload['temporary_password']) ? $lead->temporary_password_expires_at : now()->addDay())->toIso8601String(),
             'attempts' => 0, 'next_attempt_at' => now()->toIso8601String(),
         ];
         $enrollment->forceFill(['delivery' => $delivery])->save();
@@ -83,13 +82,14 @@ class EnrollmentChaitDelivery
             $school = School::whereKey($enrollment->school_id)->where('status', 'active')->first();
             $payload = isset($attempt['payload']) ? json_decode(Crypt::decryptString($attempt['payload']), true, flags: JSON_THROW_ON_ERROR) : null;
             $lead = $enrollment->lead;
+            $password = $payload['initial_password'] ?? $payload['temporary_password'] ?? null;
             if (! $payload || ! $school || ! app(PartnerPlatform::class)->chaitReady($school) || $enrollment->status !== 'active'
                 || $lead->school_id !== $school->id || Carbon::parse($attempt['expires_at'])->lte(now())
                 || ($enrollment->delivery['chait']['id'] ?? null) !== $eventId
                 || ($enrollment->delivery['chait']['status'] ?? null) !== 'sending'
-                || (isset($payload['temporary_password']) && (! $lead->must_change_password
-                    || ! $lead->temporary_password_expires_at?->isFuture()
-                    || ! Hash::check($payload['temporary_password'], (string) $lead->password)))) {
+                || ($password !== null && ($payload['whatsapp'] !== $lead->whatsapp_normalized
+                    || isset($payload['temporary_password']) !== $lead->must_change_password
+                    || ! $enrollment->canDeliverPassword($password)))) {
                 $result = ['status' => 'skipped', 'reason' => 'access_unavailable'];
             } else {
                 if (isset($payload['courses'])) {

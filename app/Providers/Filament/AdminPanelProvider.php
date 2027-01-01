@@ -4,6 +4,10 @@ namespace App\Providers\Filament;
 
 use App\Filament\AdminNavigation;
 use App\Filament\Pages\Auth\EditProfile;
+use App\Filament\Pages\PartnerDashboard;
+use App\Filament\Resources\Courses\Pages\EditCourse;
+use App\Filament\Resources\Leads\Pages\ListLeads;
+use App\Filament\Resources\Leads\Pages\ViewLead;
 use App\Filament\Resources\Schools\SchoolResource;
 use App\Http\Middleware\EnsureAdministratorIsActive;
 use App\Services\PartnerPlatform;
@@ -60,6 +64,8 @@ class AdminPanelProvider extends PanelProvider
                     ]),
             ])
             ->databaseTransactions()
+            ->renderHook(PanelsRenderHook::PAGE_END, fn (): View => view('filament.enrollment-access'),
+                scopes: [PartnerDashboard::class, ListLeads::class, ViewLead::class, EditCourse::class])
             ->renderHook(PanelsRenderHook::GLOBAL_SEARCH_BEFORE, function (): View {
                 $context = app(SchoolContext::class);
                 $mode = $context->adminMode();

@@ -12,7 +12,6 @@ use Illuminate\Contracts\Queue\ShouldBeEncrypted;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use SensitiveParameter;
 use Throwable;
@@ -56,8 +55,7 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
             || ($enrollment->delivery[$this->channel]['id'] ?? null) !== $this->eventId) {
             return 'skipped';
         }
-        if ($this->password !== null && (! $lead->must_change_password || ! $lead->temporary_password_expires_at?->isFuture()
-            || ! Hash::check($this->password, (string) $lead->password))) {
+        if ($this->password !== null && ! $enrollment->canDeliverPassword($this->password)) {
             return 'skipped';
         }
 
@@ -75,7 +73,7 @@ class SendEnrollmentNotice implements ShouldBeEncrypted, ShouldQueue
                 'course' => $enrollment->course->title, 'plan' => $enrollment->plan->name, 'login_url' => $loginUrl,
             ];
             if ($this->password !== null) {
-                $payload['temporary_password'] = $this->password;
+                $payload[$lead->must_change_password ? 'temporary_password' : 'initial_password'] = $this->password;
             } else {
                 $payload['recovery_url'] = rtrim(config('app.url'), '/').route('student.recover', $school->slug, absolute: false);
                 $payload['access_instructions'] = 'Use sua senha atual. Se precisar, recupere seu acesso pelo link de recuperação.';

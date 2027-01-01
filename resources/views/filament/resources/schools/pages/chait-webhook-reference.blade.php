@@ -18,7 +18,8 @@
         ['course', 'string', 'Nome do curso.', 'Inscrição gratuita e matrículas'],
         ['plan', 'string', 'Nome do plano.', 'As duas matrículas'],
         ['login_url', 'string', 'Link de acesso ao portal do aluno.', 'As duas matrículas'],
-        ['temporary_password', 'string', 'Senha temporária de seis dígitos, válida por 24 horas. Preserve os zeros à esquerda.', 'Novo acesso ou reenvio com geração de senha'],
+        ['initial_password', 'string', 'Senha gerada na primeira matrícula manual. A troca é opcional.', 'Novo acesso manual'],
+        ['temporary_password', 'string', 'Senha temporária de seis dígitos, válida por 24 horas. Preserve os zeros à esquerda.', 'Novo acesso automático ou reenvio com geração de senha'],
         ['recovery_url', 'string', 'Link para recuperar o acesso e definir uma senha pessoal.', 'Envio sem geração de senha'],
         ['access_instructions', 'string', 'Orientação de acesso ou ativação dos créditos.', 'Nova matrícula e créditos'],
     ];
@@ -27,7 +28,7 @@
         'school.profile_code' => 'O responsável confirma o WhatsApp para editar o perfil ou cadastrar um novo número.',
         'school.credits_approved' => 'Pagamento aprovado pela escola oficial. O total de créditos inclui o bônus.',
         'lead.registered' => 'Lead realizou uma inscrição gratuita. Enviado somente após o formulário válido, uma vez por lead e curso.',
-        'student.enrolled' => 'Novo acesso ou reenvio com geração de senha temporária. Exige criação de senha pessoal no próximo acesso.',
+        'student.enrolled' => 'Na matrícula manual, a mensagem inclui a senha de acesso direto. A troca só é obrigatória quando o envio inclui uma senha temporária.',
         'student.enrollment_added' => 'Nova matrícula de aluno existente ou reenvio sem alteração da senha atual.',
         'student.password_reset' => 'Solicitação de código de recuperação.',
     ];

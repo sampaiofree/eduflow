@@ -691,6 +691,40 @@ test('a partner confirms support to unlock an automatically published course and
     Queue::assertNotPushed(SendEnrollmentNotice::class);
 });
 
+test('partners can reach all 15 catalog courses and keep selections across pages', function (bool $firstAccess): void {
+    [$official] = partnerOfficial();
+    $partner = School::factory()->create();
+    app(SchoolWallet::class)->enroll($partner);
+    if (! $firstAccess) {
+        Course::factory()->for($partner)->create();
+    }
+    $ids = [];
+    foreach (range(1, 15) as $number) {
+        $source = Course::factory()->for($official)->create(['title' => sprintf('Curso %02d', $number)]);
+        partnerCatalogPlan($source);
+        $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+        app(PartnerCatalog::class)->publish($offer, 'available', true);
+        $ids[$number] = $offer->id;
+    }
+    $this->actingAs(User::factory()->hasAttached($partner)->create())->withSession(['school_context_id' => $partner->id]);
+
+    $catalog = Livewire::test(PartnerCatalogPage::class)->assertOk()->assertSet('firstCourses', $firstAccess)
+        ->assertSeeHtmlInOrder(['15 cursos', 'Página 1 de 2', 'Próxima', 'Curso 01', 'Curso 09'])
+        ->assertDontSeeText('Curso 10')->assertSeeHtml('wire:click="nextPage"')
+        ->assertDontSeeHtml('wire:click="previousPage"')->assertSeeHtml('aria-label="Ir para página 2"');
+
+    $catalog->set('selection', [$ids[1]])->call('nextPage')
+        ->assertSeeHtmlInOrder(['Página 2 de 2', 'Anterior', 'Curso 10', 'Curso 15'])
+        ->assertDontSeeText('Curso 09')->assertSeeHtml('wire:click="previousPage"')->assertDontSeeHtml('wire:click="nextPage"')
+        ->assertSeeText('1 curso selecionado fora desta página');
+
+    $catalog->set('selection', [$ids[1], $ids[15]])->call('previousPage')
+        ->assertSeeText(['Página 1 de 2', 'Curso 09'])->assertSet('selection', [$ids[1], $ids[15]])
+        ->call('nextPage')->set('search', 'Curso 07')->assertSeeText('Curso 07')
+        ->assertDontSeeHtml('wire:click="nextPage"')->assertDontSeeHtml('wire:click="previousPage"')
+        ->call('clearSearch')->assertSeeText('Página 1 de 2')->assertSet('selection', [$ids[1], $ids[15]]);
+})->with(['first access' => true, 'existing school' => false]);
+
 test('a partner can choose a course inside the preview and manage selections hidden by search', function (): void {
     [$official] = partnerOfficial();
     $partner = School::factory()->create();
@@ -1876,7 +1910,7 @@ test('a legacy catalog with 380 prepared pages avoids individual page reads on i
     $url = route('public.checkout', [$partner->slug, $course->slug, $plan->id]);
     $this->get($url)->assertNotFound();
     $this->actingAs($root)->withSession(['school_context_id' => $official->id]);
-    app(SchoolWallet::class)->adjust($partner->id, 1, null, (string) Str::uuid(), 'Teste de checkout');
+    app(SchoolWallet::class)->adjust($partner->id, 2, null, (string) Str::uuid(), 'Teste de checkout e matrícula');
     auth()->logout();
 
     $checkoutDisk = Mockery::mock(FilesystemAdapter::class);
@@ -1892,10 +1926,22 @@ test('a legacy catalog with 380 prepared pages avoids individual page reads on i
     $this->getJson($pixUrl)->assertOk()->assertJsonPath('code', $code)
         ->assertJsonPath('qr', fn (string $qr): bool => str_starts_with($qr, 'data:image/png;base64,'));
     $checkoutDisk->shouldHaveReceived('files')->twice();
+    $owner = $partner->users()->sole();
+    $this->actingAs($owner)->withSession(['school_context_id' => $partner->id]);
+    $input = ['name' => 'Maria', 'email' => 'maria@example.test', 'whatsapp' => '11999990001',
+        'course_id' => $course->id, 'plan_id' => $plan->id, 'command_id' => 'manual-pix'];
+    $writer = app(EnrollmentWriter::class);
+    $enrollment = $writer->create($owner, $input);
+    expect($writer->create($owner, $input)->is($enrollment))->toBeTrue();
+    expect(app(SchoolWallet::class)->balance($partner->id))->toBe(1);
     $checkoutDisk->shouldNotHaveReceived('readStream');
+    $checkoutDisk->shouldHaveReceived('files')->times(3);
 
     $page = $plan->contents()->sole()->pages()->firstOrFail();
     $disk->delete('official'.strstr($page->image_path, '/shared-material/'));
+    expect(fn () => $writer->create($owner, array_replace($input, ['command_id' => 'missing', 'email' => 'outro@example.test', 'whatsapp' => '11999990002'])))
+        ->toThrow(ValidationException::class, 'conteúdo pago licenciado');
+    expect(app(SchoolWallet::class)->balance($partner->id))->toBe(1);
     $this->getJson($pixUrl)->assertNotFound()->assertDontSee($code);
     $plan->update(['checkout_mode' => 'external', 'checkout_url' => 'https://checkout.example.test/curso', 'pix_code' => null]);
     $this->get($url)->assertNotFound();

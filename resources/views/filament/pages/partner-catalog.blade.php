@@ -64,6 +64,28 @@
                 </ul>
             </details>
         @endif
+        @if($offers->total())
+            <div id="catalog-results" class="flex scroll-mt-24 flex-wrap items-center justify-between gap-2">
+                <p role="status" aria-atomic="true" class="text-sm text-(--admin-muted)">
+                    <strong>{{ $offers->total() }} {{ $offers->total() === 1 ? 'curso' : 'cursos' }}</strong>
+                    @if($offers->hasPages())
+                        · Página {{ $offers->currentPage() }} de {{ $offers->lastPage() }}
+                    @endif
+                </p>
+                @if($offers->hasPages())
+                    <nav aria-label="Páginas do catálogo" class="flex gap-2">
+                        <button type="button" class="secondary"
+                            @if($offers->onFirstPage()) disabled @else wire:click="previousPage" wire:loading.attr="disabled" @endif>
+                            <x-heroicon-m-chevron-left class="size-4" aria-hidden="true" /> Anterior
+                        </button>
+                        <button type="button" class="secondary"
+                            @if($offers->hasMorePages()) wire:click="nextPage" wire:loading.attr="disabled" @else disabled @endif>
+                            Próxima <x-heroicon-m-chevron-right class="size-4" aria-hidden="true" />
+                        </button>
+                    </nav>
+                @endif
+            </div>
+        @endif
         <div class="grid gap-5 sm:grid-cols-2 xl:grid-cols-3" @if(collect($materials)->contains('state', 'pending')) wire:poll.10s @endif>
             @forelse($offers as $offer)
                 @php($contentCounts = $counts->get($offer->id, collect())->pluck('quantity', 'type'))
@@ -131,7 +153,10 @@
                 </div>
             @endforelse
         </div>
-        {{ $offers->links() }}
+        @if($offers->hasPages())
+            <x-filament::pagination :paginator="$offers"
+                x-on:click="if ($event.target.closest('button')) document.getElementById('catalog-results').scrollIntoView()" />
+        @endif
         <div @class([
             'panel flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5',
             'sticky z-10 shadow-lg' => $selection,

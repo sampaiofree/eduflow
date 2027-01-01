@@ -12,6 +12,7 @@ use App\Models\Lead;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\User;
+use App\Services\ChaitMessage;
 use App\Services\EnrollmentWriter;
 use App\Services\SchoolIntegrationConnections;
 use Filament\Actions\Testing\TestAction;
@@ -40,15 +41,18 @@ test('the panel enrolls a new student and displays the record in the contact his
     Queue::fake();
     setAdminPanel();
     [$school, $admin, $course, $plan, $input] = manualEnrollmentContext();
-    Livewire::test(ListLeads::class)->callTableAction('enroll', data: $input)
-        ->assertHasNoActionErrors()->assertNotified('Matrícula confirmada');
+    Course::factory()->for($school)->create(['status' => 'published']);
+    Livewire::test(ListLeads::class)->mountTableAction('enroll')
+        ->assertSchemaStateSet(['course_id' => $course->id, 'plan_id' => $plan->id])
+        ->fillForm(array_intersect_key($input, array_flip(['name', 'email', 'whatsapp'])))->callMountedAction()
+        ->assertHasNoActionErrors()->assertDispatched('student-access-ready');
     $lead = Lead::sole();
     $enrollment = Enrollment::sole();
 
     expect($lead->email)->toBe('maria@example.test')
         ->and($lead->school_id)->toBe($school->id)
-        ->and($lead->must_change_password)->toBeTrue()
-        ->and($lead->temporary_password_expires_at->isFuture())->toBeTrue()
+        ->and($lead->must_change_password)->toBeFalse()
+        ->and($lead->temporary_password_expires_at)->toBeNull()
         ->and($lead->consent_recorded_at)->toBeNull()
         ->and($lead->commercial_contact_allowed)->toBeFalse()
         ->and($enrollment->plan_id)->toBe($plan->id);
@@ -97,37 +101,55 @@ test('the first enrollment sends the same credential independently and later enr
     [$school, $admin, $course, $plan, $input] = manualEnrollmentContext();
     $school->forceFill(['smtp_enabled' => true, 'chait_enabled' => true])->save();
     $service = app(EnrollmentWriter::class);
-    $first = $service->create($admin, $input);
+    [$first, $visiblePassword] = $service->createWithAccess($admin, $input);
+    expect($visiblePassword)->toBeNull();
     $nextPlan = Plan::factory()->active()->create(['course_id' => $course->id]);
     $hash = $first->lead->password;
     $second = $service->create($admin, array_replace($input, ['plan_id' => $nextPlan->id]));
 
     $connections = Mockery::mock(SchoolIntegrationConnections::class);
-    $temporary = null;
-    $connections->shouldReceive('sendEmail')->twice()->andReturnUsing(function (School $sender, string $email, string $subject, string $body) use (&$temporary): void {
-        if (preg_match('/Senha temporária: (\S+)/', $body, $matches)) {
-            $temporary = $matches[1];
+    $initial = null;
+    $connections->shouldReceive('sendEmail')->twice()->andReturnUsing(function (School $sender, string $email, string $subject, string $body, string $html) use (&$initial, &$initialHtml): void {
+        if (preg_match('/Senha: (\S+)/', $body, $matches)) {
+            $initial = $matches[1];
+            $initialHtml = $html;
 
             throw new RuntimeException;
         }
     });
-    $connections->shouldReceive('sendChait')->twice()->andReturnUsing(function (School $sender, array $payload) use (&$temporary): void {
-        if ($payload['event'] === 'student.enrolled') {
-            expect($payload['temporary_password'])->toBe($temporary);
-        } else {
-            expect($payload['event'])->toBe('student.enrollment_added')
-                ->and($payload)->not->toHaveKey('temporary_password');
-        }
+    $messages = [];
+    $connections->shouldReceive('sendChait')->twice()->andReturnUsing(function (School $sender, array $payload) use (&$messages): void {
+        $messages[] = $payload;
     });
     foreach (Queue::pushed(SendEnrollmentNotice::class) as $job) {
         $job->handle($connections);
     }
 
-    expect($temporary)->toMatch('/\A[0-9]{6}\z/')
-        ->and(Hash::check($temporary, $hash))->toBeTrue()
+    expect($initial)->toMatch('/\A[a-zA-Z0-9]{16}\z/')
+        ->and(Hash::check($initial, $hash))->toBeTrue()
         ->and($second->lead->password)->toBe($hash)
         ->and($first->refresh()->delivery['email']['status'])->toBe('failed')
         ->and($first->delivery['chait']['status'])->toBe('accepted');
+    expect($initialHtml)->toContain($initial)->not->toContain('temporária', '24 horas');
+    expect($messages[0])->toMatchArray(['event' => 'student.enrolled', 'initial_password' => $initial]);
+    expect(ChaitMessage::forEvent($messages[0]))->toContain($initial, $messages[0]['login_url'])->not->toContain('temporária', '24 horas');
+    expect($messages[1]['event'])->toBe('student.enrollment_added');
+    expect($messages[1])->not->toHaveKey('temporary_password')->not->toHaveKey('initial_password');
+});
+
+test('changing the generated password before delivery skips both queued credentials', function (): void {
+    Queue::fake();
+    [$school, $admin, , , $input] = manualEnrollmentContext();
+    $school->forceFill(['smtp_enabled' => true, 'chait_enabled' => true])->save();
+    $enrollment = app(EnrollmentWriter::class)->create($admin, $input);
+    $enrollment->lead->forceFill(['password' => 'AgoraPessoal123'])->save();
+    $connections = Mockery::mock(SchoolIntegrationConnections::class);
+    $connections->shouldNotReceive('sendEmail', 'sendChait');
+    foreach (Queue::pushed(SendEnrollmentNotice::class) as $job) {
+        $job->handle($connections);
+    }
+    expect($enrollment->refresh()->delivery['email']['status'])->toBe('skipped')
+        ->and($enrollment->delivery['chait']['status'])->toBe('skipped');
 });
 
 test('Meus Cursos keeps one course until its last active enrollment is revoked', function (): void {

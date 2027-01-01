@@ -138,6 +138,9 @@ class ChaitMessage
     public static function forEvent(#[SensitiveParameter] array $payload, array $templates = []): string
     {
         $event = $payload['event'];
+        if ($event === 'student.enrolled' && isset($payload['initial_password'])) {
+            return strtr(self::ENROLLMENT."\n\nSenha: {senha}\nVocê já pode estudar. Se quiser, altere a senha na área do aluno. Não compartilhe sua senha.", self::variables($payload));
+        }
 
         return strtr($templates[$event] ?? self::EVENTS[$event]['default'], self::variables($payload));
     }
@@ -175,7 +178,7 @@ class ChaitMessage
             '{disponibilidade}' => count($courses) > 1 ? 'Seus cursos estão disponíveis' : 'Seu curso está disponível',
             '{link_acesso}' => $payload['login_url'],
         ] + ($payload['event'] === 'student.enrolled'
-            ? ['{senha_temporaria}' => $payload['temporary_password']]
+            ? (isset($payload['initial_password']) ? ['{senha}' => $payload['initial_password']] : ['{senha_temporaria}' => $payload['temporary_password']])
             : ['{link_recuperacao}' => $payload['recovery_url']]);
     }
 }
