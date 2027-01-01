@@ -20,7 +20,7 @@
             <div class="space-y-1">
                 @if($firstCourses)
                     <h1>Quais cursos você quer vender?</h1>
-                    <p class="text-(--admin-muted)">Selecione um ou mais cursos sem gastar créditos. Depois, escolha entre link de checkout e Pix para cada plano.</p>
+                    <p class="text-(--admin-muted)">Selecione um ou mais cursos sem gastar créditos. Depois, escolha link de checkout, Pix ou matrícula manual para cada plano.</p>
                 @else
                     <h2>Quais cursos você quer vender?</h2>
                 @endif

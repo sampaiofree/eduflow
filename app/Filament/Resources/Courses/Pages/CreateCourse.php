@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Courses\Pages;
 use App\Filament\Concerns\ReportsDomainErrors;
 use App\Filament\Resources\Courses\CourseResource;
 use App\Models\Course;
+use App\Services\PageTextDefaults;
 use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
 use Filament\Resources\Pages\CreateRecord;
@@ -33,7 +34,7 @@ class CreateCourse extends CreateRecord
         abort_unless(! app(SchoolCapabilities::class)->exclusive() || ($this->originalSchoolId === $school->id && app(SchoolCapabilities::class)->createOriginal(auth()->user(), $school)), 403, 'O contexto mudou. Recarregue a página.');
         unset($data['school_id'],$data['status']);
 
-        return Course::create($data + Course::RECOMMENDED_SALES_TEXTS + ['school_id' => $school->id, 'status' => 'draft', 'presentation_enabled' => true]);
+        return Course::create($data + PageTextDefaults::course($data['description'] ?? null) + Course::RECOMMENDED_SALES_TEXTS + ['school_id' => $school->id, 'status' => 'draft', 'presentation_enabled' => true]);
     }
 
     protected function getRedirectUrl(): string

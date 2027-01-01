@@ -47,7 +47,9 @@
                 @if($certificatePreview)
                     <a class="hover:text-brand-ink" href="#certificado">Certificado</a>
                 @endif
-                <a class="hover:text-brand-ink" href="#duvidas">Dúvidas</a>
+                @if($school->faq !== [])
+                    <a class="hover:text-brand-ink" href="#duvidas">Dúvidas</a>
+                @endif
             </nav>
             <a href="{{ $loginUrl }}" class="inline-flex min-h-11 shrink-0 items-center gap-2 rounded-xl border border-slate-300 px-3 text-sm font-semibold hover:bg-slate-50 sm:px-4">
                 <span class="max-sm:sr-only">Entrar como aluno</span><span class="sm:hidden" aria-hidden="true">Já sou aluno</span>
@@ -61,7 +63,7 @@
                 <div>
                     <p class="eyebrow">Cursos online</p>
                     <h1 class="text-[clamp(2.4rem,11vw,4.5rem)] leading-[1.05] font-extrabold tracking-[-.055em] text-balance md:text-[clamp(2.4rem,5.2vw,4.5rem)]">
-                        @if(filled($page['title'] ?? null))
+                        @if(filled($page['title'] ?? null) && $page['title'] !== \App\Services\PageTextDefaults::SCHOOL['title'])
                             {{ $page['title'] }}
                         @else
                             Aprenda no<br class="hidden lg:block"> seu ritmo, <span class="text-brand-ink lg:block">de onde estiver.</span>

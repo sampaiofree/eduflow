@@ -39,51 +39,40 @@
             </div>
         @endif
     </section>
-
-    @if($testimonials)
-        <section class="bg-slate-50 py-14 sm:py-20">
-            <div class="page-width">
-                <p class="eyebrow">Depoimentos</p>
-                <h2>O que dizem os alunos</h2>
-                <div @class(['mt-8 grid gap-5', 'md:grid-cols-2' => count($testimonials) > 1, 'lg:grid-cols-3' => count($testimonials) > 2])>
-                    @foreach($testimonials as $testimonial)
-                        @include('public.testimonial')
-                    @endforeach
-                </div>
-            </div>
-        </section>
-    @endif
 @endif
 
-<section id="duvidas" class="page-width grid gap-7 py-12 sm:py-16 lg:grid-cols-[2fr_3fr] lg:gap-16">
-    <div>
-        <p class="eyebrow">Perguntas frequentes</p>
-        <h2>Ficou com dúvidas?</h2>
-        @if($school->supportWhatsapp())
-            <a href="https://wa.me/{{ $school->supportWhatsapp() }}" target="_blank" rel="noopener noreferrer" class="button-primary mt-6">
-                <x-heroicon-o-chat-bubble-left-right class="size-5" aria-hidden="true" /> Falar pelo WhatsApp
-            </a>
-        @endif
-    </div>
-    <div class="divide-y divide-slate-200 border-y border-slate-200">
-        @forelse($school->faq ?? [] as $entry)
-            <details>
-                <summary>{{ $entry['question'] }}</summary>
-                <div class="space-y-3 leading-relaxed text-slate-600 [&_a]:underline">{!! \Illuminate\Support\Str::markdown($entry['answer'], ['html_input' => 'strip', 'allow_unsafe_links' => false]) !!}</div>
-            </details>
-        @empty
-            <details>
-                <summary>Posso estudar pelo celular?</summary>
-                <p>Sim. Abra a página da escola pelo navegador do celular ou do computador com acesso à internet.</p>
-            </details>
-            <details>
-                <summary>Como vejo o conteúdo de um curso?</summary>
-                <p>Abra o curso no <a class="font-semibold text-brand-ink underline" href="#cursos">catálogo</a> para consultar os materiais e as opções de acesso disponíveis.</p>
-            </details>
-            <details>
-                <summary>Já tenho matrícula. Onde encontro meus cursos?</summary>
-                <p>Entre na <a class="font-semibold text-brand-ink underline" href="{{ $loginUrl }}">área do aluno</a> com os dados da sua matrícula. Se esqueceu a senha, use a opção de recuperação na tela de entrada.</p>
-            </details>
-        @endforelse
-    </div>
-</section>
+@if($testimonials)
+    <section class="bg-slate-50 py-14 sm:py-20">
+        <div class="page-width">
+            <p class="eyebrow">Depoimentos</p>
+            <h2>O que dizem os alunos</h2>
+            <div @class(['mt-8 grid gap-5', 'md:grid-cols-2' => count($testimonials) > 1, 'lg:grid-cols-3' => count($testimonials) > 2])>
+                @foreach($testimonials as $testimonial)
+                    @include('public.testimonial')
+                @endforeach
+            </div>
+        </div>
+    </section>
+@endif
+
+@if($school->faq !== [])
+    <section id="duvidas" class="page-width grid gap-7 py-12 sm:py-16 lg:grid-cols-[2fr_3fr] lg:gap-16">
+        <div>
+            <p class="eyebrow">Perguntas frequentes</p>
+            <h2>Ficou com dúvidas?</h2>
+            @if($school->supportWhatsapp())
+                <a href="https://wa.me/{{ $school->supportWhatsapp() }}" target="_blank" rel="noopener noreferrer" class="button-primary mt-6">
+                    <x-heroicon-o-chat-bubble-left-right class="size-5" aria-hidden="true" /> Falar pelo WhatsApp
+                </a>
+            @endif
+        </div>
+        <div class="divide-y divide-slate-200 border-y border-slate-200">
+            @foreach($school->faq ?? \App\Services\PageTextDefaults::FAQ as $entry)
+                <details>
+                    <summary>{{ $entry['question'] }}</summary>
+                    <div class="space-y-3 leading-relaxed text-slate-600 [&_a]:underline">{!! \Illuminate\Support\Str::markdown($entry['answer'], ['html_input' => 'strip', 'allow_unsafe_links' => false]) !!}</div>
+                </details>
+            @endforeach
+        </div>
+    </section>
+@endif

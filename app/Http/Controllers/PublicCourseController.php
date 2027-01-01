@@ -18,6 +18,7 @@ use App\Services\CourseTracking;
 use App\Services\CoverVariants;
 use App\Services\LicenseBalance;
 use App\Services\LicensedCourseComposition;
+use App\Services\PageTextDefaults;
 use App\Services\PlanUpsell;
 use App\Services\SchoolStorage;
 use App\Services\VideoUrl;
@@ -296,7 +297,7 @@ class PublicCourseController extends Controller
             }
             if ($course->plan_page_description === null && $course->school->plan_purchase_notice === null
                 && $data['plans']->whereIn('checkout_mode', ['manual', 'pix'])->isNotEmpty()) {
-                $data['planPageIntroduction']['description'] = 'Confira o que cada plano inclui e como fazer sua matrícula.';
+                $data['planPageIntroduction']['description'] = PageTextDefaults::PLAN_DESCRIPTION;
             }
         }
 

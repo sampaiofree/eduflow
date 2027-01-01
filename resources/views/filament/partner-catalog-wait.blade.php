@@ -11,6 +11,6 @@
             <progress class="h-2 w-full max-w-xs rounded-full accent-blue-600" aria-label="Cursos adicionados" max="{{ count($review) }}" value="{{ $completed }}"></progress>
         @endif
         <p class="text-(--admin-muted)">Quando tudo estiver pronto, a configuração de vendas abrirá automaticamente.</p>
-        <p class="rounded-xl bg-(--admin-primary-soft) px-4 py-3 text-sm text-blue-950 dark:bg-blue-400/10 dark:text-blue-100">Enquanto isso, separe o link de checkout ou o Pix Copia e Cola de cada plano que quiser vender.</p>
+        <p class="rounded-xl bg-(--admin-primary-soft) px-4 py-3 text-sm text-blue-950 dark:bg-blue-400/10 dark:text-blue-100">Você poderá usar um link de checkout, Pix Copia e Cola ou matrícula manual pela escola.</p>
     </div>
 </section>

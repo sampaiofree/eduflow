@@ -4,7 +4,7 @@
     $video = app(\App\Services\VideoUrl::class)->embed($course->presentation_video_url);
     $description = $course->presentation_description ?: $course->description;
     $hasLearningSection = filled($course->learning_description) || ! empty($course->presentation_benefits);
-    $testimonials = collect($course->presentation_testimonials)->where('authorized', true);
+    $testimonials = collect($course->presentation_testimonials)->filter(\App\Services\PageTextDefaults::canPublish(...));
     $presentationContents = $contents->filter(fn (\App\Models\Content $content): bool => $content->type === 'video'
         || $content->access_level === 'paid' || in_array($content->material_format, \App\Services\CourseAccess::FREE_MATERIAL_FORMATS, true));
 @endphp

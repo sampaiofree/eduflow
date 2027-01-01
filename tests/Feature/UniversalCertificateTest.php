@@ -228,6 +228,43 @@ test('the course certificate name falls back for whitespace and stays independen
     expect($issued->certificate_title_snapshot)->toBe('Gestão e Administração');
 });
 
+test('the editor guides a new school from the first image to the saved certificate preview', function (): void {
+    fakeSchoolStorage();
+    [$course] = managedCourse();
+    setAdminPanel();
+    $school = $course->school;
+    $editor = Livewire::test(ManageCertificateTemplate::class, ['record' => $school->id])
+        ->assertSet('ready', false)->assertSeeText('Comece pela imagem da frente')
+        ->assertDontSeeText(['Abrir prévia salva', 'Excluir modelo', 'Ajustes avançados'])
+        ->assertFormFieldHidden('reviewed_template')
+        ->fillForm(['template_front_path' => [universalArt()]])
+        ->assertFormFieldVisible('reviewed_template')
+        ->call('save')->assertHasFormErrors(['reviewed_template']);
+    expect($school->fresh()->certificate_template_front_path)->toBeNull();
+
+    $editor->fillForm(['reviewed_template' => true])->call('save')->assertHasNoFormErrors()
+        ->assertSet('ready', false)->assertNotified('Modelo salvo como rascunho')
+        ->assertFormFieldHidden('reviewed_template')->assertSeeText(['Falta posicionar', 'Onde vão aparecer os dados?'])
+        ->assertDontSeeText('Abrir prévia salva')
+        ->fillForm(['layout_map' => universalMap()])->call('save')->assertHasNoFormErrors()
+        ->assertSet('ready', true)->assertDispatched('certificate-saved')
+        ->assertSeeText(['Personalizar modelo', 'Abrir prévia salva', 'Ajustes avançados'])
+        ->assertSee(route('preview.school-certificate.test', [$school, 'front']))
+        ->assertDontSee(route('preview.school-certificate.test', [$school, 'back']));
+    expect($school->fresh()->certificate_layout_map)->toBe(universalMap());
+});
+
+test('a complete two-sided school certificate shows both previews and keeps image confirmation out of text edits', function (): void {
+    [$course] = universalFixture(true);
+    setAdminPanel();
+
+    Livewire::test(ManageCertificateTemplate::class, ['record' => $course->school_id])
+        ->assertSet('ready', true)->assertFormFieldHidden('reviewed_template')
+        ->assertSee(route('preview.school-certificate.test', [$course->school, 'front']))
+        ->assertSee(route('preview.school-certificate.test', [$course->school, 'back']))
+        ->assertSeeTextInOrder(['Modelo pronto para uso', 'Personalizar modelo', 'Abrir prévia salva', 'Ajustes avançados']);
+});
+
 test('school template endpoints and management enforce school permissions and show a working shared editor', function (): void {
     [$course, $plan] = universalFixture();
     $school = $course->school;

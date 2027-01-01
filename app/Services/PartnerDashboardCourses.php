@@ -21,7 +21,8 @@ class PartnerDashboardCourses
                 'courseLicenses as blocked' => fn (Builder $links): Builder => $links->whereHas('schoolLicense', fn (Builder $license): Builder => $license->commerciallyBlocked()),
                 'plans as has_external' => fn (Builder $plans): Builder => $plans->where('checkout_mode', 'external'),
                 'plans as has_pix' => fn (Builder $plans): Builder => $plans->where('checkout_mode', 'pix'),
-                'plans as has_manual' => fn (Builder $plans): Builder => $plans->where('checkout_mode', 'manual')->where('status', 'active'),
+                'plans as has_manual' => fn (Builder $plans): Builder => $plans->where('checkout_mode', 'manual')
+                    ->where(fn (Builder $state): Builder => $state->where('plans.status', 'active')->orWhere('courses.status', 'draft')),
                 'plans as has_payment' => fn (Builder $plans): Builder => $this->configured($plans),
                 'plans as has_checkout' => fn (Builder $plans): Builder => $this->configured($plans)->where('status', 'active'),
                 'plans as active_pix' => fn (Builder $plans): Builder => $plans->where('status', 'active')->where('checkout_mode', 'pix')->where('pix_code', '!=', '')->where('price_cents', '>', 0),

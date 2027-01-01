@@ -20,6 +20,7 @@ test('the school owner chooses a gallery photo and personalizes the storefront w
         'title' => 'Cursos para o seu futuro',
         'description' => 'Aprenda no seu ritmo.',
         'banner' => 'biblioteca',
+        'testimonials' => $school->school_page['testimonials'],
         'show_prices' => true,
         'show_whatsapp' => false,
         'highlights' => [['title' => 'Aulas práticas', 'description' => 'Exercícios em todas as aulas.']],
@@ -59,6 +60,7 @@ test('the editor rejects arbitrary banner paths and preserves the current select
 
 test('the school cannot select a course from another school for its storefront', function (): void {
     [$course] = managedCourse();
+    $original = $course->school->school_page;
     $other = Course::factory()->create(['status' => 'published']);
     setAdminPanel();
 
@@ -66,7 +68,7 @@ test('the school cannot select a course from another school for its storefront',
         ->set('data.school_page.featured_course_ids', [$other->id])
         ->call('save')->assertHasErrors();
 
-    expect($course->school->refresh()->school_page)->toBeNull();
+    expect($course->school->refresh()->school_page)->toBe($original);
 });
 
 test('the editor drops an unavailable featured course without losing other settings', function (): void {
@@ -88,8 +90,9 @@ test('the editor drops an unavailable featured course without losing other setti
 test('the school page only accepts supported options and published courses', function (array $settings): void {
     $school = School::factory()->create();
 
+    $original = $school->school_page;
     expect(fn () => $school->update(['school_page' => $settings]))->toThrow(ValidationException::class);
-    expect($school->refresh()->school_page)->toBeNull();
+    expect($school->refresh()->school_page)->toBe($original);
 })->with([
     'private file path' => [['banner_path' => '/private.png']],
     'external URL' => [['banner' => 'https://other.test/image.webp']],

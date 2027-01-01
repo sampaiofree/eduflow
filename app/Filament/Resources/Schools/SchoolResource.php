@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Schools;
 
+use App\Filament\Concerns\FillsPageTexts;
 use App\Filament\Resources\Schools\Pages\CreateSchool;
 use App\Filament\Resources\Schools\Pages\EditEnrollmentWebhook;
 use App\Filament\Resources\Schools\Pages\EditSchool;
@@ -12,6 +13,7 @@ use App\Filament\Resources\Schools\Pages\ManageIntegrations;
 use App\Filament\Resources\Schools\Pages\ManageStorage;
 use App\Models\School;
 use App\Services\CourseFiles;
+use App\Services\PageTextDefaults;
 use App\Services\PartnerPlatform;
 use App\Services\PartnerRegistration;
 use App\Services\SchoolBanners;
@@ -48,6 +50,8 @@ use function Filament\Support\original_request;
 
 class SchoolResource extends Resource
 {
+    use FillsPageTexts;
+
     public const string SCHOOL_NAVIGATION_GROUP = 'Minha escola';
 
     public const string CATALOG_NAVIGATION_GROUP = 'Catálogo EduFlow';
@@ -254,7 +258,7 @@ class SchoolResource extends Resource
     {
         return Section::make('Página da escola')
             ->id('pagina-da-escola')->extraAttributes(['class' => 'scroll-mt-24'])
-            ->description('A página já vem pronta. Personalize só o que quiser e salve as alterações para publicar.')
+            ->description('Preencha o título, a apresentação e os diferenciais com sugestões ou escreva seus próprios textos. Revise e salve para publicar.')
             ->headerActions([
                 Action::make('viewSchoolPage')->label('Abrir página')->icon(Heroicon::OutlinedArrowTopRightOnSquare)
                     ->url(fn (School $record): string => route('public.school', $record->slug))->openUrlInNewTab()
@@ -262,7 +266,11 @@ class SchoolResource extends Resource
             ])
             ->schema([
                 TextInput::make('school_page.title')->label('Título de abertura')->trim()->maxLength(100)
-                    ->placeholder('Aprenda uma nova profissão no seu ritmo')->columnSpanFull(),
+                    ->afterLabel(self::fillTextsAction('fillSchoolPage', 'Preencher apresentação', [
+                        'school_page.title' => PageTextDefaults::SCHOOL['title'],
+                        'school_page.description' => PageTextDefaults::SCHOOL['description'],
+                    ], 'school_page.highlights', PageTextDefaults::HIGHLIGHTS, 'title', 3))
+                    ->placeholder(PageTextDefaults::SCHOOL['title'])->columnSpanFull(),
                 Textarea::make('school_page.description')->label('Apresentação da escola')->trim()->maxLength(400)->rows(3)
                     ->placeholder('Conte em poucas palavras quem pode estudar aqui e o que vai aprender.')->columnSpanFull(),
                 ViewField::make('school_page.banner')->label('Foto de abertura')->view('filament.resources.schools.banner-gallery')
@@ -285,7 +293,10 @@ class SchoolResource extends Resource
                         TextInput::make('title')->label('Diferencial')->placeholder('Aulas práticas')->trim()->required()->maxLength(60),
                         Textarea::make('description')->label('Descrição')->trim()->required()->maxLength(200)->rows(2),
                     ])->reorderableWithButtons()->defaultItems(0)->maxItems(3)->columnSpanFull(),
+                self::testimonialsField('school_page.testimonials', 'A página da escola mostra até 3 relatos autorizados e completa os espaços livres com depoimentos dos cursos.'),
                 Repeater::make('faq')->label('Perguntas frequentes')->addActionLabel('Adicionar pergunta')
+                    ->afterLabel(self::fillTextsAction('fillFaq', 'Preencher perguntas', list: 'faq', suggestions: PageTextDefaults::FAQ, key: 'question', limit: 100))
+                    ->collapsible()->collapsed()->itemLabel(fn (array $state): string => filled($state['question'] ?? null) ? $state['question'] : 'Nova pergunta')
                     ->helperText('As respostas também aparecem na apresentação dos cursos.')
                     ->schema([
                         TextInput::make('question')->label('Pergunta')->required()->maxLength(255),

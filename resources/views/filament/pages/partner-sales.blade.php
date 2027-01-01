@@ -7,12 +7,12 @@
         <p class="text-(--admin-muted)">Comece por um curso. Você pode publicar os demais depois, no painel da escola.</p>
         @foreach($courses as $item)
             @php($plans = $item->plans->whereIn('checkout_mode', \App\Services\PartnerSales::CHECKOUT_MODES))
-            @php($configured = $plans->filter(fn ($plan) => filled($plan->checkout_mode === 'pix' ? $plan->pix_code : $plan->checkout_url))->count())
+            @php($configured = $plans->filter(fn ($plan) => \App\Services\PartnerSales::isConfigured($plan->checkout_mode, $plan->checkout_url, $plan->pix_code))->count())
             <div class="panel flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h3 class="text-base font-semibold">{{ $item->title }}</h3>
                     <span class="badge">{{ match($item->status) { 'published' => 'Publicado', 'archived' => 'Arquivado', default => 'Rascunho' } }}</span>
-                    <p class="text-(--admin-muted)">{{ $plans->isNotEmpty() ? $configured.' de '.$plans->count().' planos com pagamento configurado' : ($item->plans->isEmpty() ? 'Sem planos' : 'Matrícula manual') }}</p>
+                    <p class="text-(--admin-muted)">{{ $plans->isNotEmpty() ? 'Planos configurados · '.$configured.' de '.$plans->count() : 'Sem planos' }}</p>
                 </div>
                 @if($item->plans->isEmpty())
                     <a class="secondary max-sm:w-full" href="{{ \App\Filament\Resources\Courses\CourseResource::plansUrl($item) }}">Criar primeiro plano <x-heroicon-m-arrow-right class="size-4" /></a>
@@ -32,40 +32,42 @@
                 </div>
                 @if($course->plans->isEmpty())
                     <p class="text-(--admin-muted)">Este curso ainda não tem planos. Para vender, crie um plano e vincule as aulas ou apostilas pagas. Se o curso tiver uma amostra gratuita, você pode publicá-la sem um plano.</p>
-                @elseif($plans->isEmpty())
-                    <p class="text-(--admin-muted)">Os planos deste curso usam matrícula manual. Para vender pela página do curso, edite um plano e escolha checkout externo ou Pix.</p>
                 @else
-                    <p class="text-(--admin-muted)">Confira o preço de cada plano e cole o link de checkout ou o código Pix. Planos sem link ou código ficam fora da venda.</p>
+                    <p class="text-(--admin-muted)">Confira o preço e escolha como o aluno vai se matricular em cada plano.</p>
                     @if($course->status === 'published')
-                        <p class="attention">Ao salvar, as alterações dos planos ativos aparecem na página do curso. Limpar o link ou o código retira o plano de venda.</p>
+                        <p class="attention">Ao salvar, as alterações dos planos ativos aparecem na página do curso. Para tirar um plano de venda, escolha Link externo e deixe o link em branco.</p>
                     @endif
                     <details class="group">
-                        <summary><x-heroicon-o-question-mark-circle class="size-5" />Qual forma de pagamento escolher?<x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" /></summary>
+                        <summary><x-heroicon-o-question-mark-circle class="size-5" />Como funciona cada opção?<x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" /></summary>
                         <div class="notice space-y-2">
                             <p><strong>Link do checkout</strong> · Copie o endereço da página de pagamento da sua plataforma. Use “Testar” para abrir a página e conferir o valor.</p>
                             <p><strong>Pix Copia e Cola</strong> · O aluno paga pelo banco e envia o comprovante pelo WhatsApp. Você confere o recebimento na conta da escola e faz a matrícula pelo painel.</p>
+                            @if($course->course_licenses_count)
+                                <p><strong>Matrícula manual</strong> · Combine o pagamento diretamente com o aluno e faça a matrícula pelo painel. Você não precisa de link nem de código Pix.</p>
+                            @endif
                         </div>
                     </details>
                 @endif
             </header>
 
             @foreach($plans as $plan)
-                @php($isPix = ($rows[$plan->id]['checkout_mode'] ?? null) === 'pix')
+                @php($selectedMode = $rows[$plan->id]['checkout_mode'] ?? null)
                 <section wire:key="sales-plan-{{ $plan->id }}" class="overflow-hidden rounded-xl border border-(--admin-border)">
                     <div class="grid items-start gap-4 p-4 sm:grid-cols-[9.5rem_minmax(0,1fr)] sm:p-5">
                         <div class="flex flex-wrap items-baseline justify-between gap-2 sm:col-span-2">
                             <h3 id="plan-name-{{ $plan->id }}" class="text-base font-semibold">{{ $plan->name }}</h3>
-                            @unless($canManageIntegrations)
-                                <span class="text-sm text-(--admin-muted)">
-                                    {{ $plan->certificate_hours ? 'Certificado de '.$plan->certificate_hours.' h' : 'Sem certificado' }}
-                                </span>
-                            @endunless
+                            @php($hours = $rows[$plan->id]['certificate_hours'] ?? null)
+                            <span class="inline-flex items-center gap-1.5 text-sm text-(--admin-muted)">
+                                <x-heroicon-o-academic-cap class="size-5" aria-hidden="true"/>
+                                {{ filled($hours) ? 'Certificado de '.$hours.' h' : 'Sem certificado' }}
+                            </span>
                         </div>
                         <fieldset class="min-w-0 sm:col-span-2">
-                            <legend class="sr-only">Forma de pagamento de {{ $plan->name }}</legend>
+                            <legend class="sr-only">Forma de matrícula de {{ $plan->name }}</legend>
                             <div class="flex flex-wrap gap-2">
-                                @foreach(['external' => 'Link externo', 'pix' => 'Pix Copia e Cola'] as $mode => $label)
-                                    <label class="flex! min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-(--admin-border) px-3 has-checked:border-(--admin-primary) has-checked:bg-(--admin-primary-soft)">
+                                @foreach(['external' => 'Link externo', 'pix' => 'Pix Copia e Cola', 'manual' => 'Matrícula manual'] as $mode => $label)
+                                    @continue($mode === 'manual' && !$course->course_licenses_count)
+                                    <label class="flex! min-h-11 max-sm:w-full cursor-pointer items-center gap-2 rounded-lg border border-(--admin-border) px-3 has-checked:border-(--admin-primary) has-checked:bg-(--admin-primary-soft)">
                                         <input type="radio" name="payment-mode-{{ $plan->id }}" wire:model.live="rows.{{ $plan->id }}.checkout_mode" value="{{ $mode }}" class="size-4 accent-blue-700">
                                         {{ $label }}
                                     </label>
@@ -79,7 +81,20 @@
                                 @error("rows.$plan->id.price") aria-invalid="true" aria-describedby="price-error-{{ $plan->id }}" @enderror>
                             @error("rows.$plan->id.price")<small role="alert" id="price-error-{{ $plan->id }}" class="text-red-700 dark:text-red-300">{{ $message }}</small>@enderror
                         </div>
-                        @if($isPix)
+                        @if($selectedMode === 'manual')
+                            <div wire:key="manual-{{ $plan->id }}" class="notice space-y-2">
+                                @if($school->supportWhatsapp())
+                                    <p>O aluno pode falar com a escola pelo WhatsApp <strong>+{{ $school->supportWhatsapp() }}</strong> para combinar o pagamento.</p>
+                                @else
+                                    <p>Cadastre o WhatsApp de suporte para que o aluno possa falar com a escola pela página do curso.</p>
+                                    <button type="button" wire:click="mountAction('supportWhatsapp')" class="secondary">Cadastrar WhatsApp</button>
+                                @endif
+                                <p>Após confirmar o pagamento, use <strong>Matricular aluno</strong> no painel.</p>
+                                @if($plan->checkout_url || $plan->pix_code)
+                                    <p>Ao salvar, o {{ $plan->checkout_url ? 'link de checkout' : 'código Pix' }} deste plano será removido.</p>
+                                @endif
+                            </div>
+                        @elseif($selectedMode === 'pix')
                             <div wire:key="pix-{{ $plan->id }}" class="min-w-0 space-y-3">
                                 <div class="space-y-1.5">
                                     <label for="pix-code-{{ $plan->id }}">Código Pix Copia e Cola<span class="sr-only"> de {{ $plan->name }}</span></label>
@@ -128,14 +143,17 @@
                             </div>
                         @endif
                         @if($canManageIntegrations)
-                            <label class="sm:col-span-2">Horas do certificado
-                                <input type="number" min="1" max="100000" step="1" placeholder="Sem certificado" wire:model.blur="rows.{{ $plan->id }}.certificate_hours">
-                                <small>Deixe em branco para não oferecer certificado. Vale para novas matrículas.</small>
-                                @error("rows.$plan->id.certificate_hours")<small>{{ $message }}</small>@enderror
-                            </label>
+                            <details class="group sm:col-span-2" @if($errors->has("rows.$plan->id.certificate_hours")) open @endif>
+                                <summary>Alterar certificado <x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" aria-hidden="true"/></summary>
+                                <label class="grid max-w-md gap-1.5">Horas do certificado
+                                    <input type="number" min="1" max="100000" step="1" placeholder="Sem certificado" wire:model.blur="rows.{{ $plan->id }}.certificate_hours">
+                                    <small>Deixe em branco para não oferecer certificado. A mudança vale para novas matrículas.</small>
+                                    @error("rows.$plan->id.certificate_hours")<small role="alert">{{ $message }}</small>@enderror
+                                </label>
+                            </details>
                         @endif
                     </div>
-                    @if($canManageIntegrations && !$isPix && $plan->checkout_mode === 'external')
+                    @if($canManageIntegrations && $selectedMode === 'external' && $plan->checkout_mode === 'external')
                         <div class="flex flex-wrap items-center justify-between gap-x-4 border-t border-(--admin-border) bg-(--admin-row-hover) px-4 py-2 sm:px-5">
                             <p class="max-w-2xl text-(--admin-muted)">{{ $automatic[$plan->id] && $plan->status==='active' && $course->status==='published'?'Matrícula automática configurada.':($connections->isEmpty()?'Matrícula automática não configurada. Após receber o pagamento, matricule o aluno manualmente.':($plan->paymentOfferMappings->isEmpty()?'Falta vincular uma oferta.':'Publicação ou ativação pendente.')) }}</p>
                             <a class="shrink-0" href="{{ \App\Filament\Pages\PartnerPayments::getUrl(['plan'=>$plan->id]) }}">{{ $connections->isEmpty()?'Conectar plataforma':($plan->paymentOfferMappings->isEmpty()?'Vincular oferta':'Gerenciar integração') }} <x-heroicon-m-arrow-right class="size-4" /></a>
@@ -143,6 +161,9 @@
                     @endif
                 </section>
             @endforeach
+            @if(!$canManageIntegrations && $plans->isNotEmpty())
+                <p class="text-sm text-(--admin-muted)">Para incluir ou retirar o certificado ou mudar a carga horária, abra <strong>Editar planos</strong> e escolha o plano.</p>
+            @endif
             <a @class(['max-sm:w-full', 'primary' => $course->plans->isEmpty(), 'secondary' => $course->plans->isNotEmpty()]) x-tooltip="{ content: 'Ajustar preços, certificados e conteúdos de cada plano', theme: $store.theme }" href="{{ \App\Filament\Resources\Courses\CourseResource::plansUrl($course) }}"><x-heroicon-o-pencil-square class="size-5" />{{ $course->plans->isEmpty()?'Criar primeiro plano':'Editar planos' }}</a>
             @if($versions->isNotEmpty())
                 <details class="group"><summary>Versões anteriores <x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" /></summary>
@@ -158,8 +179,10 @@
             @if($reviewed)
                 <h2>Confira antes de publicar</h2>
                 @foreach($course->plans as $plan)
-                    @if($plan->checkout_url || $plan->pix_code || $plan->status === 'active')
-                        <p>{{ $plan->name }} · {{ $plan->formattedPrice() }} · {{ match ($plan->checkout_mode) { 'pix' => 'Pix com matrícula manual', 'manual' => 'Matrícula manual', default => 'Link de checkout' } }} · {{ $plan->checkout_mode === 'pix' ? 'Comprovante pelo WhatsApp' : (app(\App\Services\PartnerPlatform::class)->usesSupport($school) ? 'Acesso pelo WhatsApp de suporte' : $plan->delivery_info) }}</p>
+                    @if($plan->checkout_mode === 'manual')
+                        <p>{{ $plan->name }} · {{ $plan->formattedPrice() }} · Matrícula manual pela escola</p>
+                    @elseif($plan->checkout_url || $plan->pix_code || $plan->status === 'active')
+                        <p>{{ $plan->name }} · {{ $plan->formattedPrice() }} · {{ $plan->checkout_mode === 'pix' ? 'Pix com matrícula manual' : 'Link de checkout' }} · {{ $plan->checkout_mode === 'pix' ? 'Comprovante pelo WhatsApp' : (app(\App\Services\PartnerPlatform::class)->usesSupport($school) ? 'Acesso pelo WhatsApp de suporte' : $plan->delivery_info) }}</p>
                     @else
                         <p class="text-(--admin-muted)">{{ $plan->name }} · Fora da venda</p>
                     @endif
@@ -181,7 +204,7 @@
                 @if($hasSample)
                     <details class="group sm:mr-auto">
                         <summary>Quer publicar só a amostra? <x-heroicon-m-chevron-down class="size-4 group-open:rotate-180" /></summary>
-                        <p>Deixe os links e códigos em branco e revise a publicação.</p>
+                        <p>Escolha Link externo em cada plano, deixe os links em branco e revise a publicação.</p>
                         <button wire:click="save" wire:loading.attr="disabled">Revisar antes de publicar</button>
                     </details>
                 @endif

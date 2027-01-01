@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Courses;
 
+use App\Filament\Concerns\FillsPageTexts;
 use App\Filament\Resources\Courses\Pages\CreateCourse;
 use App\Filament\Resources\Courses\Pages\EditCourse;
 use App\Filament\Resources\Courses\Pages\EditMaterial;
@@ -17,6 +18,7 @@ use App\Services\CourseCover;
 use App\Services\CourseFiles;
 use App\Services\LicenseBalance;
 use App\Services\LicensingSettings;
+use App\Services\PageTextDefaults;
 use App\Services\PartnerCatalog;
 use App\Services\SchoolCapabilities;
 use App\Services\SchoolContext;
@@ -26,7 +28,6 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\FileUpload;
-use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -39,6 +40,7 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Image;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
@@ -53,6 +55,8 @@ use function Filament\Support\original_request;
 
 class CourseResource extends Resource
 {
+    use FillsPageTexts;
+
     private const RELATION_ICONS = [
         PdfsRelationManager::class => Heroicon::OutlinedBookOpen,
         VideosRelationManager::class => Heroicon::OutlinedPlayCircle,
@@ -84,9 +88,13 @@ class CourseResource extends Resource
         return $schema->components([
             Section::make('Dados básicos')->schema([
                 TextInput::make('title')->label('Nome do curso')->required()->maxLength(255)->live(onBlur: true)->afterStateUpdated(fn ($state, $set, $operation) => $operation === 'create' ? $set('slug', Str::slug($state)) : null),
-                TextInput::make('certificate_title')->label('Nome padrão para certificados')->maxLength(255)->helperText('Em branco, utiliza o nome comercial do curso.'),
+                TextInput::make('certificate_title')->label('Nome no certificado (opcional)')->maxLength(255)
+                    ->placeholder(fn (Get $get): string => $get('title') ?: 'Mesmo nome do curso')
+                    ->helperText('Preencha apenas se quiser um nome diferente no certificado.'),
                 TextInput::make('slug')->label('Endereço do curso')->helperText('Use letras minúsculas, números e hífens. O endereço é sugerido a partir do nome.')->required()->maxLength(150)->rules(fn (?Course $record): array => ['regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/', Rule::unique('courses', 'slug')->where('school_id', app(SchoolContext::class)->current()?->id)->ignore($record?->id)]),
-                Textarea::make('description')->label('Descrição curta')->maxLength(3000)->columnSpanFull(),
+                Textarea::make('description')->label('Descrição curta')->maxLength(3000)->columnSpanFull()
+                    ->default(PageTextDefaults::SHORT_DESCRIPTION)
+                    ->afterLabel(self::fillTextsAction('fillShortDescription', 'Preencher descrição', ['description' => PageTextDefaults::SHORT_DESCRIPTION])),
             ])->columns(2)->columnSpanFull(),
             Section::make('Textos de venda')
                 ->description(fn (CreateCourse|EditCourse $livewire): string => match (true) {
@@ -171,21 +179,17 @@ class CourseResource extends Resource
                     ->disabled(fn (?Course $record): bool => $record && ! app(SchoolStorage::class)->brand($record->school_id))
                     ->visible(fn (string $operation): bool => $operation === 'edit' && config('eduflow.course_cover_upload')),
 
-                Textarea::make('presentation_description')->label('Descrição comercial')->maxLength(3000)->columnSpanFull(),
+                Textarea::make('presentation_description')->label('Descrição comercial')->maxLength(3000)->columnSpanFull()
+                    ->afterLabel(self::fillTextsAction('fillPresentation', 'Preencher apresentação',
+                        PageTextDefaults::PRESENTATION + ['learning_title' => Course::RECOMMENDED_SALES_TEXTS['learning_title']],
+                        'presentation_benefits', array_map(fn (string $benefit): array => ['benefit' => $benefit], PageTextDefaults::BENEFITS), 'benefit'))
+                    ->helperText('Preenche os textos em branco e sugere benefícios. Ajuste os exemplos ao conteúdo do curso.'),
                 TextInput::make('presentation_video_url')->label('Vídeo de apresentação')->url()->maxLength(2048),
                 TextInput::make('learning_title')->label('Título da seção de benefícios')->placeholder(Course::RECOMMENDED_SALES_TEXTS['learning_title'])->maxLength(255),
                 Textarea::make('learning_description')->label('Descrição da seção de benefícios')->maxLength(3000)->columnSpanFull(),
                 Repeater::make('presentation_benefits')->label('Benefícios profissionais')->simple(TextInput::make('benefit')->required()->maxLength(500))
                     ->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull(),
-                Repeater::make('presentation_testimonials')->label('Depoimentos')->collapsible()->collapsed()
-                    ->helperText('Os depoimentos autorizados aparecem na página do curso e podem aparecer na página da escola.')
-                    ->itemLabel(fn (array $state): string => filled($state['name'] ?? null) ? $state['name'] : 'Novo depoimento')
-                    ->schema([
-                        TextInput::make('name')->label('Nome de exibição')->required()->maxLength(120)->live(onBlur: true),
-                        Textarea::make('text')->label('Depoimento')->required()->maxLength(1000),
-                        Hidden::make('original_index')->rules(['nullable', 'integer', 'min:0', 'max:19']),
-                        Toggle::make('authorized')->label('Publicação autorizada')->default(false),
-                    ])->reorderableWithButtons()->defaultItems(0)->maxItems(20)->columnSpanFull(),
+                self::testimonialsField('presentation_testimonials', 'Os depoimentos autorizados aparecem na página do curso e podem aparecer na página da escola.'),
             ])->columns(2)->columnSpanFull()->visibleOn('edit'),
             Section::make('Barra comercial')->description('O preço acompanha o plano selecionado. A captação tem prioridade antes do cadastro. O botão leva à página pública de planos.')->schema([
                 Toggle::make('commercial_bar_enabled')->label('Exibir barra comercial')->default(true)->live()->columnSpanFull(),

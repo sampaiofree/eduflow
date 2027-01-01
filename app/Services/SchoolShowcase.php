@@ -25,7 +25,7 @@ class SchoolShowcase
      * @return array{
      *     courses: LengthAwarePaginator<int, Course>,
      *     certificatePreview: ?array{course_title: string, hours: int, image_url: string, url: string},
-     *     testimonials: list<array{name: string, text: string, course_title: string}>
+     *     testimonials: list<array{name: string, text: string, course_title?: string}>
      * }
      */
     public function catalog(School $school, string $search, array $attribution = []): array
@@ -46,7 +46,10 @@ class SchoolShowcase
         $courses = $query->orderBy('title')->orderBy('id')->paginate(12)->appends($search === '' ? [] : ['q' => $search]);
         $page = $courses->getCollection();
         $certificatePreview = null;
-        $testimonials = [];
+        $testimonials = collect($school->school_page['testimonials'] ?? [])
+            ->filter(PageTextDefaults::canPublish(...))->take(3)
+            ->map(fn (array $review): array => ['name' => $review['name'], 'text' => $review['text']])
+            ->values()->all();
         if ($page->isEmpty()) {
             return compact('courses', 'certificatePreview', 'testimonials');
         }
@@ -96,7 +99,7 @@ class SchoolShowcase
                 if (count($testimonials) === 3) {
                     break;
                 }
-                if (! in_array($review['authorized'] ?? false, [true, 1, '1'], true)) {
+                if (! PageTextDefaults::canPublish($review)) {
                     continue;
                 }
                 $testimonials[] = [

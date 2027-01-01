@@ -400,6 +400,7 @@ test('school FAQ import adds questions to the editor and saves only on confirmat
     [$course] = managedCourse();
     setAdminPanel();
     $school = $course->school;
+    $school->update(['faq' => null]);
     $editor = Livewire::test(EditSchool::class, ['record' => $school->id])
         ->callAction('importFaq', ['markdown' => "## Inscrição?\nGratuita.\n\n## Prazo?\nHoje."])
         ->assertHasNoActionErrors();

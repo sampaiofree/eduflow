@@ -278,6 +278,11 @@ class LicenseImport
                 if ($manifest['template'] ?? false) {
                     app(CommercialTemplate::class)->apply($license->offer, $target, $copied, $paths);
                 }
+                if ($manifest['new']) {
+                    foreach (PageTextDefaults::course($target->description, $target->presentation_description) as $attribute => $value) {
+                        $target->{$attribute} ??= $value;
+                    }
+                }
                 if ($target->status === 'published') {
                     app(LicensedCourseComposition::class)->assertPublishable($target);
                 }

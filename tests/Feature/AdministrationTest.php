@@ -138,6 +138,18 @@ test('the course sidebar replaces school navigation and links to the current cou
     expect($document->querySelector('main .fi-tabs'))->toBeNull();
 });
 
+test('the course publication modal renders separate confirmation and loading messages', function (): void {
+    [$course] = managedCourse();
+    setAdminPanel();
+
+    Livewire::test(EditCourse::class, ['record' => $course->id])
+        ->mountAction('publish')
+        ->assertMountedActionModalSeeHtml([
+            '<span wire:loading.remove wire:target="callMountedAction">',
+            '<span wire:loading wire:target="callMountedAction">',
+        ]);
+});
+
 test('renaming a course refreshes its sidebar title', function (): void {
     [$course] = managedCourse();
     setAdminPanel();

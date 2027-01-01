@@ -72,7 +72,12 @@ class PartnerSalesPage extends PartnerPage
         $this->resetValidation();
         $this->revision = app(PartnerSales::class)->save($this->course(), $this->rows, $this->revision, $this->duplicates);
         foreach ($this->rows as $id => $row) {
-            $this->rows[$id][$row['checkout_mode'] === 'pix' ? 'url' : 'pix_code'] = null;
+            if ($row['checkout_mode'] !== 'external') {
+                $this->rows[$id]['url'] = null;
+            }
+            if ($row['checkout_mode'] !== 'pix') {
+                $this->rows[$id]['pix_code'] = null;
+            }
         }
         Notification::make()->title('Configuração salva')->success()->send();
         $this->reviewed = true;
@@ -98,9 +103,9 @@ class PartnerSalesPage extends PartnerPage
         $course = $this->course();
         if (! $this->reviewed && $this->canPublishDirectly($course, auth()->user()->can('manageIntegrations', $this->school()))) {
             $configured = collect($this->rows)->contains(fn (mixed $row): bool => is_array($row)
-                && filled(($row['checkout_mode'] ?? null) === 'pix' ? ($row['pix_code'] ?? null) : ($row['url'] ?? null)));
+                && PartnerSales::isConfigured($row['checkout_mode'] ?? null, $row['url'] ?? null, $row['pix_code'] ?? null));
             if (! $configured) {
-                throw ValidationException::withMessages(['rows' => 'Cole um link de checkout ou um código Pix em pelo menos um plano. Para continuar depois, salve o rascunho.']);
+                throw ValidationException::withMessages(['rows' => 'Configure pelo menos um plano para publicar. Para continuar depois, salve o rascunho.']);
             }
         } else {
             $this->validate(['reviewed' => 'accepted'], ['reviewed.accepted' => 'Confira os preços e as formas de pagamento antes de publicar.']);

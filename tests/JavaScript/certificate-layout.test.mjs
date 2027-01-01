@@ -11,7 +11,7 @@ function editor() {
         .replace('@js($fields)', '{ student_name: "Nome", qr_code: "QR", curriculum: "Grade" }')
         .replace('@js(array_key_first($templates))', '"front"')
         .replace('@js(\\App\\Services\\CertificateRenderer::EXAMPLE)', '{}')
-        .replace("@js(['student_name', 'qr_code', 'hours'])", '["student_name", "qr_code"]')
+        .replace("@js(['student_name', 'qr_code', 'hours'])", '["student_name", "qr_code", "hours"]')
         .replaceAll('&amp;', '&');
     const state = vm.runInNewContext(`(${expression})`);
     state.$refs = { stage: { getBoundingClientRect: () => ({ width: 500, height: 350 }) } };
@@ -74,4 +74,38 @@ test('overlap warnings follow the current side and QR cannot be added to the bac
     state.selected = 'qr_code';
     state.position();
     assert.equal(state.box, undefined);
+});
+
+test('required fields recognize all saved title variants and protect the only title', () => {
+    for (const title of ['course_title', 'course_certificate_title', 'certificate_title']) {
+        const state = editor();
+        assert.deepEqual([...state.missing], ['student_name', 'qr_code', 'hours', 'course_certificate_title']);
+        for (const key of ['student_name', 'qr_code', 'hours', title]) {
+            state.chooseField(key);
+            state.position();
+        }
+        assert.equal(state.missing.length, 0);
+        state.remove();
+        assert.ok(state.layout[title]);
+        state.chooseField(title === 'course_title' ? 'course_certificate_title' : 'course_title');
+        state.position();
+        assert.equal(state.removable, true);
+        state.remove();
+        assert.equal(state.box, undefined);
+        assert.equal(state.missing.length, 0);
+    }
+});
+
+test('selecting a saved field opens its side and a background click keeps its position', () => {
+    const state = editor();
+    state.chooseField('curriculum');
+    assert.equal(state.side, 'back');
+    state.position(0.15, 0.22);
+    state.chooseSide('front');
+    assert.equal(state.selected, 'qr_code');
+    state.chooseField('curriculum');
+    assert.equal(state.side, 'back');
+    state.mark({ currentTarget: state.$refs.stage, clientX: 200, clientY: 100 });
+    assert.equal(state.box.x, 0.15);
+    assert.equal(state.box.y, 0.22);
 });

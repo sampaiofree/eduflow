@@ -31,6 +31,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\HtmlString;
 use Livewire\Attributes\Locked;
 
 class EditCourse extends EditRecord
@@ -180,7 +181,7 @@ class EditCourse extends EditRecord
                 ->modalSubmitAction(false)->modalCancelActionLabel('Fechar'),
             Action::make('public')->label('Abrir página')->color('gray')->outlined()->url(fn (): string => route('public.course', ['school' => $this->record->school->slug, 'course' => $this->record->slug, 'tab' => 'estudar']))->openUrlInNewTab()->visible($publicPageAvailable),
             Action::make('publish')->label('Publicar para alunos')->color('primary')->requiresConfirmation()
-                ->modalDescription(view('filament.resources.courses.publish-confirmation'))
+                ->modalDescription(fn (): HtmlString => new HtmlString(view('filament.resources.courses.publish-confirmation')->render()))
                 ->modalSubmitActionLabel('Publicar curso')
                 ->visible(fn (): bool => $mode !== 'platform' && $this->record->status !== 'published')->action(function (): void {
                     app(CoursePublishing::class)->publish($this->record);

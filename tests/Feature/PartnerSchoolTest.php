@@ -48,6 +48,7 @@ use App\Services\LicenseActivation;
 use App\Services\LicenseBalance;
 use App\Services\LicenseImport;
 use App\Services\LicensingOfferWriter;
+use App\Services\PageTextDefaults;
 use App\Services\PartnerCatalog;
 use App\Services\PartnerPlatform;
 use App\Services\PartnerRevisions;
@@ -135,6 +136,7 @@ test('a school with a course imports the complete official template without spen
     Livewire::test(CreateCourse::class)->fillForm(['title' => 'Gestão de projetos', 'slug' => 'gestao-de-projetos'])
         ->call('create')->assertHasNoFormErrors();
     $course = $official->courses()->sole();
+    $course->update(['description' => 'Planeje e acompanhe projetos.', 'presentation_description' => null, 'presentation_benefits' => null]);
     $plan = Plan::factory()->for($course)->active()->create();
     Livewire::test(VideosRelationManager::class, ['ownerRecord' => $course, 'pageClass' => EditCourse::class])
         ->callTableAction(CreateAction::class, data: [
@@ -165,6 +167,8 @@ test('a school with a course imports the complete official template without spen
     $this->post(route('partner.verify'), ['code' => $codes->email[0]])->assertRedirectToRoute('partner.check');
     $this->post(route('partner.verify'), ['code' => $codes->whatsapp[0]])->assertRedirect(PartnerCatalogPage::getUrl());
     $partner = auth()->user()->schools()->sole();
+    expect($partner->faq)->toBe(PageTextDefaults::FAQ)
+        ->and($partner->school_page['testimonials'])->toBe(PageTextDefaults::TESTIMONIALS);
     $existing = Course::factory()->for($partner)->create();
     expect(app(SchoolWallet::class)->balance($partner->id))->toBe(0);
     $credits = Livewire::test(PartnerCredits::class)->assertSeeText('Confirmar WhatsApp de suporte')
@@ -182,7 +186,11 @@ test('a school with a course imports the complete official template without spen
         ->assertSeeText('Adicionar à escola')->call('add')->assertHasNoErrors();
 
     $draft = $partner->courses()->whereKeyNot($existing)->sole();
-    expect($draft->status)->toBe('draft');
+    expect($draft->status)->toBe('draft')
+        ->and($draft->description)->toBe('Planeje e acompanhe projetos.')
+        ->and($draft->presentation_description)->toBeNull()
+        ->and($draft->presentation_benefits)->toBe(PageTextDefaults::BENEFITS)
+        ->and($draft->presentation_testimonials)->toBe(PageTextDefaults::TESTIMONIALS);
     expect($draft->contents()->sole()->title)->toBe('Planejamento');
     $copy = $draft->plans()->sole();
     expect($copy->name)->toBe($plan->name)
@@ -509,6 +517,64 @@ test('the platform grants and revokes all integration settings per licensed scho
     $sales->call('$refresh')->assertDontSee(PartnerPayments::getUrl())->assertDontSeeText('Falta vincular uma oferta');
     expect($school->enrollmentWebhooks()->count())->toBe(1);
 });
+
+test('a partner can publish an imported plan with manual enrollment and no online checkout', function (bool $review): void {
+    fakeSchoolStorage(false);
+    [$official] = partnerOfficial();
+    SchoolStorageSetting::factory()->for($official)->create();
+    configureSchoolCertificate($official);
+    $source = Course::factory()->for($official)->create();
+    partnerCatalogPlan($source);
+    $offer = app(LicensingOfferWriter::class)->save($source, ['headline' => $source->title, 'selection_mode' => 'all']);
+    app(PartnerCatalog::class)->publish($offer, 'available', true);
+    $partner = School::factory()->create(['whatsapp' => '5511999991234', 'whatsapp_verified_at' => now()]);
+    $wallet = app(SchoolWallet::class);
+    $wallet->enroll($partner);
+    $wallet->adjust($partner->id, 1, null, (string) Str::uuid(), 'Teste de matrícula manual');
+    $owner = User::factory()->hasAttached($partner)->create(['whatsapp' => '5511999995678', 'whatsapp_verified_at' => now()]);
+    $this->actingAs($owner)->withSession(['school_context_id' => $partner->id]);
+
+    $catalog = Livewire::test(PartnerCatalogPage::class)->set('selection', [$offer->id])->call('add')->assertHasNoErrors();
+    $course = $partner->courses()->sole();
+    $catalog->call('progress')->assertRedirect(PartnerSalesPage::getUrl(['course' => $course->id]));
+    $plan = $course->plans()->sole();
+    $open = fn () => Livewire::withQueryParams(['course' => $course->id])->test(PartnerSalesPage::class);
+    $page = $open()->assertSeeText(['Link externo', 'Pix Copia e Cola', 'Matrícula manual'])
+        ->set("rows.$plan->id.price", '69,90')
+        ->set("rows.$plan->id.url", 'https://checkout.example.test/anterior')
+        ->set("rows.$plan->id.pix_code", 'código anterior')
+        ->set("rows.$plan->id.checkout_mode", 'manual')
+        ->assertDontSeeHtml('id="payment-url-'.$plan->id.'"')->assertDontSeeHtml('id="pix-code-'.$plan->id.'"')
+        ->assertSeeText(['Matricular aluno', '+5511999991234']);
+
+    if ($review) {
+        $page->call('save')->assertHasNoErrors()->assertSeeText('Matrícula manual pela escola')
+            ->assertDontSeeText('Fora da venda')->assertSet("rows.$plan->id.url", null)->assertSet("rows.$plan->id.pix_code", null);
+        expect($plan->fresh()->status)->toBe('inactive');
+        $this->get(PartnerDashboard::getUrl())->assertOk()->assertSeeText('Revisar e publicar')
+            ->assertDontSeeText(['Configurar pagamento', 'Configurar planos']);
+        $page = $open()->assertSet("rows.$plan->id.checkout_mode", 'manual')->assertSet("rows.$plan->id.price", '69,90');
+    }
+
+    $page->call('publish')->assertHasNoErrors()->assertRedirect(PartnerDashboard::getUrl());
+    expect($course->refresh()->status)->toBe('published')
+        ->and($plan->refresh()->status)->toBe('active')
+        ->and($plan->checkout_mode)->toBe('manual')
+        ->and($plan->price_cents)->toBe(6990)
+        ->and($plan->checkout_url)->toBeNull()
+        ->and($plan->pix_code)->toBeNull()
+        ->and($wallet->balance($partner->id))->toBe(1);
+    $this->get(route('public.course', [$partner->slug, $course->slug, 'planos']))->assertOk()
+        ->assertSeeText('Falar com a escola pelo WhatsApp')->assertSee('https://wa.me/5511999991234?text=')
+        ->assertDontSee('data-pix-dialog', false)->assertDontSee('checkout.example.test/anterior');
+
+    $open()->set("rows.$plan->id.checkout_mode", 'external')
+        ->set("rows.$plan->id.url", 'https://checkout.example.test/novo')->call('save')->assertHasNoErrors();
+    expect($plan->refresh()->checkout_mode)->toBe('external')->and($plan->checkout_url)->toBe('https://checkout.example.test/novo');
+    $open()->set("rows.$plan->id.checkout_mode", 'manual')->assertSeeText('link de checkout deste plano será removido')
+        ->call('save')->assertHasNoErrors();
+    expect($plan->refresh()->status)->toBe('active')->and($plan->checkout_url)->toBeNull();
+})->with(['direct publication' => false, 'saved draft' => true]);
 
 test('a partner adds support and publishes an imported plan with its checkout link', function (): void {
     fakeSchoolStorage(false);

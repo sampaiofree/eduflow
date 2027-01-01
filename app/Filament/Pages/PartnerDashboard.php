@@ -81,8 +81,8 @@ class PartnerDashboard extends PartnerPage
 
         if (! $course->has_manual && ($course->has_external || $course->has_pix) && ! $course->has_payment) {
             $course->setup_label = 'Configurar pagamento';
-            $course->guidance = $course->has_pix && ! $course->has_external
-                ? 'Confira o preço e cole o código Pix Copia e Cola do banco.'
+            $course->guidance = $course->course_licenses_count
+                ? 'Confira o preço e escolha link de pagamento, Pix ou matrícula manual.'
                 : 'Confira o preço e adicione um link de pagamento ou um código Pix.';
 
             return;
@@ -90,6 +90,7 @@ class PartnerDashboard extends PartnerPage
 
         $course->setup_label = $draft ? 'Revisar e publicar' : 'Configurar vendas';
         $course->guidance = match (true) {
+            $draft && $course->has_manual => 'Matrícula manual configurada. Confira os planos e publique o curso.',
             $draft && $course->has_payment => 'Pagamento salvo. Confira os dados e publique o curso para aparecer na página da escola.',
             $draft => 'Confira os dados e publique o curso para aparecer na página da escola.',
             $course->has_checkout && $course->active_pix => 'Pix com confirmação da escola',

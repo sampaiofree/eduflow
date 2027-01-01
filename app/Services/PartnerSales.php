@@ -9,7 +9,17 @@ use Illuminate\Validation\ValidationException;
 
 class PartnerSales
 {
-    public const array CHECKOUT_MODES = ['external', 'pix'];
+    public const array CHECKOUT_MODES = ['external', 'pix', 'manual'];
+
+    public static function isConfigured(mixed $mode, mixed $url, mixed $pixCode): bool
+    {
+        return match ($mode) {
+            'manual' => true,
+            'external' => filled($url),
+            'pix' => filled($pixCode),
+            default => false,
+        };
+    }
 
     public function revision(Course $course): string
     {
@@ -35,7 +45,7 @@ class PartnerSales
         ], [
             'rows.*.url.*' => 'Cole um link HTTPS válido, sem usuário ou senha.',
             'rows.*.price.*' => 'Informe o preço em reais, como 49,90.',
-            'rows.*.checkout_mode.*' => 'Escolha link do checkout ou Pix.',
+            'rows.*.checkout_mode.*' => 'Escolha uma das opções de matrícula.',
             'rows.*.pix_code.*' => 'Cole o código Pix Copia e Cola do banco.',
         ])->validate()['rows'];
 
@@ -72,7 +82,7 @@ class PartnerSales
                 $plan->checkout_mode = $row['checkout_mode'];
                 $plan->checkout_url = filled($row['url'] ?? null) ? $row['url'] : null;
                 $plan->pix_code = filled($row['pix_code'] ?? null) ? trim($row['pix_code']) : null;
-                $configured = $plan->checkout_mode === 'pix' ? filled($plan->pix_code) : filled($plan->checkout_url);
+                $configured = self::isConfigured($plan->checkout_mode, $plan->checkout_url, $plan->pix_code);
                 $plan->status = $configured && ($publish || $plan->status === 'active') ? 'active' : 'inactive';
                 $plan->forceFill(['suggested_upsell_id' => $plan->suggested_upsell_id ?? $plan->upsell_plan_id, 'upsell_enabled' => false, 'upsell_plan_id' => null]);
                 try {

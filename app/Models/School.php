@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Services\CourseData;
 use App\Services\CourseFiles;
+use App\Services\PageTextDefaults;
 use App\Services\SchoolBanners;
 use App\Services\SchoolIntegrationSettings;
 use App\Services\SchoolLegalDocuments;
@@ -77,6 +78,16 @@ class School extends Model
             $school->operating_mode = 'licensed';
         });
         static::saving(function (School $school): void {
+            if (! $school->exists) {
+                $school->faq ??= PageTextDefaults::FAQ;
+                $page = $school->school_page ?? [];
+                if (is_array($page)) {
+                    $school->school_page = $page + PageTextDefaults::SCHOOL + [
+                        'highlights' => PageTextDefaults::HIGHLIGHTS,
+                        'testimonials' => PageTextDefaults::TESTIMONIALS,
+                    ];
+                }
+            }
             if ($school->exists && $school->isDirty('whatsapp')) {
                 $school->whatsapp_verified_at = null;
             }
@@ -98,7 +109,7 @@ class School extends Model
                 'whatsapp_button_pages' => $school->whatsapp_button_pages,
             ]), [
                 ...SchoolLogo::rules(),
-                'school_page' => 'nullable|array:title,description,banner,show_prices,show_whatsapp,highlights,featured_course_ids',
+                'school_page' => 'nullable|array:title,description,banner,show_prices,show_whatsapp,highlights,testimonials,featured_course_ids',
                 'school_page.title' => 'nullable|string|max:100',
                 'school_page.description' => 'nullable|string|max:400',
                 'school_page.banner' => ['sometimes', 'string', Rule::in(array_keys(SchoolBanners::OPTIONS))],
@@ -108,6 +119,11 @@ class School extends Model
                 'school_page.highlights.*' => 'required|array:title,description',
                 'school_page.highlights.*.title' => 'required|string|max:60',
                 'school_page.highlights.*.description' => 'required|string|max:200',
+                'school_page.testimonials' => 'sometimes|array|list|max:20',
+                'school_page.testimonials.*' => 'required|array:name,text,authorized',
+                'school_page.testimonials.*.name' => 'required|string|max:120',
+                'school_page.testimonials.*.text' => 'required|string|max:1000',
+                'school_page.testimonials.*.authorized' => 'required|boolean',
                 'school_page.featured_course_ids' => 'sometimes|array|list|max:3',
                 'school_page.featured_course_ids.*' => 'required|integer|min:1|distinct',
                 'name' => 'required|string|max:255',

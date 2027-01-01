@@ -17,7 +17,9 @@ use Filament\Notifications\Notification;
 use Filament\Resources\Pages\Concerns\InteractsWithRecord;
 use Filament\Resources\Pages\Page;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Locked;
@@ -65,16 +67,19 @@ class ManageCertificateTemplate extends Page
     public function form(Schema $schema): Schema
     {
         return $schema->statePath('data')->components([
-            Section::make('Arte e campos compartilhados')
-                ->description($this->getRecord()->partner_since
-                    ? 'Personalize o modelo da sua escola. As alterações valem para as próximas emissões de todos os seus cursos. Novas importações preservam sua personalização.'
-                    : 'Obrigatório para publicar cursos. Este modelo vale para todas as novas emissões da escola. Os certificados já emitidos permanecem inalterados.')
+            Section::make(fn (): string => $this->getRecord()->certificate_template_front_path ? 'Trocar imagens do certificado' : 'Escolha a imagem do certificado')
+                ->description('Use uma imagem em PNG ou JPG com espaço para os dados do aluno. O verso é opcional.')
+                ->collapsed(fn (): bool => filled($this->getRecord()->certificate_template_front_path))
+                ->columns(2)
                 ->schema([
-                    $this->upload('front', 'Arte da frente'),
-                    $this->upload('back', 'Arte do verso (opcional)'),
-                    Checkbox::make('reviewed_template')->label('Ao substituir a arte, conferi sua proporção e revisei as posições dos campos.'),
-                    ViewField::make('layout_map')->label('Mapeamento')->default([])->view('filament.resources.courses.certificate-layout')->columnSpanFull(),
+                    $this->upload('front', 'Frente'),
+                    $this->upload('back', 'Verso (opcional)'),
+                    Checkbox::make('reviewed_template')->label('Conferi a imagem e o espaço para os dados do aluno.')
+                        ->visible(fn (Get $get): bool => $get('template_front_path') instanceof UploadedFile || $get('template_back_path') instanceof UploadedFile)
+                        ->columnSpanFull(),
                 ]),
+            ViewField::make('layout_map')->label('Dados do certificado')->hiddenLabel()->default([])
+                ->view('filament.resources.courses.certificate-layout')->columnSpanFull(),
         ]);
     }
 
@@ -83,9 +88,9 @@ class ManageCertificateTemplate extends Page
         $attribute = 'certificate_template_'.$side.'_path';
 
         return FileUpload::make('template_'.$side.'_path')->label($label)->image()->acceptedFileTypes(CertificateMedia::TEMPLATE_MIMES)
-            ->helperText('Salve a arte para abrir o editor. Revise o mapa ao substituir a imagem.')
+            ->live()
             ->storeFiles(false)->fetchFileInformation(false)->maxSize(config('eduflow.image_max_kb'))->saved()
-            ->disabled(fn (): bool => ! app(SchoolStorage::class)->brand($this->getRecord()->id))
+            ->disabled(fn (): bool => ! $this->canCustomize())
             ->getUploadedFileUsing(fn (string $file): ?array => $this->getRecord()->$attribute === $file
                 ? ['type' => 'image/png'] + app(CourseFiles::class)->previewFile($file, route('preview.school-certificate.template', [$this->getRecord(), $side])) : null)
             ->preventFilePathTampering(allowFilePathUsing: fn (string $file): bool => $this->getRecord()->$attribute === $file);
@@ -97,7 +102,14 @@ class ManageCertificateTemplate extends Page
         try {
             app(SchoolCertificateTemplateSettings::class)->save($this->getRecord(), $this->form->getState(), $this->revision);
             $this->loadConfiguration();
-            Notification::make()->title($this->ready ? 'Modelo pronto para uso' : 'Configuração salva — modelo incompleto')->success()->send();
+            if ($this->ready) {
+                $this->dispatch('certificate-saved');
+                Notification::make()->title('Modelo pronto para uso')->success()->send();
+            } else {
+                Notification::make()->title('Modelo salvo como rascunho')
+                    ->body($this->getRecord()->certificate_template_front_path ? 'Agora posicione os dados obrigatórios e salve novamente.' : 'Adicione a imagem da frente para continuar.')
+                    ->warning()->send();
+            }
         } catch (ValidationException $exception) {
             foreach ($exception->errors() as $field => $messages) {
                 $this->addError('data.'.($field === 'file' ? 'layout_map' : $field), $messages[0]);
@@ -105,15 +117,29 @@ class ManageCertificateTemplate extends Page
         }
     }
 
-    protected function getHeaderActions(): array
+    private function canCustomize(): bool
     {
-        return [Action::make('deleteTemplate')->label('Excluir modelo')->color('danger')->requiresConfirmation()
+        return once(fn (): bool => (bool) app(SchoolStorage::class)->brand($this->getRecord()->id));
+    }
+
+    /** @return array{canCustomize: bool} */
+    protected function getViewData(): array
+    {
+        return ['canCustomize' => $this->canCustomize()];
+    }
+
+    public function deleteTemplateAction(): Action
+    {
+        return Action::make('deleteTemplate')->label('Excluir modelo')->link()->color('danger')
+            ->visible(fn (): bool => filled($this->getRecord()->certificate_template_front_path) || filled($this->getRecord()->certificate_template_back_path))
+            ->requiresConfirmation()->modalHeading('Excluir o modelo da escola?')
+            ->modalDescription('A exclusão remove as imagens e as posições dos dados em todos os cursos. Os certificados já emitidos permanecem iguais.')
             ->action(function (): void {
                 app(SchoolCertificateTemplateSettings::class)->save($this->getRecord(), [
                     'template_front_path' => null, 'template_back_path' => null, 'layout_map' => [],
                 ], $this->revision);
                 $this->loadConfiguration();
                 Notification::make()->title('Modelo excluído')->success()->send();
-            })];
+            });
     }
 }
