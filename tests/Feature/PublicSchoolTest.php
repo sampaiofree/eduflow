@@ -7,6 +7,7 @@ use App\Models\LicensingOffer;
 use App\Models\Plan;
 use App\Models\School;
 use App\Models\SchoolLicense;
+use Dom\HTMLDocument;
 use Illuminate\Database\Eloquent\Factories\Sequence;
 
 test('the school page links only its published courses and its own student login', function (): void {
@@ -94,6 +95,32 @@ test('a school can display courses without credits but commercial blocks hide af
     $offer->forceFill(['catalog_status' => 'commercial'])->save();
     $this->get($url)->assertOk()->assertDontSeeText($course->title);
 });
+
+test('the school certificate card keeps its icon, hours and course link when the preview is unavailable', function (bool $missing): void {
+    fakeSchoolStorage();
+    $school = configureSchoolCertificate(School::factory()->create());
+    $course = Course::factory()->for($school)->create(['status' => 'published']);
+    $plan = Plan::factory()->for($course)->active()->create(['certificate_hours' => 40]);
+    if ($missing) {
+        schoolMediaDisk($school)->delete($school->certificate_template_front_path);
+    }
+
+    $response = $this->get(route('public.school', $school->slug))->assertOk()->assertSeeText('Certificado de 40 horas');
+    $card = HTMLDocument::createFromString($response->getContent())->querySelector('#certificado a');
+    expect($card->getAttribute('href'))->toBe(route('public.course', [$school->slug, $course->slug, 'certificados']))
+        ->and($card->querySelector('[x-data="courseImage"] svg'))->not->toBeNull();
+    $image = $card->querySelector('img');
+    expect($image->getAttribute('src'))->toBe(route('public.asset', [$school->slug, $course->slug, 'certificate', $plan->id]))
+        ->and($image->getAttribute('x-on:error'))->toBe('imageFailed()')
+        ->and($image->getAttribute('x-on:load'))->toBe('imageLoaded()');
+
+    $preview = $this->get($image->getAttribute('src'));
+    if ($missing) {
+        $preview->assertStatus(503);
+    } else {
+        $preview->assertOk()->assertHeader('Content-Type', 'image/png');
+    }
+})->with(['available' => false, 'missing file' => true]);
 
 test('the school landing page keeps its identity and shows the selected photo, highlights and voluntary prices', function (): void {
     $school = School::factory()->create(['whatsapp' => '5511999991234', 'whatsapp_verified_at' => now()]);

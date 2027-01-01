@@ -167,18 +167,22 @@ test('a first partner course accepts Pix with manual support and only a confirme
     $this->actingAs($owner)->withSession(['school_context_id' => $partner->id]);
 
     Livewire::test(PartnerCatalogPage::class)->set('selection', [$offer->id])->call('add')->assertHasNoErrors();
-    $draft = $partner->courses()->sole();
-    $pix = $draft->plans()->where('name', 'Básico')->sole();
-    $external = $draft->plans()->where('name', 'Completo')->sole();
-    $url = route('public.pix', [$partner->slug, $draft->slug, $pix->id]);
+    $course = $partner->courses()->sole();
+    $pix = $course->plans()->where('name', 'Básico')->sole();
+    $external = $course->plans()->where('name', 'Completo')->sole();
+    $url = route('public.pix', [$partner->slug, $course->slug, $pix->id]);
     $checkout = 'https://checkout.example.test/curso';
-    $stale = Livewire::withQueryParams(['course' => $draft->id])->test(PartnerSalesPage::class);
-    $sales = Livewire::withQueryParams(['course' => $draft->id])->test(PartnerSalesPage::class)
+    $stale = Livewire::withQueryParams(['course' => $course->id])->test(PartnerSalesPage::class);
+    $sales = Livewire::withQueryParams(['course' => $course->id])->test(PartnerSalesPage::class)
+        ->assertSet("rows.$pix->id.checkout_mode", 'manual')->assertSet("rows.$external->id.checkout_mode", 'manual')
+        ->set("rows.$external->id.checkout_mode", 'external')
         ->set("rows.$pix->id.url", 'http://invalid.example.test')
         ->set("rows.$pix->id.checkout_mode", 'pix')->assertSeeText('Código Pix Copia e Cola')
         ->set("rows.$external->id.url", $checkout)->set("rows.$pix->id.pix_code", PIX_FIXED_PRICE)
-        ->call('publish')->assertHasErrors("rows.$pix->id.pix_code");
-    expect($draft->refresh()->status)->toBe('draft');
+        ->call('save')->assertHasErrors("rows.$pix->id.pix_code");
+    expect($course->refresh()->status)->toBe('published')
+        ->and($pix->fresh()->checkout_mode)->toBe('manual')
+        ->and($external->fresh()->checkout_mode)->toBe('manual');
     $this->mock(SchoolIntegrationConnections::class)->shouldReceive('sendChait')->once()
         ->andReturnUsing(function (School $sender, array $payload) use (&$code): array {
             $code = $payload['code'];
@@ -189,19 +193,19 @@ test('a first partner course accepts Pix with manual support and only a confirme
     $sales->fillForm(['code' => $code])->callMountedAction()->assertHasNoActionErrors()
         ->assertSet("rows.$pix->id.pix_code", PIX_FIXED_PRICE)
         ->set("rows.$external->id.price", '99,99')
-        ->set("rows.$pix->id.price", '59,90')->call('publish')->assertHasErrors("rows.$pix->id.pix_code")
+        ->set("rows.$pix->id.price", '59,90')->call('save')->assertHasErrors("rows.$pix->id.pix_code")
         ->assertSeeText('O código Pix tem valor fixo de R$ 49,90, mas o preço do plano é R$ 59,90.');
     expect($pix->fresh()->price_cents)->toBe(4990)->and($external->fresh()->price_cents)->toBe(4990);
     $sales->set("rows.$pix->id.price", '49,90')
-        ->set("rows.$pix->id.pix_code", '000201')->call('publish')->assertHasErrors("rows.$pix->id.pix_code")
-        ->set("rows.$pix->id.pix_code", PIX_FIXED_PRICE)->call('publish')->assertHasNoErrors()
+        ->set("rows.$pix->id.pix_code", '000201')->call('save')->assertHasErrors("rows.$pix->id.pix_code")
+        ->set("rows.$pix->id.pix_code", PIX_FIXED_PRICE)->call('save', true)->assertHasNoErrors()
         ->assertRedirect(PartnerDashboard::getUrl());
     $stale->call('save')->assertHasErrors('rows');
-    Livewire::withQueryParams(['course' => $draft->id])->test(PartnerSalesPage::class)
+    Livewire::withQueryParams(['course' => $course->id])->test(PartnerSalesPage::class)
         ->set("rows.$pix->id.url", $checkout)->set("rows.$external->id.pix_code", PIX_EXAMPLE)
         ->call('save')->assertHasNoErrors()
         ->assertSet("rows.$pix->id.url", null)->assertSet("rows.$external->id.pix_code", null);
-    expect($draft->refresh()->status)->toBe('published')
+    expect($course->refresh()->status)->toBe('published')
         ->and($pix->refresh()->checkout_url)->toBeNull()->and($pix->pix_code)->toBe(PIX_FIXED_PRICE)
         ->and($external->refresh()->checkout_url)->toBe($checkout)->and($external->pix_code)->toBeNull()
         ->and($external->price_cents)->toBe(9999)->and($pix->price_cents)->toBe(4990)
@@ -211,14 +215,14 @@ test('a first partner course accepts Pix with manual support and only a confirme
     $wallet->adjust($partner->id, 1, null, (string) Str::uuid(), 'Teste de Pix');
     $this->actingAs($owner)->withSession(['school_context_id' => $partner->id]);
     $this->get(PartnerDashboard::getUrl())->assertOk()->assertSeeText('verifique o valor no extrato')->assertDontSeeText('Vendas indisponíveis');
-    $this->get(route('public.course', [$partner->slug, $draft->slug, 'planos']))->assertOk()
+    $this->get(route('public.course', [$partner->slug, $course->slug, 'planos']))->assertOk()
         ->assertSee('data-pix-dialog', false)->assertSee($url)->assertDontSee(PIX_FIXED_PRICE);
     $payment = $this->getJson($url)->assertOk()->assertJsonPath('code', PIX_FIXED_PRICE);
     expect($payment->json('whatsapp'))->toStartWith('https://wa.me/5511999991111?text=')->not->toContain($owner->whatsapp)
         ->and($wallet->balance($partner->id))->toBe(1);
     $this->assertDatabaseCount('enrollments', 0);
     $enrollment = app(EnrollmentWriter::class)->create($owner, ['name' => 'Aluno de teste', 'email' => 'teste@example.test',
-        'whatsapp' => '+5527999999001', 'course_id' => $draft->id, 'plan_id' => $pix->id, 'command_id' => 'manual-pix']);
+        'whatsapp' => '+5527999999001', 'course_id' => $course->id, 'plan_id' => $pix->id, 'command_id' => 'manual-pix']);
     expect($enrollment->source)->toBe('manual')->and($wallet->balance($partner->id))->toBe(0);
     $this->getJson($url)->assertNotFound();
     Http::assertNothingSent();

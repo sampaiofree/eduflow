@@ -6,6 +6,7 @@ use App\Models\LicensingPackage;
 use App\Models\School;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -16,6 +17,11 @@ use Illuminate\Validation\ValidationException;
 class GlobalCreditPlans
 {
     public const BADGES = ['Mais popular', 'Melhor custo-benefício'];
+
+    public const array PACKAGE_FIELDS = [
+        'label', 'description', 'sales_badge', 'quantity', 'bonus_credits',
+        'price_cents', 'original_price_cents', 'validity_days', 'checkout_url',
+    ];
 
     public function __construct(private PartnerPlatform $platform, private LicensingSettings $settings, private LicenseActivation $activation) {}
 
@@ -53,7 +59,7 @@ class GlobalCreditPlans
             $demo = app()->environment('local') && $package->global_credits
                 && $package->checkout_url === route('global-credits.show').'#demonstracao-'.$package->quantity;
 
-            return (object) ($package->only(['id', 'label', 'quantity', 'bonus_credits', 'sales_badge', 'price_cents', 'original_price_cents', 'validity_days']) + [
+            return (object) ($package->only(['id', 'label', 'description', 'quantity', 'bonus_credits', 'sales_badge', 'price_cents', 'original_price_cents', 'validity_days']) + [
                 'available' => $available,
                 'demo' => $demo,
                 'checkout_url' => $available && $canBuy ? $package->checkout_url : null,
@@ -77,10 +83,10 @@ class GlobalCreditPlans
         return $school;
     }
 
-    public function save(array $input, ?string $draftId = null): void
+    private function validatedPlan(array $input): array
     {
-        $school = $this->official();
         $data = Validator::make($input, [
+            'description' => 'nullable|string|max:1000',
             'label' => 'required|string|max:255', 'quantity' => 'required|integer|between:1,10000',
             'bonus_credits' => 'nullable|integer|between:0,9999',
             'sales_badge' => ['nullable', 'string', Rule::in(self::BADGES)],
@@ -90,6 +96,7 @@ class GlobalCreditPlans
             'external_offer_id' => 'required_if:publish,1,true|nullable|string|max:255',
         ], [
             'label.required' => 'Informe o nome do pacote.',
+            'description.max' => 'Use até 1.000 caracteres na descrição.',
             'quantity.between' => 'Informe de 1 a 10.000 créditos.',
             'bonus_credits.integer' => 'Informe uma quantidade inteira de créditos de bônus.',
             'bonus_credits.between' => 'Informe de 0 a 9.999 créditos de bônus.',
@@ -101,11 +108,25 @@ class GlobalCreditPlans
             'external_product_id.required_if' => 'Informe o ID do produto na Kavoo.',
             'external_offer_id.required_if' => 'Informe o ID da oferta na Kavoo.',
         ])->validate();
+        if (parse_url($data['checkout_url'] ?? '', PHP_URL_USER) !== null) {
+            throw ValidationException::withMessages(['checkout_url' => 'Use um link de checkout sem credenciais.']);
+        }
+        $data['description'] = filled($data['description'] ?? null) ? trim($data['description']) : null;
+        $data['validity_days'] = filled($data['validity_days'] ?? null) ? (int) $data['validity_days'] : null;
+        $data['sales_badge'] = ($data['sales_badge'] ?? '') ?: null;
         $data['original_price_cents'] = $this->originalPrice($input['original_price_cents'] ?? null, (int) $data['price_cents']);
         $data['bonus_credits'] = (int) ($data['bonus_credits'] ?? 0);
         if ($data['quantity'] + $data['bonus_credits'] > 10000) {
             throw ValidationException::withMessages(['bonus_credits' => 'O total com bônus deve ser de até 10.000 créditos.']);
         }
+
+        return $data;
+    }
+
+    public function save(array $input, ?string $draftId = null): void
+    {
+        $school = $this->official();
+        $data = $this->validatedPlan($input);
 
         DB::transaction(function () use ($school, $data, $draftId): void {
             School::lockForUpdate()->findOrFail($school->id);
@@ -123,7 +144,42 @@ class GlobalCreditPlans
         }, 3);
     }
 
-    private function publish(School $school, array $data): LicensingPackage
+    public function update(int $id, array $input): void
+    {
+        $school = $this->official();
+        $data = $this->validatedPlan(['publish' => true] + $input);
+
+        DB::transaction(function () use ($school, $id, $data): void {
+            School::lockForUpdate()->findOrFail($school->id);
+            $package = $this->packages()->where('global_credits', true)->lockForUpdate()->findOrFail($id);
+            $mapping = app(LicensingOfferWriter::class)->globalMappings($school, [$id])->get($id);
+
+            $offerChanged = $mapping && ($mapping->external_product_id !== $data['external_product_id']
+                || $mapping->external_offer_id !== $data['external_offer_id']);
+
+            if ($offerChanged) {
+                $enabled = $package->enabled;
+                $package->forceFill(['enabled' => false])->save();
+                $package = $this->publish($school, $data, $enabled);
+            } else {
+                if ($package->enabled || $package->checkout_url !== $data['checkout_url']) {
+                    $this->validateCheckout($data['checkout_url'], $id);
+                }
+                $package->forceFill(Arr::only($data, self::PACKAGE_FIELDS));
+                if ($package->isDirty(['quantity', 'bonus_credits', 'price_cents', 'validity_days'])
+                    && DB::table('licensing_order_items')->where('package_id', $id)->exists()) {
+                    throw ValidationException::withMessages(['external_offer_id' => 'Este pacote já tem pedidos. Para alterar preço de venda, créditos, bônus ou validade, informe uma nova oferta da Kavoo.']);
+                }
+                $package->save();
+                if (! $mapping) {
+                    $this->linkCheckout($school, $package, $data);
+                }
+            }
+            $this->platform->audit($school->id, 'global_package_updated', ['package' => $package->id, 'previous_package' => $id]);
+        }, 3);
+    }
+
+    private function publish(School $school, array $data, bool $enabled = true): LicensingPackage
     {
         // O pedido exige uma oferta de origem. A carteira global independe da venda individual desse curso.
         $offer = app(PartnerCatalog::class)->catalog()->orderBy('id')->first();
@@ -131,19 +187,25 @@ class GlobalCreditPlans
             throw ValidationException::withMessages(['publish' => 'Disponibilize ao menos um curso no catálogo antes de publicar o pacote.']);
         }
         $this->validateCheckout($data['checkout_url']);
-        $package = app(LicensingOfferWriter::class)->savePackage($offer, $data + ['is_free' => false, 'enabled' => true]);
+        $package = app(LicensingOfferWriter::class)->savePackage($offer, $data + ['is_free' => false, 'enabled' => $enabled]);
         $package->forceFill([
             'global_credits' => true, 'published_at' => now(),
+            'description' => $data['description'],
             'original_price_cents' => $data['original_price_cents'],
-            'bonus_credits' => $data['bonus_credits'], 'sales_badge' => $data['sales_badge'] ?? null,
+            'bonus_credits' => $data['bonus_credits'], 'sales_badge' => $data['sales_badge'],
         ])->save();
+        $this->linkCheckout($school, $package, $data);
+
+        return $package;
+    }
+
+    private function linkCheckout(School $school, LicensingPackage $package, array $data): void
+    {
         app(PaymentOfferWriter::class)->save($school, [
             'purpose' => 'licensing', 'payment_platform' => 'Kavoo', 'identification_strategy' => 'product_offer',
             'licensing_package_id' => $package->id, 'external_product_id' => $data['external_product_id'],
             'external_offer_id' => $data['external_offer_id'],
         ]);
-
-        return $package;
     }
 
     private function originalPrice(mixed $original, int $price): ?int

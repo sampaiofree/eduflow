@@ -1,5 +1,5 @@
 <ol aria-label="Etapas de configuração" class="flex items-start justify-center sm:items-center">
-    @foreach(['Sua escola', 'Escolher cursos', 'Configurar vendas'] as $label)
+    @foreach(['Sua escola', 'Escolher cursos', 'Configurar vendas (opcional)'] as $label)
         <li @if($step === $loop->iteration) aria-current="step" @endif
             @class([
                 'flex min-w-0 flex-1 flex-col items-center gap-2 text-center text-xs font-medium sm:flex-row sm:text-sm',

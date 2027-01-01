@@ -18,9 +18,11 @@
             ],
             'support' => [
                 $school->whatsapp ? 'Confirme o WhatsApp de suporte' : 'Cadastre o WhatsApp de suporte',
-                $missingSupport
-                    ? 'Informe o número que os alunos podem usar para pedir ajuda. Confirme o código de 6 dígitos para liberar a página da escola.'
-                    : 'Os alunos precisam desse número para enviar o comprovante do Pix.',
+                match (true) {
+                    $missingSupport => 'Confirme o código de 6 dígitos para liberar a página da escola e receber pedidos de matrícula pelo WhatsApp.',
+                    $needsPixSupport => 'Os alunos precisam desse número para enviar o comprovante do Pix.',
+                    default => 'Confirme o número para receber pedidos de matrícula manual pelo WhatsApp.',
+                },
                 $this->supportWhatsappAction->getLabel(), null,
             ],
             'credits' => [

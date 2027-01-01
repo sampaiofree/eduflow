@@ -55,7 +55,13 @@ class CommercialTemplate
                 }
                 $ids[] = $content;
             }
-            $plan = Plan::create($pivot + array_diff_key($data, array_flip(['contents', 'upgrade'])) + ['status' => 'inactive', 'checkout_url' => null, 'delivery_info' => 'Após a confirmação do pagamento, a escola enviará as instruções de acesso.']);
+            $plan = Plan::create($pivot + [
+                'status' => 'active',
+                'checkout_mode' => 'manual',
+                'checkout_url' => null,
+                'pix_code' => null,
+                'delivery_info' => 'Após a confirmação do pagamento, a escola enviará as instruções de acesso.',
+            ] + array_diff_key($data, array_flip(['contents', 'upgrade'])));
             $plan->contents()->syncWithPivotValues($ids, $pivot);
             $plans[$id] = $plan->id;
         }

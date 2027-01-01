@@ -1,5 +1,6 @@
 @php
     $acquired = ($memberStudy ?? false) && in_array((int) $plan->id, $memberPlanIds ?? [], true);
+    $canRequestEnrollment = $preview || ($newEnrollmentsAvailable && in_array($plan->id, $eligiblePlanIds, true));
     $recommended = $memberStudy ? (int) $course->recommended_plan_id === (int) $plan->id : $featuredPlan?->is($plan);
     $matchLabel = match (true) {
         $selectedCertificate?->is($plan) => 'Inclui o certificado selecionado',

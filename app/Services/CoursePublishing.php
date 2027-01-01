@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Course;
+use App\Models\User;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\ValidationException;
@@ -25,7 +26,7 @@ class CoursePublishing
         if ($course->school->status !== 'active') {
             $errors['school'] = 'Ative a escola antes de publicar o curso.';
         }
-        if ($publishing && app(PartnerPlatform::class)->missingSupport($course->school)) {
+        if ($publishing && ! $course->licensing_import_pending && app(PartnerPlatform::class)->missingSupport($course->school)) {
             throw ValidationException::withMessages(['whatsapp' => self::SUPPORT_WARNING]);
         }
         foreach ($active as $plan) {
@@ -73,6 +74,36 @@ class CoursePublishing
         }
     }
 
+    /**
+     * A importação já bloqueou a escola e o curso na transação. A página pública
+     * permanece protegida por CourseAccess até a confirmação do suporte.
+     */
+    public function publishCatalogImport(Course $course, User $actor): void
+    {
+        abort_unless($course->licensing_import_pending && $course->status === 'draft' && $course->school->partner_since
+            && $actor->canManageSchool($course->school_id), 403);
+
+        if (! app(CertificateTemplateResolver::class)->configured($course->school)) {
+            return;
+        }
+
+        try {
+            $this->assertPublishable($course, true);
+        } catch (ValidationException $exception) {
+            Log::warning('Publicação automática pendente de revisão', ['course_id' => $course->id, 'fields' => array_keys($exception->errors())]);
+
+            return;
+        }
+
+        $this->markPublished($course, $actor->id);
+    }
+
+    private function markPublished(Course $course, int $actorId): void
+    {
+        $course->forceFill(['status' => 'published', 'first_published_at' => $course->first_published_at ?? now()])->save();
+        Log::info('Curso publicado', ['course_id' => $course->id, 'school_id' => $course->school_id, 'user_id' => $actorId]);
+    }
+
     public function publish(Course $course): void
     {
         Gate::authorize('update', $course);
@@ -90,8 +121,7 @@ class CoursePublishing
                 throw ValidationException::withMessages(['certificate_template' => self::PARTNER_TEMPLATE_WARNING]);
             }
             $this->assertPublishable($locked, true);
-            $locked->forceFill(['status' => 'published', 'first_published_at' => $locked->first_published_at ?? now()])->save();
-            Log::info('Curso publicado', ['course_id' => $locked->id, 'school_id' => $locked->school_id, 'user_id' => auth()->id()]);
+            $this->markPublished($locked, auth()->id());
         });
     }
 

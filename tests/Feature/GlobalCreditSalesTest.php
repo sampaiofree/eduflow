@@ -12,6 +12,7 @@ use App\Models\School;
 use App\Models\User;
 use App\Services\EnrollmentWebhookSettings;
 use App\Services\GlobalCreditPlans;
+use App\Services\LicenseActivation;
 use App\Services\LicensingOfferWriter;
 use App\Services\SchoolCapabilities;
 use App\Services\SchoolIntegrationConnections;
@@ -197,6 +198,132 @@ test('an administrator can change or clear only the display price of an existing
     $this->assertDatabaseHas('licensing_packages', ['id' => $package->id, 'original_price_cents' => null, 'price_cents' => 11990,
         'version' => $package->version, 'checkout_url' => $package->checkout_url, 'enabled' => true]);
     $this->assertDatabaseCount('payment_offer_mappings', 1);
+});
+
+test('the super admin edits a published package and its checkout without duplicating the offer', function (): void {
+    globalSalesCatalog();
+    $plan = globalSalesPlan() + ['description' => 'Primeira turma', 'original_price' => '200,00'];
+    $page = Livewire::test(GlobalCreditSales::class)->set('plan', $plan)->call('save')->assertHasNoErrors();
+    $package = LicensingPackage::sole();
+
+    $page->assertSee('Editar pacote')->call('editPackage', $package->id)->assertSee('Salvar alterações')
+        ->assertSet('plan.label', 'Turma mensal')->assertSet('plan.description', 'Primeira turma')
+        ->assertSet('plan.price', '119,90')->assertSet('plan.original_price', '200,00')
+        ->assertSet('plan.checkout_url', $plan['checkout_url'])->assertSet('plan.external_offer_id', '024')
+        ->assertSet('plan.external_product_id', '112')->set('plan.label', 'Turma anual')
+        ->set('plan.description', 'Para escolas <novas>')->set('plan.sales_badge', 'Mais popular')
+        ->set('plan.quantity', '20')->set('plan.bonus_credits', '2')->set('plan.validity_days', '')
+        ->set('plan.price', '149,99')->set('plan.original_price', '')
+        ->set('plan.checkout_url', 'https://checkout.example.test/anual')->set('plan.enabled', false)
+        ->call('save')->assertHasNoErrors()->assertNotified('Pacote atualizado')->assertSee('Criar pacote');
+
+    $this->assertDatabaseCount('licensing_packages', 1);
+    $this->assertDatabaseHas('licensing_packages', [
+        'id' => $package->id, 'enabled' => true, 'label' => 'Turma anual', 'quantity' => 20,
+        'bonus_credits' => 2, 'validity_days' => null, 'price_cents' => 14999, 'original_price_cents' => null,
+        'checkout_url' => 'https://checkout.example.test/anual',
+    ]);
+    $this->assertDatabaseCount('payment_offer_mappings', 1);
+    $this->assertDatabaseHas('licensing_audits', ['action' => 'global_package_updated']);
+    $this->get(route('global-credits.show'))->assertOk()->assertSeeText('Turma anual')->assertSeeText('Mais popular')
+        ->assertSee('Para escolas <novas>')->assertDontSee('Para escolas <novas>', false)->assertSeeText('22 créditos no total');
+    expect(app(GlobalCreditPlans::class)->storefront(true)->sole()->checkout_url)->toBe('https://checkout.example.test/anual');
+});
+
+test('editing a paused package preserves its status and keeps drafts separate', function (): void {
+    globalSalesCatalog();
+    $page = Livewire::test(GlobalCreditSales::class)->set('plan', globalSalesPlan())->call('save')->assertHasNoErrors();
+    $package = LicensingPackage::sole();
+    $page->call('setEnabled', $package->id, false)->set('plan', ['publish' => false, 'description' => 'Prévia exclusiva'] + globalSalesPlan())
+        ->call('save')->assertHasNoErrors();
+    $draft = array_key_first(app(GlobalCreditPlans::class)->drafts());
+    $this->get(route('global-credits.show', ['previa' => 1]))->assertOk()->assertSeeText('Prévia exclusiva');
+
+    $page->call('editDraft', $draft)->call('editPackage', $package->id)->set('plan.label', 'Pacote pausado')
+        ->call('save')->assertHasNoErrors()->call('editPackage', $package->id)->set('plan.label', 'Descartar')
+        ->call('clearForm')->assertSee('Criar pacote')->assertSet('plan.publish', false)
+        ->call('editDraft', $draft)->assertSet('plan.description', 'Prévia exclusiva');
+
+    $this->assertDatabaseHas('licensing_packages', ['id' => $package->id, 'enabled' => false, 'label' => 'Pacote pausado']);
+    $this->get(route('global-credits.show'))->assertOk()->assertDontSeeText('Pacote pausado');
+});
+
+test('invalid changes cannot replace an existing checkout or disable its package', function (): void {
+    globalSalesCatalog();
+    $page = Livewire::test(GlobalCreditSales::class)->set('plan', globalSalesPlan())->call('save')->assertHasNoErrors();
+    $package = LicensingPackage::sole();
+    $other = ['external_offer_id' => '025', 'checkout_url' => 'https://checkout.example.test/segunda'] + globalSalesPlan();
+    $page->set('plan', $other)->call('save')->assertHasNoErrors();
+
+    $page->call('editPackage', $package->id)->set('plan.label', 'Inválido')->set('plan.description', str_repeat('a', 1001))
+        ->call('save')->assertHasErrors('plan.description')->assertSee('Use até 1.000 caracteres na descrição.')
+        ->set('plan.description', '')->set('plan.publish', false)->set('plan.checkout_url', '')
+        ->call('save')->assertHasErrors('plan.checkout_url')->assertSee('Informe o link de pagamento')
+        ->set('plan.checkout_url', 'https://nome@checkout.example.test')->call('save')->assertHasErrors('plan.checkout_url')
+        ->assertSee('Use um link de checkout sem credenciais.')
+        ->set('plan.checkout_url', $other['checkout_url'])->call('save')->assertHasErrors('plan.checkout_url')
+        ->assertSee('Este checkout já está em outro pacote ativo.')
+        ->set('plan.checkout_url', $package->checkout_url)->set('plan.external_offer_id', '025')
+        ->call('save')->assertHasErrors('plan.external_offer_id');
+
+    $this->assertDatabaseCount('licensing_packages', 2);
+    $this->assertDatabaseHas('licensing_packages', ['id' => $package->id, 'label' => 'Turma mensal', 'enabled' => true]);
+    expect(app(GlobalCreditPlans::class)->drafts())->toBeEmpty();
+});
+
+test('a package with orders allows checkout corrections and keeps the old offer when terms change', function (): void {
+    [$school] = globalSalesCatalog();
+    $page = Livewire::test(GlobalCreditSales::class)->set('plan', globalSalesPlan())->call('save')->assertHasNoErrors();
+    $package = LicensingPackage::sole();
+    $order = DB::table('licensing_orders')->insertGetId(['producer_school_id' => $school->id,
+        'integration_account_key' => 'test-credits', 'transaction_key' => 'first-order', 'source' => 'paid']);
+    app(LicenseActivation::class)->addItem($order, 'one', $package, 'approved', '024', '112');
+
+    $page->call('editPackage', $package->id)->set('plan.checkout_url', 'https://checkout.example.test/corrigido')
+        ->set('plan.description', 'Atualizado')->call('save')->assertHasNoErrors()
+        ->call('editPackage', $package->id)->set('plan.bonus_credits', 4)->call('save')
+        ->assertHasErrors('plan.external_offer_id')->assertSee('Este pacote já tem pedidos.')
+        ->set('plan.external_offer_id', '026')->set('plan.checkout_url', 'https://checkout.example.test/bonus')
+        ->call('save')->assertHasNoErrors();
+
+    $this->assertDatabaseHas('licensing_packages', ['id' => $package->id, 'description' => 'Atualizado',
+        'checkout_url' => 'https://checkout.example.test/corrigido', 'enabled' => false, 'bonus_credits' => 0]);
+    $this->assertDatabaseHas('licensing_order_items', ['order_id' => $order, 'package_id' => $package->id, 'quantity' => 12]);
+    $this->assertDatabaseHas('payment_offer_mappings', ['licensing_package_id' => $package->id, 'external_offer_id' => '024']);
+    $current = app(GlobalCreditPlans::class)->storefront(true)->sole();
+    expect($current->bonus_credits)->toBe(4);
+    $this->assertDatabaseHas('payment_offer_mappings', ['licensing_package_id' => $current->id, 'external_offer_id' => '026']);
+});
+
+test('the global editor rejects an individual course package', function (): void {
+    [, $offer] = globalSalesCatalog();
+    $package = LicensingPackage::factory()->for($offer, 'offer')->create(['published_at' => now()]);
+
+    Livewire::test(GlobalCreditSales::class)->call('editPackage', $package->id)->assertNotFound();
+});
+
+test('a missing Kavoo link can be restored on a paused global package', function (): void {
+    [, $offer] = globalSalesCatalog();
+    $package = LicensingPackage::factory()->for($offer, 'offer')->create(['published_at' => now(), 'global_credits' => true]);
+
+    Livewire::test(GlobalCreditSales::class)->call('editPackage', $package->id)
+        ->set('plan.external_product_id', '112')->set('plan.external_offer_id', '024')
+        ->call('save')->assertHasNoErrors();
+
+    $this->assertDatabaseHas('payment_offer_mappings', ['licensing_package_id' => $package->id, 'external_offer_id' => '024']);
+    $this->assertDatabaseHas('licensing_packages', ['id' => $package->id, 'enabled' => false]);
+});
+
+test('a package edit requires super admin access at save time', function (): void {
+    [$school] = globalSalesCatalog();
+    $page = Livewire::test(GlobalCreditSales::class)->set('plan', globalSalesPlan())->call('save')->assertHasNoErrors();
+    $package = LicensingPackage::sole();
+    $page->call('editPackage', $package->id)->set('plan.label', 'Não autorizado');
+    $this->actingAs(User::factory()->hasAttached($school)->create());
+
+    $page->call('save')->assertForbidden();
+
+    $this->assertDatabaseHas('licensing_packages', ['id' => $package->id, 'label' => 'Turma mensal']);
 });
 
 test('invalid original prices cannot be saved or published', function (string $original, bool $publish): void {

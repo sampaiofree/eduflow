@@ -128,6 +128,17 @@ test('manual enrollment does not prompt the partner to set up online payments', 
         ->assertSeeText('Matrícula manual')->assertDontSeeText('Configurar pagamento');
 });
 
+test('manual plans need a verified WhatsApp for requests even with automatic delivery', function (): void {
+    $school = dashboardPartner(supportVerified: false, balance: 1);
+    $school->forceFill(['integrations_access' => true, 'smtp_enabled' => true])->save();
+    $school->forceFill(['smtp_verified_at' => now()])->save();
+    Plan::factory()->for(dashboardCourse($school, 'published'))->active()->create(['checkout_mode' => 'manual']);
+
+    $this->get(PartnerDashboard::getUrl())->assertOk()
+        ->assertSeeTextInOrder(['Próximo passo', 'Confirme o WhatsApp de suporte', 'receber pedidos de matrícula manual', 'Confirmar WhatsApp'])
+        ->assertDontSeeText('Configurar pagamento');
+});
+
 test('paid content without any plan points to plan setup', function (string $status): void {
     $school = dashboardPartner();
     $course = dashboardCourse($school, $status);

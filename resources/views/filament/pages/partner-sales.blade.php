@@ -4,7 +4,7 @@
     @include('filament.partner-support')
     @if(!$course)
         <h2>Configurar meus cursos</h2>
-        <p class="text-(--admin-muted)">Comece por um curso. Você pode publicar os demais depois, no painel da escola.</p>
+        <p class="text-(--admin-muted)">Escolha um curso para editar preços ou trocar a matrícula manual por link de checkout ou Pix.</p>
         @foreach($courses as $item)
             @php($plans = $item->plans->whereIn('checkout_mode', \App\Services\PartnerSales::CHECKOUT_MODES))
             @php($configured = $plans->filter(fn ($plan) => \App\Services\PartnerSales::isConfigured($plan->checkout_mode, $plan->checkout_url, $plan->pix_code))->count())
@@ -65,7 +65,7 @@
                         <fieldset class="min-w-0 sm:col-span-2">
                             <legend class="sr-only">Forma de matrícula de {{ $plan->name }}</legend>
                             <div class="flex flex-wrap gap-2">
-                                @foreach(['external' => 'Link externo', 'pix' => 'Pix Copia e Cola', 'manual' => 'Matrícula manual'] as $mode => $label)
+                                @foreach(['manual' => 'Matrícula manual', 'external' => 'Link externo', 'pix' => 'Pix Copia e Cola'] as $mode => $label)
                                     @continue($mode === 'manual' && !$course->course_licenses_count)
                                     <label class="flex! min-h-11 max-sm:w-full cursor-pointer items-center gap-2 rounded-lg border border-(--admin-border) px-3 has-checked:border-(--admin-primary) has-checked:bg-(--admin-primary-soft)">
                                         <input type="radio" name="payment-mode-{{ $plan->id }}" wire:model.live="rows.{{ $plan->id }}.checkout_mode" value="{{ $mode }}" class="size-4 accent-blue-700">

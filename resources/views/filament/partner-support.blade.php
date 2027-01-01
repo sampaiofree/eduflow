@@ -4,7 +4,7 @@
             <strong>{{ $school->supportWhatsapp() ? 'WhatsApp de suporte · +'.$school->supportWhatsapp() : 'Cadastre o WhatsApp de suporte e confirme o código para liberar as páginas públicas dos cursos.' }}</strong>
             <p class="text-sm">O acesso e a recuperação de senha são feitos pelo suporte da escola. Não há envio automático de e-mail ou senha.</p>
             @if(!$school->supportWhatsapp())
-                <p class="text-sm">Você pode importar e editar os cursos agora. Para publicar, informe o código de 6 dígitos enviado ao WhatsApp da escola.</p>
+                <p class="text-sm">Você já pode importar os cursos. Confirme o código de 6 dígitos para receber pedidos de matrícula pelo WhatsApp da escola.</p>
             @endif
         </div>
         {{ $this->supportWhatsappAction }}

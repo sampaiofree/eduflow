@@ -9,6 +9,7 @@ use App\Services\CatalogEditions;
 use App\Services\PartnerCatalog;
 use App\Services\SchoolWallet;
 use Filament\Actions\Action;
+use Filament\Notifications\Notification;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
@@ -254,7 +255,16 @@ class PartnerCatalogPage extends PartnerPage
             if ($this->firstCourses) {
                 session()->forget("first_course_imports.{$this->schoolId}");
             }
-            $this->redirect(PartnerSalesPage::getUrl($courses->count() === 1 ? ['course' => $courses->first()] : []));
+            $drafts = $this->school()->courses()->whereKey($courses)->where('status', 'draft')->count();
+            if ($drafts) {
+                Notification::make()->warning()->title('Publicação pendente')
+                    ->body('Confira os cursos em rascunho e o modelo de certificado da escola. Os planos já estão configurados para matrícula manual.')->send();
+            } else {
+                session()->flash("published_course.{$this->schoolId}", $courses->first());
+                Notification::make()->success()->title($courses->count() === 1 ? 'Curso publicado' : 'Cursos publicados')
+                    ->body('Os planos estão ativos com matrícula manual. Para usar um link de checkout ou Pix, abra Configurar vendas.')->send();
+            }
+            $this->redirect(PartnerDashboard::getUrl());
         }
     }
 

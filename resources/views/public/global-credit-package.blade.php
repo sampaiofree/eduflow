@@ -11,6 +11,9 @@
             <span class="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-brand-ink">{{ $package->sales_badge }}</span>
         @endif
     </div>
+    @if(filled($package->description))
+        <p class="mt-2 text-sm whitespace-pre-line wrap-anywhere text-slate-600">{{ $package->description }}</p>
+    @endif
     <p class="mt-2 text-3xl font-bold tracking-tight">{{ $quantityLabel }}</p>
     @if($package->bonus_credits)
         <div class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">

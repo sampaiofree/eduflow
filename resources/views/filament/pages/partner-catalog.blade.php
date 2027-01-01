@@ -20,9 +20,10 @@
             <div class="space-y-1">
                 @if($firstCourses)
                     <h1>Quais cursos você quer vender?</h1>
-                    <p class="text-(--admin-muted)">Selecione um ou mais cursos sem gastar créditos. Depois, escolha link de checkout, Pix ou matrícula manual para cada plano.</p>
+                    <p class="text-(--admin-muted)">Selecione um ou mais cursos sem gastar créditos. Os cursos serão publicados com matrícula manual pelo WhatsApp da escola.</p>
                 @else
                     <h2>Quais cursos você quer vender?</h2>
+                    <p class="text-(--admin-muted)">Os cursos serão publicados com todos os planos ativos para matrícula manual pelo WhatsApp da escola.</p>
                 @endif
             </div>
             <label class="relative sm:w-80 sm:shrink-0">
@@ -152,9 +153,9 @@
         <section class="panel space-y-4" @if($poll) wire:poll.2s="progress" @endif>
             <h2>{{ $poll ? 'Adicionando cursos à escola' : ($failures || $states->contains('failed') ? 'Não foi possível adicionar todos os cursos' : 'Confira os cursos da sua escola') }}</h2>
             @if($poll)
-                <p class="text-(--admin-muted)">A configuração de vendas abrirá automaticamente quando os cursos estiverem prontos.</p>
+                <p class="text-(--admin-muted)">Quando os cursos estiverem prontos, você voltará ao painel da escola.</p>
             @elseif(!$imports && !$failures)
-                <p class="text-(--admin-muted)">A apresentação, os conteúdos e os planos serão importados juntos. Você pode editar o curso e configurar o pagamento antes de publicar.</p>
+                <p class="text-(--admin-muted)">Os planos começam ativos com matrícula manual. Você pode mudar para link de checkout ou Pix em Configurar vendas.</p>
             @endif
             @foreach($review as $id=>$item)
                 <div wire:key="review-{{ $id }}" class="flex flex-wrap items-center justify-between gap-3 border-b border-(--admin-border) pb-4">

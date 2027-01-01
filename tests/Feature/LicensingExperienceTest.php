@@ -30,7 +30,7 @@ test('manual checkout is limited to licensed courses and renders without a ficti
     $school->update(['whatsapp' => '5511999999999']);
     $this->get(route('public.course', ['school' => $school->slug, 'course' => $course->slug, 'tab' => 'planos']))
         ->assertOk()
-        ->assertSee('Falar com a escola pelo WhatsApp')
+        ->assertSee('Solicitar matrícula pelo WhatsApp')
         ->assertSee('https://wa.me/5511999999999?text='.rawurlencode("Olá! Quero me matricular no curso {$course->title} com o plano {$plan->name}. Como faço?"), false);
     $this->get(route('public.checkout', ['school' => $school->slug, 'course' => $course->slug, 'plan' => $plan->id]))->assertRedirect(route('public.course', ['school' => $school->slug, 'course' => $course->slug, 'tab' => 'planos']));
 });

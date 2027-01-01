@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 class PartnerDashboardCourses
 {
-    /** @return array{courses: LengthAwarePaginator, nextCourse: ?Course, failedImport: bool, listed: int, needsCredits: bool, hasPix: bool, needsPixSupport: bool} */
+    /** @return array{courses: LengthAwarePaginator, nextCourse: ?Course, failedImport: bool, listed: int, needsCredits: bool, hasPix: bool, needsPixSupport: bool, needsManualSupport: bool} */
     public function overview(School $school, int $balance, ?int $publishedCourseId): array
     {
         $query = $school->courses()->where('status', '!=', 'archived')
@@ -33,6 +33,7 @@ class PartnerDashboardCourses
             ->selectRaw("count(case when status = 'published' then 1 end) as listed")
             ->selectRaw("max(case when status = 'published' and active_pix then 1 else 0 end) as has_pix")
             ->selectRaw("max(case when active_pix or (status = 'draft' and has_pix) then 1 else 0 end) as needs_pix_support")
+            ->selectRaw("max(case when status = 'published' and has_manual then 1 else 0 end) as has_manual")
             ->selectRaw("max(case when status = 'published' and (has_checkout or has_manual) then course_licenses_count end) as required_credits")
             ->selectRaw("max(case when status = 'published' and not has_checkout and not has_manual and (has_external or has_pix or has_paid_content) then id end) as payment_id")
             ->selectRaw("max(case when status = 'draft' then id end) as draft_id")
@@ -63,6 +64,7 @@ class PartnerDashboardCourses
             'needsCredits' => (int) $summary->required_credits > max(0, $balance),
             'hasPix' => (bool) $summary->has_pix,
             'needsPixSupport' => $summary->needs_pix_support && ! $school->supportWhatsapp(),
+            'needsManualSupport' => $summary->has_manual && ! $school->supportWhatsapp(),
         ];
     }
 

@@ -7,6 +7,10 @@
             @endunless
         </div>
     @endif
+@elseif($plan->checkout_mode === 'manual' && !$acquired && ($preview || $school->supportWhatsapp()))
+    @if($canRequestEnrollment)
+        <p class="my-3 rounded-xl bg-brand/7 p-3 text-sm leading-relaxed text-brand-ink">Combine o pagamento pelo WhatsApp. A escola confirma o recebimento e faz sua matrícula.</p>
+    @endif
 @elseif(app(\App\Services\PartnerPlatform::class)->usesSupport($school))
     <div class="my-3 space-y-2 rounded-xl bg-brand/7 p-3 text-sm leading-relaxed text-brand-ink">
         <p><strong>Acesso pelo WhatsApp da escola</strong></p>

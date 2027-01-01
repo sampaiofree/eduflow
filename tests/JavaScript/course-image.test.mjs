@@ -35,6 +35,16 @@ test('a completed image is ready immediately', () => {
     assert.equal(component.imageState, 'ready');
 });
 
+test('a broken certificate preview keeps the placeholder even when it failed before initialization', () => {
+    const component = courseImage();
+    component.$refs = { image: { complete: true, naturalWidth: 0 } };
+    component.$nextTick = (callback) => callback();
+
+    component.init();
+
+    assert.equal(component.imageState, 'failed');
+});
+
 test('a failed WebP is replaced by the original and the placeholder survives a second failure', () => {
     const component = courseImage();
     let hasSource = true;

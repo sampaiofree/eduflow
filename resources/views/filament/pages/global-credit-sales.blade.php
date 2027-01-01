@@ -15,9 +15,13 @@
         </section>
 
         <div class="grid items-start gap-5 xl:grid-cols-[3fr_2fr]">
-            <form id="pacote" class="panel scroll-mt-24 space-y-4" wire:submit="save">
-                <h2>{{ $draft ? 'Editar rascunho' : 'Criar pacote' }}</h2>
-                <small>Prepare o pacote agora e vincule o checkout quando a oferta estiver pronta na Kavoo.</small>
+            <form id="pacote" wire:key="plan-{{ $packageId ?? $draft ?? 'new' }}" class="panel scroll-mt-24 space-y-4" wire:submit="save">
+                <h2>{{ $packageId ? 'Editar pacote' : ($draft ? 'Editar rascunho' : 'Criar pacote') }}</h2>
+                @if($packageId)
+                    <small>As alterações aparecem na página de vendas assim que você salvar. Pacotes pausados continuam pausados.</small>
+                @else
+                    <small>Prepare o pacote agora e vincule o checkout quando a oferta estiver pronta na Kavoo.</small>
+                @endif
                 <div class="grid gap-3 sm:grid-cols-2">
                     <label>Nome do pacote<input wire:model="plan.label" required maxlength="255" placeholder="Ex. Turma inicial"></label>
                     <label>Selo na página
@@ -27,6 +31,9 @@
                                 <option value="{{ $badge }}">{{ $badge }}</option>
                             @endforeach
                         </select>
+                    </label>
+                    <label class="sm:col-span-2">Descrição do pacote · opcional
+                        <textarea wire:model="plan.description" rows="3" maxlength="1000" placeholder="Descreva o pacote para a página de vendas"></textarea>
                     </label>
                     <label>Créditos<input type="number" wire:model="plan.quantity" min="1" max="10000" required></label>
                     <label>Créditos de bônus<input type="number" wire:model="plan.bonus_credits" min="0" max="9999" placeholder="0"></label>
@@ -46,14 +53,22 @@
                         <label>ID do produto<input wire:model="plan.external_product_id" maxlength="255" x-bind:required="$wire.plan.publish"></label>
                         <label>ID da oferta<input wire:model="plan.external_offer_id" maxlength="255" x-bind:required="$wire.plan.publish"></label>
                     </div>
-                    <small>Use os IDs exatos que a Kavoo envia no pagamento. Confira se o total em reais é o mesmo do checkout. Após publicar, crie outra oferta para mudar as condições.</small>
-                    <label><input type="checkbox" wire:model="plan.publish"> Publicar na página de vendas</label>
-                    <small>O botão de compra fica disponível quando as verificações obrigatórias estiverem concluídas.</small>
+                    <small>Use os IDs exatos que a Kavoo envia no pagamento. Confira se o total em reais é o mesmo do checkout.</small>
+                    @if($packageId)
+                        <small>Se já houver pedidos, use uma nova oferta para mudar o preço de venda, os créditos, o bônus ou a validade. Ao trocar um dos IDs, o sistema cria um pacote com o novo vínculo e pausa o anterior.</small>
+                    @else
+                        <label><input type="checkbox" wire:model="plan.publish"> Publicar na página de vendas</label>
+                        <small>O botão de compra fica disponível quando as verificações obrigatórias estiverem concluídas.</small>
+                    @endif
                 </div>
                 @if($errors->has('plan.*'))<div class="attention" role="alert">{{ $errors->first('plan.*') }}</div>@endif
                 <div class="flex flex-wrap gap-3">
-                    <button class="primary" wire:loading.attr="disabled" x-text="$wire.plan.publish ? 'Publicar pacote' : 'Salvar rascunho'">Salvar rascunho</button>
-                    @if($draft)<button type="button" class="secondary" wire:click="clearForm">Cancelar edição</button>@endif
+                    @if($packageId)
+                        <button class="primary" wire:loading.attr="disabled">Salvar alterações</button>
+                    @else
+                        <button class="primary" wire:loading.attr="disabled" x-text="$wire.plan.publish ? 'Publicar pacote' : 'Salvar rascunho'">Salvar rascunho</button>
+                    @endif
+                    @if($draft || $packageId)<button type="button" class="secondary" wire:click="clearForm">Cancelar edição</button>@endif
                 </div>
             </form>
             <section class="panel space-y-4">
@@ -116,10 +131,13 @@
                         <a href="{{ $package->checkout_url }}" target="_blank" rel="noopener noreferrer">Conferir checkout</a>
                     </div>
                     <div class="flex flex-wrap gap-2">
-                        <button class="secondary" wire:click="editOriginalPrice({{ $package->id }})">{{ $package->original_price_cents ? 'Editar preço original' : 'Adicionar preço original' }}</button>
+                        <button class="secondary" wire:click="editPackage({{ $package->id }})" x-on:click="document.getElementById('pacote').scrollIntoView()">Editar pacote</button>
+                        @if($packageId !== $package->id)
+                            <button class="secondary" wire:click="editOriginalPrice({{ $package->id }})">{{ $package->original_price_cents ? 'Editar preço original' : 'Adicionar preço original' }}</button>
+                        @endif
                         <button class="secondary" wire:click="setEnabled({{ $package->id }}, {{ $package->enabled ? 'false' : 'true' }})">{{ $package->enabled ? 'Pausar' : 'Reativar' }}</button>
                     </div>
-                    @if($editingPackage === $package->id)
+                    @if($originalPricePackageId === $package->id)
                         <form class="w-full space-y-3" wire:submit="saveOriginalPrice">
                             <label>Preço original (R$) · {{ $package->label }}<input wire:model="originalPrice" inputmode="decimal" placeholder="Sem desconto"></label>
                             <small>Informe um valor acima de R$ {{ number_format($package->price_cents / 100, 2, ',', '.') }} ou deixe em branco para remover o desconto da página. O checkout permanece igual.</small>

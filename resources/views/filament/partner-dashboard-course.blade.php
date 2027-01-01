@@ -10,6 +10,7 @@
         !$enrollmentsAllowed => 'Matrículas pausadas pela plataforma.',
         !$course->course_licenses_count => 'Este curso está sem licença. Fale com o suporte da plataforma.',
         $course->active_pix && !$school->supportWhatsapp() => 'Confirme o WhatsApp para receber o comprovante do Pix.',
+        $course->has_manual && !$school->supportWhatsapp() => 'Confirme o WhatsApp para receber pedidos de matrícula.',
         $balance < $course->course_licenses_count => 'Créditos insuficientes. Cada matrícula usa '.$course->course_licenses_count.($course->course_licenses_count === 1 ? ' crédito.' : ' créditos.'),
         default => null,
     };
@@ -47,7 +48,7 @@
         @if($canOpen)
             @include('filament.partner-share-link', [
                 'linkUrl' => route('public.course', [$school->slug, $course->slug]), 'linkName' => $course->title,
-                'openLabel' => 'Abrir página', 'highlight' => !$issue && $course->has_checkout,
+                'openLabel' => 'Abrir página', 'highlight' => !$issue && ($course->has_checkout || $course->has_manual),
             ])
         @endif
     </div>

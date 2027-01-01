@@ -160,7 +160,7 @@
         </div>
         <h2>Depois do cadastro</h2>
         <ol class="grid gap-4">
-            @foreach(['Escolha os cursos que quer vender.', 'Cole o link do checkout, informe o código Pix ou escolha a matrícula manual.', 'Publique e compartilhe a página do curso.'] as $step)
+            @foreach(['Escolha os cursos que quer vender.', 'Os planos já vêm ativos com matrícula manual.', 'Confirme o WhatsApp da escola e compartilhe a página do curso.'] as $step)
                 <li class="flex items-start gap-3 text-base">
                     <span class="grid size-7 shrink-0 place-items-center rounded-full bg-blue-700 text-sm font-semibold text-white">{{ $loop->iteration }}</span>
                     {{ $step }}

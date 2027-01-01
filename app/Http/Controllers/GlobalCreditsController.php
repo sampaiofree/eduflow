@@ -37,7 +37,7 @@ class GlobalCreditsController extends Controller
             foreach ($plans->drafts() as $draft) {
                 $packages->push((object) [
                     'label' => $draft['label'], 'quantity' => (int) $draft['quantity'], 'price_cents' => $draft['price_cents'],
-                    'original_price_cents' => $draft['original_price_cents'] ?? null,
+                    'description' => $draft['description'] ?? null, 'original_price_cents' => $draft['original_price_cents'] ?? null,
                     'bonus_credits' => (int) ($draft['bonus_credits'] ?? 0), 'sales_badge' => $draft['sales_badge'] ?? null,
                     'validity_days' => (int) ($draft['validity_days'] ?? 0), 'available' => false, 'checkout_url' => null,
                 ]);

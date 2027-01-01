@@ -22,7 +22,14 @@
         @if($certificatePreview)
             <div id="certificado" class="rounded-3xl bg-brand/5 p-6 sm:p-9">
                 <a href="{{ $certificatePreview['url'] }}" class="group block">
-                    <img class="mx-auto mb-7 w-full max-w-sm rounded-lg shadow-lg" src="{{ $certificatePreview['image_url'] }}" alt="Modelo do certificado de {{ $certificatePreview['course_title'] }}" loading="lazy">
+                    <span x-data="courseImage" class="relative mx-auto mb-7 grid aspect-[1.414] w-full max-w-sm place-items-center overflow-hidden rounded-lg bg-white text-brand-ink shadow-lg" aria-hidden="true">
+                        <span class="grid size-24 place-items-center rounded-full bg-brand/7">
+                            <x-heroicon-o-document-check class="size-14" />
+                        </span>
+                        <img x-ref="image" src="{{ $certificatePreview['image_url'] }}" alt="" loading="lazy"
+                            class="absolute inset-0 size-full bg-white object-contain opacity-0 data-[state=ready]:opacity-100"
+                            x-bind:data-state="imageState" x-on:load="imageLoaded()" x-on:error="imageFailed()">
+                    </span>
                     <h3 class="text-2xl font-bold tracking-tight">Certificado de {{ $certificatePreview['hours'] }} {{ $certificatePreview['hours'] === 1 ? 'hora' : 'horas' }}</h3>
                     <p class="mt-2 leading-relaxed text-slate-600">Exemplo do curso {{ $certificatePreview['course_title'] }}. A carga horária depende do plano escolhido.</p>
                     <span class="mt-4 inline-flex items-center gap-2 font-semibold text-brand-ink group-hover:underline">Ver modelo e condições <x-heroicon-m-arrow-right class="size-5" /></span>

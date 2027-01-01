@@ -134,7 +134,7 @@ class PartnerDashboard extends PartnerPage
             $pending > 0 => 'payments',
             $failed->isNotEmpty() => 'email',
             $overview['failedImport'] => 'import',
-            $missingSupport || $overview['needsPixSupport'] => 'support',
+            $missingSupport || $overview['needsPixSupport'] || $overview['needsManualSupport'] => 'support',
             $overview['needsCredits'] && $enrollmentsAllowed => 'credits',
             $overview['nextCourse'] !== null => 'course',
             default => null,

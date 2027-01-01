@@ -7,7 +7,7 @@
 @endphp
 @if(in_array((int) $plan->id, $memberPlanIds ?? [], true))
     <p class="mt-auto flex min-h-12 items-center justify-center gap-2 rounded-xl bg-emerald-100 p-3 text-center text-sm font-bold text-emerald-800"><i data-lucide="circle-check" class="size-5 shrink-0" aria-hidden="true"></i><span>Você já possui este plano <span class="sr-only">(Adquirido)</span></span></p>
-@elseif(!$preview && (!($newEnrollmentsAvailable ?? true) || (isset($eligiblePlanIds) && !in_array($plan->id, $eligiblePlanIds, true))))
+@elseif(!$canRequestEnrollment)
     <p class="rounded-xl bg-slate-100 p-3 text-center text-sm font-semibold">Novas matrículas temporariamente indisponíveis.</p>
 @elseif($plan->checkout_mode === 'pix')
     @if(!$preview && filled($school->supportWhatsapp()))
@@ -21,12 +21,16 @@
         <button type="button" disabled class="{{ $checkoutClass }}">{{ $preview ? 'Pagar com Pix' : 'Pix indisponível' }}</button>
         @if($preview && $showPreviewNote)<p class="mt-2 text-center text-xs text-slate-500">Compra desabilitada na prévia</p>@endif
     @endif
-@elseif(!$preview && $plan->checkout_mode === 'manual')
-    @if(filled($school->supportWhatsapp()))
+@elseif($plan->checkout_mode === 'manual')
+    @php($manualButton = $defaultButton ? 'Solicitar matrícula pelo WhatsApp' : $buttonText)
+    @if($preview)
+        <button type="button" disabled class="{{ $checkoutClass }} opacity-60">{{ $manualButton }}</button>
+        @if($showPreviewNote)<p class="mt-2 text-center text-xs text-slate-500">Contato desabilitado na prévia</p>@endif
+    @elseif(filled($school->supportWhatsapp()))
         @php($message = 'Olá! Quero me matricular no curso '.$course->title.' com o plano '.$plan->name.'. Como faço?')
-        <a href="https://wa.me/{{ $school->supportWhatsapp() }}?text={{ rawurlencode($message) }}" class="{{ $checkoutClass }}" rel="noopener noreferrer">
-            <span class="min-w-0">{{ $defaultButton ? 'Falar com a escola pelo WhatsApp' : $buttonText }}<span class="sr-only"> sobre {{ $plan->name }}{{ $defaultButton ? '' : ' pelo WhatsApp' }}</span></span>
-            <i data-lucide="external-link" class="size-4 shrink-0" aria-hidden="true"></i>
+        <a href="https://wa.me/{{ $school->supportWhatsapp() }}?text={{ rawurlencode($message) }}" class="{{ $checkoutClass }}" target="_blank" rel="noopener noreferrer">
+            <i data-lucide="message-circle" class="size-5 shrink-0" aria-hidden="true"></i>
+            <span class="min-w-0">{{ $manualButton }}<span class="sr-only"> sobre {{ $plan->name }}{{ $defaultButton ? '' : ' pelo WhatsApp' }} (abre em nova aba)</span></span>
         </a>
     @else<p class="rounded-xl bg-slate-100 p-3 text-center text-sm font-semibold">Matrícula diretamente com a escola</p>@endif
 @elseif($preview && isset($previewUpsells[$plan->id]))

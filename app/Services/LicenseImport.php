@@ -274,6 +274,7 @@ class LicenseImport
                 if ($shared && $manifest['new']) {
                     $destinationStorage ??= $this->storage->brand($target->school_id);
                     app(SchoolCertificateTemplateSettings::class)->inherit($license->producer, $license->licensee, $paths);
+                    $target->setRelation('school', $license->licensee);
                 }
                 if ($manifest['template'] ?? false) {
                     app(CommercialTemplate::class)->apply($license->offer, $target, $copied, $paths);
@@ -288,6 +289,9 @@ class LicenseImport
                 }
                 if (app(SchoolCapabilities::class)->exclusive() && ! app(LicensedCourseComposition::class)->hasOfficialOrigins($target)) {
                     throw ValidationException::withMessages(['course' => 'O curso precisa de um vínculo oficial.']);
+                }
+                if ($shared && $manifest['new'] && ($manifest['template'] ?? false) && $import->command_id === 'catalog-'.$license->offer_id) {
+                    app(CoursePublishing::class)->publishCatalogImport($target, $actor);
                 }
                 $target->forceFill(['licensing_import_pending' => false])->save();
                 DB::table('licensing_imports')->where('id', $id)->update(['state' => 'complete', 'completed_at' => now(), 'updated_at' => now()]);

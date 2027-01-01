@@ -31,10 +31,13 @@ class GlobalCreditSales extends Page
     #[Locked]
     public ?string $draft = null;
 
+    #[Locked]
+    public ?int $packageId = null;
+
     public array $plan = ['publish' => false];
 
     #[Locked]
-    public ?int $editingPackage = null;
+    public ?int $originalPricePackageId = null;
 
     public string $originalPrice = '';
 
@@ -55,17 +58,38 @@ class GlobalCreditSales extends Page
     public function editDraft(string $id): void
     {
         abort_unless(static::canAccess(), 403);
+        $this->clearForm();
         $this->plan = app(GlobalCreditPlans::class)->drafts()[$id] ?? abort(404);
+        $this->draft = $id;
+        $this->formatPrices();
+    }
+
+    public function editPackage(int $id): void
+    {
+        abort_unless(static::canAccess(), 403);
+        $package = app(GlobalCreditPlans::class)->packages()->where('global_credits', true)->findOrFail($id);
+        $mapping = app(LicensingOfferWriter::class)->globalMappings($package->offer->producer, [$id])->get($id);
+
+        $this->clearForm();
+        $this->packageId = $id;
+        $this->plan = $package->only(GlobalCreditPlans::PACKAGE_FIELDS) + [
+            'publish' => true,
+            'external_product_id' => $mapping?->external_product_id,
+            'external_offer_id' => $mapping?->external_offer_id,
+        ];
+        $this->formatPrices();
+    }
+
+    private function formatPrices(): void
+    {
         $this->plan['price'] = number_format($this->plan['price_cents'] / 100, 2, ',', '');
         $this->plan['original_price'] = isset($this->plan['original_price_cents'])
             ? number_format($this->plan['original_price_cents'] / 100, 2, ',', '') : '';
-        $this->draft = $id;
-        $this->resetValidation();
     }
 
     public function clearForm(): void
     {
-        $this->reset('draft', 'plan');
+        $this->reset('draft', 'plan', 'packageId', 'originalPricePackageId', 'originalPrice');
         $this->resetValidation();
     }
 
@@ -94,12 +118,19 @@ class GlobalCreditSales extends Page
         $this->plan['original_price_cents'] = $this->priceInCents($this->plan['original_price'] ?? null);
 
         try {
-            app(GlobalCreditPlans::class)->save($this->plan, $this->draft);
+            $plans = app(GlobalCreditPlans::class);
+            if ($this->packageId !== null) {
+                $plans->update($this->packageId, $this->plan);
+                $message = 'Pacote atualizado';
+            } else {
+                $plans->save($this->plan, $this->draft);
+                $message = $this->plan['publish'] ? 'Pacote publicado' : 'Rascunho salvo';
+            }
         } catch (ValidationException $exception) {
             throw ValidationException::withMessages(collect($exception->errors())
                 ->mapWithKeys(fn (array $messages, string $field): array => ['plan.'.($field === 'original_price_cents' ? 'original_price' : $field) => $messages])->all());
         }
-        Notification::make()->title($this->plan['publish'] ? 'Pacote publicado' : 'Rascunho salvo')->success()->send();
+        Notification::make()->title($message)->success()->send();
         $this->clearForm();
     }
 
@@ -107,19 +138,19 @@ class GlobalCreditSales extends Page
     {
         abort_unless(static::canAccess(), 403);
         $package = $id === null ? null : app(GlobalCreditPlans::class)->packages()->where('global_credits', true)->findOrFail($id);
-        $this->editingPackage = $id;
+        $this->originalPricePackageId = $id;
         $this->originalPrice = $package?->original_price_cents ? number_format($package->original_price_cents / 100, 2, ',', '') : '';
         $this->resetValidation('originalPrice');
     }
 
     public function saveOriginalPrice(): void
     {
-        abort_unless(static::canAccess() && $this->editingPackage !== null, 403);
+        abort_unless(static::canAccess() && $this->originalPricePackageId !== null, 403);
         $this->validate(['originalPrice' => ['nullable', self::PRICE_FORMAT]], [
             'originalPrice.regex' => 'Informe o preço original em reais, por exemplo 199,90.',
         ]);
         try {
-            app(GlobalCreditPlans::class)->setOriginalPrice($this->editingPackage, $this->priceInCents($this->originalPrice));
+            app(GlobalCreditPlans::class)->setOriginalPrice($this->originalPricePackageId, $this->priceInCents($this->originalPrice));
         } catch (ValidationException $exception) {
             throw ValidationException::withMessages(['originalPrice' => $exception->validator->errors()->first()]);
         }

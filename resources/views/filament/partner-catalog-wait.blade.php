@@ -10,7 +10,7 @@
             <p class="font-semibold text-blue-700 dark:text-blue-300">Cursos adicionados · {{ $completed }} de {{ count($review) }}</p>
             <progress class="h-2 w-full max-w-xs rounded-full accent-blue-600" aria-label="Cursos adicionados" max="{{ count($review) }}" value="{{ $completed }}"></progress>
         @endif
-        <p class="text-(--admin-muted)">Quando tudo estiver pronto, a configuração de vendas abrirá automaticamente.</p>
-        <p class="rounded-xl bg-(--admin-primary-soft) px-4 py-3 text-sm text-blue-950 dark:bg-blue-400/10 dark:text-blue-100">Você poderá usar um link de checkout, Pix Copia e Cola ou matrícula manual pela escola.</p>
+        <p class="text-(--admin-muted)">Quando tudo estiver pronto, o painel da escola abrirá automaticamente.</p>
+        <p class="rounded-xl bg-(--admin-primary-soft) px-4 py-3 text-sm text-blue-950 dark:bg-blue-400/10 dark:text-blue-100">Os planos começam com matrícula manual pelo WhatsApp da escola. Você pode adicionar um link de checkout ou Pix depois.</p>
     </div>
 </section>
